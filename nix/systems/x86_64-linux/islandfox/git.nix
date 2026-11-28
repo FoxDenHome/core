@@ -42,6 +42,7 @@ in
           port = 22;
         }
       ];
+      driver.name = "sriov";
       email.allowedFrom = [ "git@foxden.network" ];
       addresses = [
         "10.2.11.13/16"
