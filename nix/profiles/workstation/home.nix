@@ -35,7 +35,7 @@
           kdePackages.krdc
           kdePackages.kwalletmanager
           keepassxc
-          libreoffice-fresh
+          libreoffice
           nheko
           obs-studio
           pavucontrol

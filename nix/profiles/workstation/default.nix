@@ -83,7 +83,6 @@
       alsa.enable = true;
       alsa.support32Bit = true;
       pulse.enable = true;
-      jack.enable = true;
     };
 
     printing.enable = true;
@@ -111,10 +110,6 @@
       enable32Bit = true;
     };
     sane.enable = true;
-    logitech.wireless = {
-      enable = true;
-      enableGraphical = true;
-    };
   };
 
   security = {
@@ -152,9 +147,11 @@
       extraCompatPackages = [ pkgs.proton-ge-bin ];
     };
     gamescope.enable = true;
+    # Also enables hardware.logitech.wireless
+    solaar.enable = true;
     wireshark = {
       enable = true;
-      package = pkgs.wireshark-qt;
+      package = pkgs.wireshark;
     };
     appimage = {
       enable = true;
