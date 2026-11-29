@@ -39,6 +39,9 @@ let
     allowUnfree = true;
     cudaSupport = config.foxDen.nvidia.enable;
     rocmSupport = config.foxDen.amdgpu.enable;
+    # Deprecated libolm (side-channel issues) is still what nheko (workstations)
+    # encrypts with; the flatpak bundles the same library
+    permittedInsecurePackages = [ "olm-3.2.16" ];
   };
 
   pkgsConfig = {

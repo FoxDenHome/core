@@ -1,0 +1,18 @@
+{
+  "KPackageStructure": "Plasma/LookAndFeel",
+  "KPlugin": {
+    "Authors": [
+      {
+        "Email": "eliverlara@gmail.com",
+        "Name": "EliverLara"
+      }
+    ],
+    "Category": "Plasma Look And Feel",
+    "EnabledByDefault": true,
+    "Id": "Shades-of-purple",
+    "License": "GPL 3+",
+    "Name": "Shades-of-purple",
+    "Version": "0.1",
+    "Website": "https://github.com/EliverLara/Shades-of-purple-gtk/tree/main/kde"
+  }
+}

@@ -26,7 +26,8 @@
           # Desktop
           audacity
           chromium
-          discord
+          # Vencord built in; its settings stay in ~/.config/Vencord
+          (discord.override { withVencord = true; })
           gajim
           gimp
           inkscape
@@ -35,11 +36,13 @@
           kdePackages.kwalletmanager
           keepassxc
           libreoffice-fresh
+          nheko
           obs-studio
           pavucontrol
           qpwgraph
           helvum
           speedcrunch
+          spotify
           sublime4
           telegram-desktop
           thunderbird
