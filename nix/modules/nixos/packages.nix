@@ -13,6 +13,9 @@ let
     "impermanence" = true;
     "sops-nix" = true;
     "self" = true;
+    # ~60 kernel variants; listing them in pkgs would evaluate every one on every host.
+    # Workstations take theirs from the input directly (profiles/workstation/kernel.nix).
+    "nix-cachyos-kernel" = true;
   };
 
   inputsWithoutInternal = lib.filterAttrs (

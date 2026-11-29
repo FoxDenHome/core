@@ -17,6 +17,11 @@ in
       defaultText = "[ config.boot.loader.efi.efiSysMountPoint ]";
       description = "List of mount points to copy the generated UKI to";
     };
+    keepGenerations = lib.mkOption {
+      type = lib.types.ints.positive;
+      default = 5;
+      description = "How many system generations to keep a UKI for on each ESP (besides the current and previous one)";
+    };
   };
 
   config = {

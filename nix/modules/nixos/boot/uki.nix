@@ -21,7 +21,7 @@ let
     };
   };
 
-  keepGenerations = 5;
+  inherit (config.foxDen.boot) keepGenerations;
 in
 {
   config.boot.loader.external = {

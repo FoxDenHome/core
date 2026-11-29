@@ -1,0 +1,58 @@
+# FoxDen VPN client (vpn/), as `make install-linux` sets it up
+{ pkgs, ... }:
+{
+  systemd.services.foxden-vpnd = {
+    description = "FoxDen VPN";
+    wants = [ "network-online.target" ];
+    after = [
+      "network-online.target"
+      "systemd-resolved.service"
+    ];
+    wantedBy = [ "multi-user.target" ];
+    path = with pkgs; [
+      cifs-utils
+      iproute2
+      kmod
+      krb5
+      systemd
+      util-linux
+      wireguard-tools
+    ];
+    serviceConfig = {
+      Type = "simple";
+      ExecStart = "${pkgs.foxden-vpn}/bin/foxden-vpnd";
+      Restart = "on-failure";
+      RestartSec = 5;
+      StateDirectory = "foxden-vpn";
+      StateDirectoryMode = "0700";
+    };
+  };
+
+  environment.etc."xdg/autostart/foxden-vpn-tray.desktop".text = ''
+    [Desktop Entry]
+    Type=Application
+    Name=FoxDen VPN
+    Comment=FoxDen VPN status and settings
+    Exec=${pkgs.foxden-vpn}/bin/foxden-vpnd tray
+    Icon=network-vpn
+    Categories=Network;
+    X-KDE-autostart-phase=2
+    NoDisplay=true
+  '';
+
+  # The tray's dialogs are Kirigami windows run with Qt's `qml`; kinit for SMB tickets
+  environment.systemPackages = with pkgs; [
+    foxden-vpn
+    kdePackages.qtdeclarative
+    kdePackages.kirigami
+    kdePackages.kdialog
+    krb5
+  ];
+
+  environment.persistence."/nix/persist/system".directories = [
+    {
+      directory = "/var/lib/foxden-vpn";
+      mode = "u=rwx,g=,o=";
+    }
+  ];
+}

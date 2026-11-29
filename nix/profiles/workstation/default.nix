@@ -1,0 +1,203 @@
+# Desktops and laptops: KDE Plasma, NetworkManager, local users (see users.nix)
+{
+  lib,
+  pkgs,
+  ...
+}:
+{
+  imports = [
+    ./home.nix
+    ./kernel.nix
+    ./udev.nix
+    ./users.nix
+    ./vpn.nix
+  ];
+
+  # On the LAN behind the routers; their DHCP/DNS entries live in landevices/workstations.nix
+  foxDen.hosts.gateway = "router";
+
+  foxDen.boot.secure = true;
+  # The ESPs are 512M, and a CachyOS UKI is about 80M
+  foxDen.boot.keepGenerations = 3;
+
+  hardware.enableRedistributableFirmware = true;
+  hardware.cpu.amd.updateMicrocode = true;
+  boot.kernelModules = [ "kvm-amd" ];
+
+  # Fall back to the passphrase when no TPM2 key is enrolled (systemd-cryptenroll)
+  boot.initrd.luks.devices.primary = {
+    allowDiscards = true;
+    crypttabExtraOpts = [ "tpm2-device=auto" ];
+  };
+
+  fileSystems."/" = {
+    device = "none";
+    fsType = "tmpfs";
+    options = [ "mode=755" ];
+  };
+
+  fileSystems."/nix" = {
+    device = "/dev/main/nix";
+    fsType = "xfs";
+  };
+
+  swapDevices = [ { device = "/dev/main/swap"; } ];
+
+  # Server-sized defaults from base.nix (swappiness 0, 512M min_free) don't fit a
+  # desktop. The TCP tuning in network.nix is what the Arch installs used already.
+  boot.kernel.sysctl = {
+    "vm.swappiness" = lib.mkForce 10;
+    "vm.vfs_cache_pressure" = 50;
+    "kernel.keys.maxbytes" = 52428800;
+    "kernel.keys.maxkeys" = 20000;
+    "fs.inotify.max_user_instances" = 8192;
+    "net.ipv4.ip_unprivileged_port_start" = lib.mkForce 64;
+  };
+
+  networking = {
+    useNetworkd = false;
+    networkmanager = {
+      enable = true;
+      dns = "systemd-resolved";
+    };
+    firewall = {
+      # Syncthing
+      allowedTCPPorts = [ 22000 ];
+      allowedUDPPorts = [
+        21027
+        22000
+      ];
+    };
+  };
+
+  services = {
+    resolved.enable = true;
+
+    desktopManager.plasma6.enable = true;
+    displayManager.plasma-login-manager.enable = true;
+
+    pipewire = {
+      enable = true;
+      alsa.enable = true;
+      alsa.support32Bit = true;
+      pulse.enable = true;
+      jack.enable = true;
+    };
+
+    printing.enable = true;
+    avahi = {
+      enable = true;
+      nssmdns4 = true;
+    };
+    saned.enable = true;
+
+    power-profiles-daemon.enable = true;
+    upower.enable = true;
+    pcscd.enable = true;
+    flatpak.enable = true;
+    rshim.enable = true;
+    hardware.openrgb.enable = true;
+    ratbagd.enable = true;
+    # Also used by polkit (run0) and the lock screen before the password
+    fprintd.enable = true;
+  };
+
+  hardware = {
+    bluetooth.enable = true;
+    graphics = {
+      enable = true;
+      enable32Bit = true;
+    };
+    sane.enable = true;
+    logitech.wireless = {
+      enable = true;
+      enableGraphical = true;
+    };
+  };
+
+  security = {
+    rtkit.enable = true;
+    tpm2 = {
+      enable = true;
+      pkcs11.enable = true;
+      tctiEnvironment.enable = true;
+    };
+  };
+
+  virtualisation = {
+    libvirtd = {
+      enable = true;
+      qemu.swtpm.enable = true;
+    };
+    podman = {
+      enable = true;
+      dockerCompat = true;
+    };
+    waydroid.enable = true;
+  };
+
+  programs = {
+    firefox.enable = true;
+    kdeconnect.enable = true;
+    virt-manager.enable = true;
+    steam = {
+      enable = true;
+      gamescopeSession.enable = true;
+      extraCompatPackages = [ pkgs.proton-ge-bin ];
+    };
+    gamescope.enable = true;
+    wireshark = {
+      enable = true;
+      package = pkgs.wireshark-qt;
+    };
+    appimage = {
+      enable = true;
+      binfmt = true;
+    };
+  };
+
+  fonts.packages = with pkgs; [
+    liberation_ttf
+    nanum
+    nerd-fonts.symbols-only
+    noto-fonts
+    noto-fonts-cjk-sans
+    noto-fonts-color-emoji
+  ];
+
+  environment.systemPackages = with pkgs; [
+    efibootmgr
+    exfatprogs
+    dosfstools
+    lvm2
+    nvme-cli
+    tpm2-tools
+    sbctl
+    wireguard-tools
+    cifs-utils
+    nfs-utils
+  ];
+
+  environment.persistence."/nix/persist/system".directories = [
+    "/etc/NetworkManager/system-connections"
+    "/var/lib/NetworkManager"
+    "/var/lib/bluetooth"
+    "/var/lib/cups"
+    "/var/lib/flatpak"
+    "/var/lib/fprint"
+    "/var/lib/libvirt"
+    "/var/lib/waydroid"
+    "/var/lib/upower"
+    "/var/lib/power-profiles-daemon"
+    "/var/lib/systemd/backlight"
+    "/var/lib/systemd/rfkill"
+    "/var/lib/AccountsService"
+    "/var/lib/plasmalogin"
+    "/var/lib/OpenRGB"
+    "/var/lib/sbctl"
+    {
+      directory = "/var/lib/tpm2-tss";
+      mode = "u=rwx,g=rx,o=";
+    }
+  ];
+}

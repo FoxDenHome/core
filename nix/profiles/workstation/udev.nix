@@ -1,0 +1,49 @@
+# Ported from /etc/udev/rules.d on the Arch installs (uucp is dialout here)
+{ pkgs, ... }:
+let
+  chgrp = "${pkgs.coreutils}/bin/chgrp";
+  chmod = "${pkgs.coreutils}/bin/chmod";
+in
+{
+  services.udev.packages = with pkgs; [
+    minipro
+    openterface-qt
+    qmk-udev-rules
+  ];
+
+  services.udev.extraRules = ''
+    # TPM for ssh-tpm-agent
+    KERNEL=="tpmrm[0-9]*", TAG+="uaccess"
+
+    # Let dialout set backlight and LEDs (keyboard backlight daemons, scripts)
+    ACTION=="add", SUBSYSTEM=="backlight", RUN+="${chgrp} dialout /sys/class/backlight/%k/brightness", RUN+="${chmod} g+w /sys/class/backlight/%k/brightness"
+    ACTION=="add", SUBSYSTEM=="leds", RUN+="${chgrp} dialout /sys/class/leds/%k/brightness /sys/class/leds/%k/multi_intensity /sys/class/leds/%k/trigger", RUN+="${chmod} g+w /sys/class/leds/%k/brightness /sys/class/leds/%k/multi_intensity /sys/class/leds/%k/trigger"
+
+    # Flipper Zero
+    SUBSYSTEMS=="usb", ATTRS{idVendor}=="0483", ATTRS{idProduct}=="5740", ATTRS{manufacturer}=="Flipper Devices Inc.", TAG+="uaccess", GROUP="dialout"
+    SUBSYSTEMS=="usb", ATTRS{idVendor}=="0483", ATTRS{idProduct}=="df11", ATTRS{manufacturer}=="STMicroelectronics", TAG+="uaccess", GROUP="dialout"
+    SUBSYSTEMS=="usb", ATTRS{idVendor}=="303a", ATTRS{idProduct}=="40??", ATTRS{manufacturer}=="Flipper Devices Inc.", TAG+="uaccess", GROUP="dialout"
+    SUBSYSTEMS=="usb", ATTRS{idVendor}=="0483", ATTRS{idProduct}=="5741", ATTRS{manufacturer}=="Flipper Devices Inc.", ENV{ID_SECURITY_TOKEN}="1"
+
+    # Framework (expansion card / input module firmware)
+    SUBSYSTEMS=="usb", ATTRS{idVendor}=="32ac", ATTRS{idProduct}=="0012", TAG+="uaccess"
+    SUBSYSTEMS=="usb", ATTRS{idVendor}=="32ac", ATTRS{idProduct}=="0014", TAG+="uaccess"
+
+    # Sony NetMD (Web MiniDisc)
+    SUBSYSTEM=="usb", ATTR{idVendor}=="054c", ATTR{idProduct}=="00c9", TAG+="uaccess"
+
+    # POWER-Z USB meters
+    SUBSYSTEM=="usb", ATTRS{idVendor}=="5fc9", ATTRS{idProduct}=="006[13]", TAG+="uaccess", ENV{ID_MM_DEVICE_IGNORE}="1"
+    SUBSYSTEM=="hidraw", ATTRS{idVendor}=="5fc9", ATTRS{idProduct}=="006[13]", TAG+="uaccess"
+    SUBSYSTEM=="tty", ATTRS{idVendor}=="5fc9", ATTRS{idProduct}=="006[13]", TAG+="uaccess", ENV{ID_MM_DEVICE_IGNORE}="1"
+
+    # LL-Connect (Lian Li)
+    SUBSYSTEMS=="usb|usb_device", ATTRS{idVendor}=="0416", ATTRS{idProduct}=="804[01]", GROUP="dialout", TAG+="uaccess"
+
+    # RadiaCode
+    SUBSYSTEMS=="usb", ATTRS{idVendor}=="0483", ATTRS{idProduct}=="f123", TAG+="uaccess", GROUP="dialout"
+
+    # Helios laser DAC
+    SUBSYSTEMS=="usb", ATTRS{idVendor}=="1209", ATTRS{idProduct}=="e500", TAG+="uaccess"
+  '';
+}

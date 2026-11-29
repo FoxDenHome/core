@@ -20,6 +20,10 @@
       url = "github:Mic92/sops-nix";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    # The release branch only moves once its Hydra has built the kernels into
+    # cache.lantian.pub. Its nixpkgs must not follow ours, or the patches drift
+    # from the kernel version and the cache stops matching.
+    nix-cachyos-kernel.url = "github:xddxdd/nix-cachyos-kernel/release";
 
     # Helpers
     systems.url = "github:nix-systems/default";
