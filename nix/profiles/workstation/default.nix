@@ -139,6 +139,10 @@
   programs = {
     firefox.enable = true;
     kdeconnect.enable = true;
+    # ssh-tpm-agent runs SSH_ASKPASS for key PINs. Plasma sets askPassword to
+    # ksshaskpass, but it's only exported when enabled, and that defaults to
+    # services.xserver.enable (off on Wayland), leaving SSH_ASKPASS=""
+    ssh.enableAskPassword = true;
     virt-manager.enable = true;
     steam = {
       enable = true;
