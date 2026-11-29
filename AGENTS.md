@@ -21,6 +21,7 @@ nix run 'nixpkgs#nixfmt-tree' -- --ci            # lint (CI); drop --ci to forma
 nix build .#nixosConfigurations.<host>.config.system.build.toplevel   # build a host
 nix build .#dns.json --no-link --print-out-paths   # inspect a generated output (also dhcp.json.router, firewall.json.router, …)
 ./repl.sh                                          # nix repl on the flake
+./installer-uki.sh [out.efi]                       # build the live installer UKI, signed with ~/Documents/foxden_pxe.key (USB: EFI/BOOT/BOOTX64.EFI)
 
 # MikroTik (run from mikrotik/)
 uv run ruff check

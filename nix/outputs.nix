@@ -139,9 +139,21 @@ let
   };
 
   nixosConfigurations = nixpkgs.lib.attrsets.listToAttrs (map mkSystemConfig systems);
+
+  # Kept out of nixosConfigurations so the global config and deploys don't see it
+  mkInstaller =
+    system:
+    nixpkgs.lib.nixosSystem {
+      inherit system;
+      modules = [
+        home-manager.nixosModules.home-manager
+        ./installer
+      ];
+    };
 in
 {
   inherit nixosConfigurations;
+  installer.x86_64-linux = mkInstaller "x86_64-linux";
   dns = {
     attrset = dns;
     json = builtins.toFile "dns.json" (builtins.toJSON dns);
