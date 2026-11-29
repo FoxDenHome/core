@@ -24,6 +24,15 @@ in
       };
     }
     (mkIfAvailable {
+      # Read the host keys from /nix/persist directly: neededForUsers secrets are
+      # decrypted in the initrd activation, before impermanence bind-mounts them
+      # into /etc/ssh, so the default paths don't exist yet and users get no password.
+      sops.age.sshKeyPaths = lib.map (key: "/nix/persist/system${key.path}") (
+        lib.filter (key: key.type == "ed25519") config.services.openssh.hostKeys
+      );
+      # .sops.yaml has no PGP recipients
+      sops.gnupg.sshKeyPaths = [ ];
+
       sops.secrets."root-password-hash" = {
         neededForUsers = true;
       };
