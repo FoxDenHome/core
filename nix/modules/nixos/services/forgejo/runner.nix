@@ -26,7 +26,6 @@ let
 
   suffixes = [ "" ] ++ map (label: "-${label}") svcConfig.labels;
   images = [
-    "ubuntu-24.04"
     "ubuntu-26.04"
   ];
 
