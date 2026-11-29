@@ -1,9 +1,13 @@
 # Desktops and laptops: KDE Plasma, NetworkManager, local users (see users.nix)
 {
+  config,
   lib,
   pkgs,
   ...
 }:
+let
+  luksUuid = lib.removePrefix "/dev/disk/by-uuid/" config.boot.initrd.luks.devices.primary.device;
+in
 {
   imports = [
     ./home.nix
@@ -44,6 +48,14 @@
   };
 
   swapDevices = [ { device = "/dev/main/swap"; } ];
+
+  # UDisks doesn't count LVM volumes on LUKS as system devices, so Dolphin offers to
+  # unmount /nix (and to lock its LUKS container). Hide the whole stack from UDisks.
+  services.udev.extraRules = ''
+    ENV{DM_VG_NAME}=="main", ENV{UDISKS_IGNORE}="1"
+    ENV{DM_NAME}=="primary", ENV{UDISKS_IGNORE}="1"
+    ENV{ID_FS_UUID}=="${luksUuid}", ENV{UDISKS_IGNORE}="1"
+  '';
 
   # Server-sized defaults from base.nix (swappiness 0, 512M min_free) don't fit a
   # desktop. The TCP tuning in network.nix is what the Arch installs used already.

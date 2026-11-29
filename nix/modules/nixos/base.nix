@@ -150,6 +150,24 @@ in
     };
   };
 
+  # /home is a bind mount of /nix/persist/system/home, so both share one peer group and
+  # every mount under /home (e.g. the VPN's NAS shares) shows up a second time under
+  # /nix/persist, which file managers list as a duplicate. As a slave, /home still
+  # receives mounts from /nix but no longer sends its own back.
+  systemd.services.home-make-slave = {
+    description = "Stop mounts under /home propagating to /nix/persist";
+    unitConfig.DefaultDependencies = false;
+    requires = [ "home.mount" ];
+    after = [ "home.mount" ];
+    before = [ "local-fs.target" ];
+    wantedBy = [ "local-fs.target" ];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+      ExecStart = "${pkgs.util-linux}/bin/mount --make-slave /home";
+    };
+  };
+
   environment = {
     systemPackages = with pkgs; [
       age
