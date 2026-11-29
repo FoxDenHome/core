@@ -18,7 +18,7 @@
 
   foxDen.boot.secure = true;
   # The ESPs are 512M, and a CachyOS UKI is about 80M
-  foxDen.boot.keepGenerations = 3;
+  foxDen.boot.keepGenerations = 1;
 
   hardware.enableRedistributableFirmware = true;
   hardware.cpu.amd.updateMicrocode = true;
