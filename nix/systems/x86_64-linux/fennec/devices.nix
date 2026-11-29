@@ -19,6 +19,10 @@ in
 
   networking.networkmanager.unmanaged = [ "interface-name:tmfifo_net0" ];
 
+  # MT7927 Bluetooth (13d3:3588). Without its firmware the chip hangs and stalls
+  # reboots, so it was off in the BIOS until this was in place.
+  hardware.firmware = [ pkgs.mt7927-bt-firmware ];
+
   services.nfs.server = {
     enable = true;
     exports = ''
