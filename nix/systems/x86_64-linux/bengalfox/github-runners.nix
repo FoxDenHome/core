@@ -12,7 +12,7 @@ in
       runnerGroup = "FoxDen";
       # Service images of ConCat's build.yml
       cachedImages = [
-        "gcr.io/concat-cloud/cockroachdb-single-node"
+        "us-central1-docker.pkg.dev/concat-cloud/docker/cockroachdb-single-node"
         "valkey/valkey"
       ];
     };
