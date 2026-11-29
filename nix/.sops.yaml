@@ -14,6 +14,8 @@ creation_rules:
         - *device_bengalfox
         - *device_islandfox
         - *device_icefox
+        - *device_fennec
+        - *device_capefox
   - path_regex: '^secrets/bengalfox\.'
     key_groups:
       - age:
