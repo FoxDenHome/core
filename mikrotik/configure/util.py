@@ -2,7 +2,7 @@ from dataclasses import dataclass, field
 from ipaddress import IPv4Address, IPv6Address, ip_interface, ip_network
 from json import load as json_load
 from os.path import dirname, join, realpath
-from subprocess import check_call, check_output
+from subprocess import CalledProcessError, check_call, check_output
 from typing import Any
 from uuid import uuid4
 
@@ -195,21 +195,36 @@ class MTikRouter:
         check_call(["ssh", self.host, f'/user/disable [ find name="{self._username}"]'])
 
     def sync(self, src: str, dest: str) -> list[str]:
-        result = check_output(
-            [
-                "rsync",
-                "--info=NAME",
-                "--exclude=.type",
-                "--checksum",
-                "--recursive",
-                "--delete",
-                "--update",
-                f"{src}/",
-                f"{self.host}:/data{dest}/",
-            ],
-            encoding="utf-8",
-        )
-        return result.splitlines()
+        cmd = [
+            "rsync",
+            "--info=NAME",
+            "--exclude=.type",
+            "--checksum",
+            "--recursive",
+            "--delete",
+            "--update",
+            f"{src}/",
+            f"{self.host}:/data{dest}/",
+        ]
+        # RouterOS's SSH server sometimes sends EOF on a channel it already
+        # closed, which OpenSSH answers by dropping the connection (rsync exit
+        # 255), often after the transfer finished. Retry, keeping the names the
+        # failed attempt reported: the retry finds those files in place and
+        # would not list them again.
+        changes: list[str] = []
+        attempts = 3
+        for attempt in range(1, attempts + 1):
+            try:
+                output = check_output(cmd, encoding="utf-8")
+            except CalledProcessError as e:
+                if e.returncode != 255 or attempt == attempts:
+                    raise
+                changes.extend(e.output.splitlines())
+                print(f"### rsync to {self.host} lost its connection, retrying")
+                continue
+            changes.extend(output.splitlines())
+            break
+        return list(dict.fromkeys(changes))
 
     def run_in_container(self, name: str, command: str) -> None:
         connection = self.connection()
