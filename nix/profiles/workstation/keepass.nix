@@ -3,19 +3,25 @@
 # Arch. Seal it (again) with `keepass-unlocker-enroll`. Without a usable credential
 # KeePassXC just asks for the password.
 #
-# Not a --user credential: those always need the host key too, and systemd won't
-# use one while /var/lib/systemd is on tmpfs. TPM-only, decrypted by doridian
-# (group tss) from a file in their 0700 home, keeps it about as private.
+# Sealed with clevis (tpm2 pin), which talks to /dev/tpmrm0 directly as doridian
+# (group tss). Not systemd-creds: run unprivileged, it hands decryption to the
+# root systemd-creds service, and polkit (io.systemd.credentials.decrypt,
+# auth_admin) asks for the user's password on every boot. --user credentials would
+# avoid that, but they always need the host key, which doesn't survive reboot
+# with /var/lib/systemd on tmpfs. The blob sits in doridian's 0700 home.
 { pkgs, ... }:
 let
   db = "$HOME/Sync/KeePass/Passwords.kdbx";
-  cred = "$HOME/.tpm/keepassxc";
+  cred = "$HOME/.tpm/keepassxc.jwe";
 
   unlocker = pkgs.writeShellApplication {
     name = "keepass-unlocker";
-    runtimeInputs = [ pkgs.keepassxc ];
+    runtimeInputs = [
+      pkgs.clevis
+      pkgs.keepassxc
+    ];
     text = ''
-      if pw=$(systemd-creds decrypt "${cred}" -); then
+      if pw=$(clevis decrypt <"${cred}"); then
         exec keepassxc --pw-stdin "${db}" <<<"$pw"
       fi
       echo "Could not unseal ${cred}, run keepass-unlocker-enroll" >&2
@@ -25,11 +31,12 @@ let
 
   enroll = pkgs.writeShellApplication {
     name = "keepass-unlocker-enroll";
+    runtimeInputs = [ pkgs.clevis ];
     text = ''
       mkdir -p "$(dirname "${cred}")"
       umask 077
       systemd-ask-password -n "KeePassXC database password:" |
-        systemd-creds --with-key=tpm2 --tpm2-pcrs=7 encrypt - "${cred}"
+        clevis encrypt tpm2 '{"pcr_ids":"7"}' >"${cred}"
       echo "Sealed to ${cred}"
     '';
   };
