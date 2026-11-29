@@ -1,5 +1,5 @@
 # FoxDen VPN client (vpn/), as `make install-linux` sets it up
-{ pkgs, ... }:
+{ lib, pkgs, ... }:
 {
   systemd.services.foxden-vpnd = {
     description = "FoxDen VPN";
@@ -27,6 +27,14 @@
       StateDirectoryMode = "0700";
     };
   };
+
+  # The daemon mounts with sec=krb5: the kernel asks request-key for a
+  # cifs.spnego key, and cifs.upcall answers it from the user's ccache.
+  # NixOS ships no such rule (its request-key.conf comes from the NFS module),
+  # so without it every mount fails with "Required key not available".
+  environment.etc."request-key.d/cifs.spnego.conf".text = ''
+    create cifs.spnego * * ${lib.getExe' pkgs.cifs-utils "cifs.upcall"} %k
+  '';
 
   environment.etc."xdg/autostart/foxden-vpn-tray.desktop".text = ''
     [Desktop Entry]
