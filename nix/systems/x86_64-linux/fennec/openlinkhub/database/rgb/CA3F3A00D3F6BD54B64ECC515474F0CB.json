@@ -1,0 +1,1451 @@
+{
+    "device": "iCUE LINK System Hub",
+    "defaultColor": {
+        "red": 255,
+        "green": 100,
+        "blue": 0,
+        "brightness": 1,
+        "position": 0,
+        "temperature": 0,
+        "Hex": ""
+    },
+    "profiles": {
+        "arc": {
+            "speed": 2,
+            "brightness": 0,
+            "smoothness": 0,
+            "start": {
+                "red": 0,
+                "green": 255,
+                "blue": 255,
+                "brightness": 0.5,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "middle": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "end": {
+                "red": 0,
+                "green": 255,
+                "blue": 255,
+                "brightness": 0.5,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "gradients": null,
+            "minTemp": 0,
+            "maxTemp": 0,
+            "profileName": "Arc",
+            "alternateColors": false,
+            "rgbDirection": 0,
+            "perLed": false,
+            "version": 0
+        },
+        "circle": {
+            "speed": 1,
+            "brightness": 1,
+            "smoothness": 20,
+            "start": {
+                "red": 255,
+                "green": 0,
+                "blue": 0,
+                "brightness": 1,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "middle": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "end": {
+                "red": 255,
+                "green": 0,
+                "blue": 0,
+                "brightness": 1,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "gradients": null,
+            "minTemp": 0,
+            "maxTemp": 0,
+            "profileName": "",
+            "alternateColors": false,
+            "rgbDirection": 0,
+            "perLed": false,
+            "version": 0
+        },
+        "circleshift": {
+            "speed": 1,
+            "brightness": 1,
+            "smoothness": 100,
+            "start": {
+                "red": 255,
+                "green": 0,
+                "blue": 0,
+                "brightness": 1,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "middle": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "end": {
+                "red": 0,
+                "green": 255,
+                "blue": 0,
+                "brightness": 1,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "gradients": null,
+            "minTemp": 0,
+            "maxTemp": 0,
+            "profileName": "",
+            "alternateColors": false,
+            "rgbDirection": 0,
+            "perLed": false,
+            "version": 0
+        },
+        "colorpulse": {
+            "speed": 1,
+            "brightness": 1,
+            "smoothness": 40,
+            "start": {
+                "red": 198,
+                "green": 70,
+                "blue": 0,
+                "brightness": 1,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "middle": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "end": {
+                "red": 255,
+                "green": 120,
+                "blue": 0,
+                "brightness": 1,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "gradients": null,
+            "minTemp": 0,
+            "maxTemp": 0,
+            "profileName": "",
+            "alternateColors": false,
+            "rgbDirection": 0,
+            "perLed": false,
+            "version": 0
+        },
+        "colorshift": {
+            "speed": 4,
+            "brightness": 1,
+            "smoothness": 50,
+            "start": {
+                "red": 255,
+                "green": 0,
+                "blue": 0,
+                "brightness": 1,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "middle": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "end": {
+                "red": 255,
+                "green": 100,
+                "blue": 0,
+                "brightness": 1,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "gradients": null,
+            "minTemp": 0,
+            "maxTemp": 0,
+            "profileName": "",
+            "alternateColors": false,
+            "rgbDirection": 0,
+            "perLed": false,
+            "version": 0
+        },
+        "colorwarp": {
+            "speed": 1,
+            "brightness": 1,
+            "smoothness": 20,
+            "start": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "middle": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "end": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "gradients": null,
+            "minTemp": 0,
+            "maxTemp": 0,
+            "profileName": "",
+            "alternateColors": false,
+            "rgbDirection": 0,
+            "perLed": false,
+            "version": 0
+        },
+        "cpu-temperature": {
+            "speed": 4,
+            "brightness": 1,
+            "smoothness": 40,
+            "start": {
+                "red": 0,
+                "green": 255,
+                "blue": 0,
+                "brightness": 1,
+                "position": 0,
+                "temperature": 20,
+                "Hex": ""
+            },
+            "middle": {
+                "red": 255,
+                "green": 255,
+                "blue": 0,
+                "brightness": 1,
+                "position": 0,
+                "temperature": 50,
+                "Hex": ""
+            },
+            "end": {
+                "red": 255,
+                "green": 0,
+                "blue": 0,
+                "brightness": 1,
+                "position": 0,
+                "temperature": 95,
+                "Hex": ""
+            },
+            "gradients": null,
+            "minTemp": 20,
+            "maxTemp": 95,
+            "profileName": "CPU Temperature",
+            "alternateColors": false,
+            "rgbDirection": 0,
+            "perLed": false,
+            "version": 1
+        },
+        "custom": {
+            "speed": 0,
+            "brightness": 0,
+            "smoothness": 0,
+            "start": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "middle": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "end": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "gradients": null,
+            "minTemp": 0,
+            "maxTemp": 0,
+            "profileName": "",
+            "alternateColors": false,
+            "rgbDirection": 0,
+            "perLed": false,
+            "version": 0
+        },
+        "flickering": {
+            "speed": 5.3,
+            "brightness": 1,
+            "smoothness": 40,
+            "start": {
+                "red": 255,
+                "green": 0,
+                "blue": 0,
+                "brightness": 1,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "middle": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "end": {
+                "red": 255,
+                "green": 100,
+                "blue": 0,
+                "brightness": 1,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "gradients": null,
+            "minTemp": 0,
+            "maxTemp": 0,
+            "profileName": "",
+            "alternateColors": false,
+            "rgbDirection": 0,
+            "perLed": false,
+            "version": 0
+        },
+        "gpu-temperature": {
+            "speed": 4,
+            "brightness": 1,
+            "smoothness": 40,
+            "start": {
+                "red": 0,
+                "green": 255,
+                "blue": 0,
+                "brightness": 1,
+                "position": 0,
+                "temperature": 20,
+                "Hex": ""
+            },
+            "middle": {
+                "red": 255,
+                "green": 255,
+                "blue": 0,
+                "brightness": 1,
+                "position": 0,
+                "temperature": 50,
+                "Hex": ""
+            },
+            "end": {
+                "red": 255,
+                "green": 0,
+                "blue": 0,
+                "brightness": 1,
+                "position": 0,
+                "temperature": 80,
+                "Hex": ""
+            },
+            "gradients": null,
+            "minTemp": 20,
+            "maxTemp": 80,
+            "profileName": "GPU Temperature",
+            "alternateColors": false,
+            "rgbDirection": 0,
+            "perLed": false,
+            "version": 1
+        },
+        "gradient": {
+            "speed": 10,
+            "brightness": 1,
+            "smoothness": 0,
+            "start": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "middle": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "end": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "gradients": {
+                "0": {
+                    "red": 255,
+                    "green": 0,
+                    "blue": 0,
+                    "brightness": 1,
+                    "position": 0,
+                    "temperature": 0,
+                    "Hex": ""
+                },
+                "1": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 0,
+                    "brightness": 1,
+                    "position": 0.33,
+                    "temperature": 0,
+                    "Hex": ""
+                },
+                "2": {
+                    "red": 0,
+                    "green": 0,
+                    "blue": 255,
+                    "brightness": 1,
+                    "position": 0.66,
+                    "temperature": 0,
+                    "Hex": ""
+                },
+                "3": {
+                    "red": 255,
+                    "green": 255,
+                    "blue": 0,
+                    "brightness": 1,
+                    "position": 1,
+                    "temperature": 0,
+                    "Hex": ""
+                }
+            },
+            "minTemp": 0,
+            "maxTemp": 0,
+            "profileName": "Gradient",
+            "alternateColors": false,
+            "rgbDirection": 0,
+            "perLed": false,
+            "version": 0
+        },
+        "headset": {
+            "speed": 0,
+            "brightness": 0,
+            "smoothness": 0,
+            "start": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "middle": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "end": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "gradients": null,
+            "minTemp": 0,
+            "maxTemp": 0,
+            "profileName": "",
+            "alternateColors": false,
+            "rgbDirection": 0,
+            "perLed": false,
+            "version": 0
+        },
+        "keyboard": {
+            "speed": 0,
+            "brightness": 0,
+            "smoothness": 0,
+            "start": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "middle": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "end": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "gradients": null,
+            "minTemp": 0,
+            "maxTemp": 0,
+            "profileName": "",
+            "alternateColors": false,
+            "rgbDirection": 0,
+            "perLed": false,
+            "version": 0
+        },
+        "led": {
+            "speed": 0,
+            "brightness": 0,
+            "smoothness": 0,
+            "start": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "middle": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "end": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "gradients": null,
+            "minTemp": 0,
+            "maxTemp": 0,
+            "profileName": "",
+            "alternateColors": false,
+            "rgbDirection": 0,
+            "perLed": false,
+            "version": 0
+        },
+        "liquid-temperature": {
+            "speed": 4,
+            "brightness": 1,
+            "smoothness": 40,
+            "start": {
+                "red": 0,
+                "green": 255,
+                "blue": 0,
+                "brightness": 0.5,
+                "position": 0,
+                "temperature": 20,
+                "Hex": ""
+            },
+            "middle": {
+                "red": 255,
+                "green": 255,
+                "blue": 0,
+                "brightness": 1,
+                "position": 0,
+                "temperature": 40,
+                "Hex": ""
+            },
+            "end": {
+                "red": 255,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0.5,
+                "position": 0,
+                "temperature": 60,
+                "Hex": ""
+            },
+            "gradients": null,
+            "minTemp": 0,
+            "maxTemp": 60,
+            "profileName": "Liquid Temperature",
+            "alternateColors": false,
+            "rgbDirection": 0,
+            "perLed": false,
+            "version": 1
+        },
+        "marquee": {
+            "speed": 1,
+            "brightness": 0,
+            "smoothness": 0,
+            "start": {
+                "red": 26,
+                "green": 95,
+                "blue": 180,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "middle": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "end": {
+                "red": 152,
+                "green": 106,
+                "blue": 68,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "gradients": null,
+            "minTemp": 0,
+            "maxTemp": 0,
+            "profileName": "",
+            "alternateColors": false,
+            "rgbDirection": 0,
+            "perLed": false,
+            "version": 0
+        },
+        "mouse": {
+            "speed": 0,
+            "brightness": 0,
+            "smoothness": 0,
+            "start": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "middle": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "end": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "gradients": null,
+            "minTemp": 0,
+            "maxTemp": 0,
+            "profileName": "",
+            "alternateColors": false,
+            "rgbDirection": 0,
+            "perLed": false,
+            "version": 0
+        },
+        "mousepad": {
+            "speed": 0,
+            "brightness": 0,
+            "smoothness": 0,
+            "start": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "middle": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "end": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "gradients": null,
+            "minTemp": 0,
+            "maxTemp": 0,
+            "profileName": "",
+            "alternateColors": false,
+            "rgbDirection": 0,
+            "perLed": false,
+            "version": 0
+        },
+        "nebula": {
+            "speed": 4.6,
+            "brightness": 0,
+            "smoothness": 0,
+            "start": {
+                "red": 198,
+                "green": 70,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "middle": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "end": {
+                "red": 198,
+                "green": 70,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "gradients": null,
+            "minTemp": 0,
+            "maxTemp": 0,
+            "profileName": "",
+            "alternateColors": false,
+            "rgbDirection": 0,
+            "perLed": false,
+            "version": 0
+        },
+        "off": {
+            "speed": 0,
+            "brightness": 0,
+            "smoothness": 0,
+            "start": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "middle": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "end": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "gradients": null,
+            "minTemp": 0,
+            "maxTemp": 0,
+            "profileName": "",
+            "alternateColors": false,
+            "rgbDirection": 0,
+            "perLed": false,
+            "version": 0
+        },
+        "pastelrainbow": {
+            "speed": 4,
+            "brightness": 1,
+            "smoothness": 0,
+            "start": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "middle": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "end": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "gradients": null,
+            "minTemp": 0,
+            "maxTemp": 0,
+            "profileName": "Pastel Rainbow",
+            "alternateColors": false,
+            "rgbDirection": 0,
+            "perLed": false,
+            "version": 0
+        },
+        "pastelspiralrainbow": {
+            "speed": 2,
+            "brightness": 1,
+            "smoothness": 0,
+            "start": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "middle": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "end": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "gradients": null,
+            "minTemp": 0,
+            "maxTemp": 0,
+            "profileName": "Pastel Spiral Rainbow",
+            "alternateColors": false,
+            "rgbDirection": 0,
+            "perLed": false,
+            "version": 0
+        },
+        "probe-temperature": {
+            "speed": 4,
+            "brightness": 1,
+            "smoothness": 40,
+            "start": {
+                "red": 0,
+                "green": 255,
+                "blue": 0,
+                "brightness": 0.5,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "middle": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "end": {
+                "red": 255,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0.5,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "gradients": null,
+            "minTemp": 0,
+            "maxTemp": 60,
+            "profileName": "Probe Temperature",
+            "alternateColors": false,
+            "rgbDirection": 0,
+            "perLed": false,
+            "version": 0
+        },
+        "rain": {
+            "speed": 2,
+            "brightness": 0,
+            "smoothness": 0,
+            "start": {
+                "red": 0,
+                "green": 255,
+                "blue": 255,
+                "brightness": 0.5,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "middle": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "end": {
+                "red": 0,
+                "green": 255,
+                "blue": 255,
+                "brightness": 0.5,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "gradients": null,
+            "minTemp": 0,
+            "maxTemp": 0,
+            "profileName": "Rain",
+            "alternateColors": false,
+            "rgbDirection": 0,
+            "perLed": false,
+            "version": 0
+        },
+        "rainbow": {
+            "speed": 4,
+            "brightness": 1,
+            "smoothness": 0,
+            "start": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "middle": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "end": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "gradients": null,
+            "minTemp": 0,
+            "maxTemp": 0,
+            "profileName": "",
+            "alternateColors": false,
+            "rgbDirection": 0,
+            "perLed": false,
+            "version": 0
+        },
+        "rotarystack": {
+            "speed": 0,
+            "brightness": 0,
+            "smoothness": 0,
+            "start": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "middle": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "end": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "gradients": null,
+            "minTemp": 0,
+            "maxTemp": 0,
+            "profileName": "",
+            "alternateColors": false,
+            "rgbDirection": 0,
+            "perLed": false,
+            "version": 0
+        },
+        "rotator": {
+            "speed": 5,
+            "brightness": 1,
+            "smoothness": 0,
+            "start": {
+                "red": 255,
+                "green": 100,
+                "blue": 149,
+                "brightness": 1,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "middle": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "end": {
+                "red": 255,
+                "green": 100,
+                "blue": 152,
+                "brightness": 1,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "gradients": null,
+            "minTemp": 0,
+            "maxTemp": 0,
+            "profileName": "",
+            "alternateColors": false,
+            "rgbDirection": 0,
+            "perLed": false,
+            "version": 0
+        },
+        "sequential": {
+            "speed": 0,
+            "brightness": 0,
+            "smoothness": 0,
+            "start": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "middle": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "end": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "gradients": null,
+            "minTemp": 0,
+            "maxTemp": 0,
+            "profileName": "",
+            "alternateColors": false,
+            "rgbDirection": 0,
+            "perLed": false,
+            "version": 0
+        },
+        "spinner": {
+            "speed": 1,
+            "brightness": 1,
+            "smoothness": 20,
+            "start": {
+                "red": 255,
+                "green": 0,
+                "blue": 0,
+                "brightness": 1,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "middle": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "end": {
+                "red": 255,
+                "green": 100,
+                "blue": 0,
+                "brightness": 1,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "gradients": null,
+            "minTemp": 0,
+            "maxTemp": 0,
+            "profileName": "",
+            "alternateColors": false,
+            "rgbDirection": 0,
+            "perLed": false,
+            "version": 0
+        },
+        "spiralrainbow": {
+            "speed": 0,
+            "brightness": 0,
+            "smoothness": 0,
+            "start": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "middle": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "end": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "gradients": null,
+            "minTemp": 0,
+            "maxTemp": 0,
+            "profileName": "",
+            "alternateColors": false,
+            "rgbDirection": 0,
+            "perLed": false,
+            "version": 0
+        },
+        "stand": {
+            "speed": 0,
+            "brightness": 0,
+            "smoothness": 0,
+            "start": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "middle": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "end": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "gradients": null,
+            "minTemp": 0,
+            "maxTemp": 0,
+            "profileName": "",
+            "alternateColors": false,
+            "rgbDirection": 0,
+            "perLed": false,
+            "version": 0
+        },
+        "static": {
+            "speed": 4,
+            "brightness": 1,
+            "smoothness": 20,
+            "start": {
+                "red": 144,
+                "green": 0,
+                "blue": 255,
+                "brightness": 0.5,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "middle": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "end": {
+                "red": 144,
+                "green": 0,
+                "blue": 255,
+                "brightness": 0.5,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "gradients": null,
+            "minTemp": 0,
+            "maxTemp": 0,
+            "profileName": "",
+            "alternateColors": false,
+            "rgbDirection": 0,
+            "perLed": false,
+            "version": 0
+        },
+        "storm": {
+            "speed": 4,
+            "brightness": 1,
+            "smoothness": 20,
+            "start": {
+                "red": 32,
+                "green": 62,
+                "blue": 77,
+                "brightness": 0.5,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "middle": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "end": {
+                "red": 32,
+                "green": 62,
+                "blue": 77,
+                "brightness": 0.5,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "gradients": null,
+            "minTemp": 0,
+            "maxTemp": 0,
+            "profileName": "",
+            "alternateColors": false,
+            "rgbDirection": 0,
+            "perLed": false,
+            "version": 0
+        },
+        "watercolor": {
+            "speed": 4,
+            "brightness": 1,
+            "smoothness": 0,
+            "start": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "middle": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "end": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "gradients": null,
+            "minTemp": 0,
+            "maxTemp": 0,
+            "profileName": "",
+            "alternateColors": false,
+            "rgbDirection": 0,
+            "perLed": false,
+            "version": 0
+        },
+        "wave": {
+            "speed": 2.4,
+            "brightness": 1,
+            "smoothness": 10,
+            "start": {
+                "red": 165,
+                "green": 29,
+                "blue": 45,
+                "brightness": 1,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "middle": {
+                "red": 0,
+                "green": 0,
+                "blue": 0,
+                "brightness": 0,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "end": {
+                "red": 230,
+                "green": 97,
+                "blue": 0,
+                "brightness": 1,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "gradients": null,
+            "minTemp": 0,
+            "maxTemp": 0,
+            "profileName": "",
+            "alternateColors": false,
+            "rgbDirection": 0,
+            "perLed": false,
+            "version": 0
+        }
+    }
+}

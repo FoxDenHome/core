@@ -48,12 +48,16 @@ in
       Group = "openlinkhub";
       StateDirectory = "openlinkhub";
       WorkingDirectory = "/var/lib/openlinkhub";
-      # Assets follow the package; the database holds the user's profiles, so only add to it
+      # Assets follow the package, and its database only fills in what's missing. Our
+      # settings (./openlinkhub: config, dashboard, device profiles, RGB, LED and fan
+      # curves) then go over it on every start, so web UI changes to them last only until
+      # the next restart.
       ExecStartPre = pkgs.writeShellScript "openlinkhub-assets" ''
         src=${pkgs.openlinkhub}/opt/OpenLinkHub
         ${pkgs.coreutils}/bin/rm -rf static web
         ${pkgs.coreutils}/bin/cp -r --no-preserve=mode "$src/static" "$src/web" .
         ${pkgs.coreutils}/bin/cp -rn --no-preserve=mode "$src/database" .
+        ${pkgs.coreutils}/bin/cp -r --no-preserve=mode ${./openlinkhub}/. .
       '';
       ExecStart = "${pkgs.openlinkhub}/bin/OpenLinkHub";
       Restart = "on-failure";
