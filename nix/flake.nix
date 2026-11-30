@@ -20,16 +20,38 @@
       url = "github:Mic92/sops-nix";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    # The release branch only moves once its Hydra has built the kernels into
-    # cache.lantian.pub. Its nixpkgs must not follow ours, or the patches drift
-    # from the kernel version and the cache stops matching.
-    nix-cachyos-kernel.url = "github:xddxdd/nix-cachyos-kernel/release";
+    kanidm-provision = {
+      url = "github:oddlama/kanidm-provision";
+      inputs = {
+        nixpkgs.follows = "nixpkgs";
+        flake-parts.follows = "flake-parts";
+        nci.inputs = {
+          nixpkgs.follows = "nixpkgs";
+          parts.follows = "flake-parts";
+          dream2nix.inputs.purescript-overlay.inputs.flake-compat.follows = "flake-compat";
+        };
+        pre-commit-hooks.inputs.flake-compat.follows = "flake-compat";
+      };
+    };
+    nix-cachyos-kernel = {
+      url = "github:xddxdd/nix-cachyos-kernel/release";
+      inputs = {
+        nixpkgs.follows = "nixpkgs";
+        flake-compat.follows = "flake-compat";
+        flake-parts.follows = "flake-parts";
+      };
+    };
 
     # Helpers
     systems.url = "github:nix-systems/default";
     flake-utils = {
       url = "github:numtide/flake-utils";
       inputs.systems.follows = "systems";
+    };
+    flake-compat.url = "github:edolstra/flake-compat";
+    flake-parts = {
+      url = "github:hercules-ci/flake-parts";
+      inputs.nixpkgs-lib.follows = "nixpkgs";
     };
     pyproject-nix = {
       url = "github:pyproject-nix/pyproject.nix";
@@ -46,6 +68,7 @@
       url = "github:raphiz/buildGradleApplication";
       inputs = {
         systems.follows = "systems";
+        flake-parts.follows = "flake-parts";
         nixpkgs.follows = "nixpkgs";
       };
     };

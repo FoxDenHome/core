@@ -9,7 +9,6 @@ let
   cfg = config.foxDen.workstation.kernel;
 
   # Same as linux-cachyos-dori: the "cachyos" scheduler (BORE), tuned for zen4.
-  # Taken from the input's own nixpkgs so it matches cache.lantian.pub.
   cachyPackages = nix-cachyos-kernel.legacyPackages.${systemArch}.linuxPackages-cachyos-bore-zen4;
 in
 {
@@ -17,8 +16,7 @@ in
     type = lib.types.listOf lib.types.path;
     default = [ ];
     description = ''
-      Extra patches for the CachyOS kernel. Any patch means building the kernel
-      locally, since the binary cache only has the stock one.
+      Extra patches for the CachyOS kernel.
     '';
   };
 
