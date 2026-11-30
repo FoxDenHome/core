@@ -33,11 +33,6 @@ in
           }
         );
 
-    nix.settings = {
-      substituters = [ "https://cache.lantian.pub/lantian" ];
-      trusted-public-keys = [ "lantian:WVGO7vsRMSEN+h7Lp7kv6SAmrkEXgUGbbXm7jMDjBuQ=" ];
-    };
-
     # Built into linux-cachyos-dori as an extra module
     hardware.cpu.amd.ryzen-smu.enable = true;
 

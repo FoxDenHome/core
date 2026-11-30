@@ -33,12 +33,17 @@ in
 
   nix.settings = {
     experimental-features = [
+      "configurable-impure-env"
       "nix-command"
       "flakes"
     ];
-    substituters = [ "https://cache.nixos-cuda.org" ];
+    substituters = [
+      "https://cache.nixos-cuda.org"
+      "https://cache.lantian.pub/lantian"
+    ];
     trusted-public-keys = [
       "cache.nixos-cuda.org:74DUi4Ye579gUqzH4ziL9IyiJBlDpMRn9MBN8oNan9M="
+      "lantian:WVGO7vsRMSEN+h7Lp7kv6SAmrkEXgUGbbXm7jMDjBuQ="
     ];
   };
 
