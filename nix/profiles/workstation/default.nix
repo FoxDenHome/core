@@ -10,6 +10,7 @@ let
 in
 {
   imports = [
+    ./apple.nix
     ./home.nix
     ./keepass.nix
     ./kernel.nix

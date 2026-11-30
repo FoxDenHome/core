@@ -40,6 +40,7 @@ in
       "scanner"
       "tss"
       "kvm"
+      "librepods"
       "libvirtd"
       "networkmanager"
       "podman"

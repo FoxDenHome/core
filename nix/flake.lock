@@ -191,6 +191,29 @@
         "type": "github"
       }
     },
+    "foxCast": {
+      "inputs": {
+        "flake-utils": [
+          "flake-utils"
+        ],
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1796013146,
+        "narHash": "sha256-UpFov2TbNZdBH8EYQtlowXdKvdzjtIhRKx/Z88dFhT0=",
+        "ref": "refs/heads/main",
+        "rev": "1d3758f57fb506d47d8c2af59f49425053d1d302",
+        "revCount": 121,
+        "type": "git",
+        "url": "https://git.foxden.network/FoxDen/foxCast"
+      },
+      "original": {
+        "type": "git",
+        "url": "https://git.foxden.network/FoxDen/foxCast"
+      }
+    },
     "foxCaves": {
       "inputs": {
         "flake-utils": [
@@ -552,6 +575,7 @@
         "e621dumper": "e621dumper",
         "fadumper": "fadumper",
         "flake-utils": "flake-utils",
+        "foxCast": "foxCast",
         "foxCaves": "foxCaves",
         "foxIngress": "foxIngress",
         "foxMail": "foxMail",
