@@ -3986,7 +3986,7 @@
             }
         }
     },
-    "OpenRGBIntegration": true,
+    "OpenRGBIntegration": false,
     "RGBCluster": false,
     "RgbOff": false,
     "Timewarp": {
