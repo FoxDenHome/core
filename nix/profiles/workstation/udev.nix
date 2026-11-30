@@ -25,6 +25,10 @@ in
     ACTION=="add", SUBSYSTEM=="backlight", RUN+="${chgrp} dialout /sys/class/backlight/%k/brightness", RUN+="${chmod} g+w /sys/class/backlight/%k/brightness"
     ACTION=="add", SUBSYSTEM=="leds", RUN+="${chgrp} dialout /sys/class/leds/%k/brightness /sys/class/leds/%k/multi_intensity /sys/class/leds/%k/trigger", RUN+="${chmod} g+w /sys/class/leds/%k/brightness /sys/class/leds/%k/multi_intensity /sys/class/leds/%k/trigger"
 
+    # Let dialout read RAPL energy counters (btop's CPU power). Root-only by default
+    # because of the PLATYPUS power side channel (CVE-2020-8694)
+    ACTION=="add", SUBSYSTEM=="powercap", KERNEL=="intel-rapl:*", RUN+="${chgrp} dialout %S%p/energy_uj", RUN+="${chmod} g+r %S%p/energy_uj"
+
     # Flipper Zero
     SUBSYSTEMS=="usb", ATTRS{idVendor}=="0483", ATTRS{idProduct}=="5740", ATTRS{manufacturer}=="Flipper Devices Inc.", TAG+="uaccess", GROUP="dialout"
     SUBSYSTEMS=="usb", ATTRS{idVendor}=="0483", ATTRS{idProduct}=="df11", ATTRS{manufacturer}=="STMicroelectronics", TAG+="uaccess", GROUP="dialout"
