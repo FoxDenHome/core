@@ -1,0 +1,31 @@
+{
+    "addDeviceToDashboard": true,
+    "authEnabled": false,
+    "authOrigin": "https://127.0.0.1:27003",
+    "authPassword": "",
+    "authUsername": "",
+    "celsius": true,
+    "devices": [
+        "7168",
+        "CA3F3A00D3F6BD54B64ECC515474F0CB"
+    ],
+    "keyboardLayout": 0,
+    "keyboardLayouts": {
+        "0": "QWERTY",
+        "1": "AZERTY"
+    },
+    "languageCode": "en_US",
+    "pageTitle": "OPENLINKHUB WebUI",
+    "rgbOff": false,
+    "sessionLifetime": 60,
+    "showBattery": false,
+    "showCpu": true,
+    "showDevices": false,
+    "showDisk": true,
+    "showGpu": true,
+    "showLabels": true,
+    "sidebarCollapsed": false,
+    "temperatureBar": true,
+    "theme": "default",
+    "verticalUi": false
+}

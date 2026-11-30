@@ -1,0 +1,2804 @@
+{
+    "serial": "CA3F3A00D3F6BD54B64ECC515474F0CB",
+    "deviceName": "iCUE LINK System Hub",
+    "devices": {
+        "1": {
+            "ledChannels": 34,
+            "pump": false,
+            "aio": false,
+            "fan": true,
+            "stand": false,
+            "tower": false,
+            "channels": {
+                "0": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "1": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "10": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "11": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "12": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "13": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "14": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "15": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "16": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "17": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "18": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "19": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "2": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "20": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "21": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "22": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "23": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "24": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "25": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "26": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "27": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "28": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "29": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "3": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "30": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "31": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "32": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "33": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "4": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "5": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "6": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "7": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "8": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "9": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                }
+            }
+        },
+        "13": {
+            "ledChannels": 34,
+            "pump": false,
+            "aio": false,
+            "fan": true,
+            "stand": false,
+            "tower": false,
+            "channels": {
+                "0": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "1": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "10": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "11": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "12": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "13": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "14": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "15": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "16": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "17": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "18": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "19": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "2": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "20": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "21": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "22": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "23": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "24": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "25": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "26": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "27": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "28": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "29": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "3": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "30": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "31": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "32": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "33": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "4": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "5": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "6": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "7": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "8": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "9": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                }
+            }
+        },
+        "14": {
+            "ledChannels": 34,
+            "pump": false,
+            "aio": false,
+            "fan": true,
+            "stand": false,
+            "tower": false,
+            "channels": {
+                "0": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "1": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "10": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "11": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "12": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "13": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "14": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "15": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "16": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "17": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "18": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "19": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "2": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "20": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "21": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "22": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "23": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "24": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "25": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "26": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "27": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "28": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "29": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "3": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "30": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "31": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "32": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "33": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "4": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "5": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "6": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "7": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "8": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "9": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                }
+            }
+        },
+        "15": {
+            "ledChannels": 44,
+            "pump": true,
+            "aio": true,
+            "fan": false,
+            "stand": false,
+            "tower": false,
+            "channels": {
+                "0": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "1": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "10": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "11": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "12": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "13": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "14": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "15": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "16": {
+                    "red": 0,
+                    "green": 0,
+                    "blue": 0,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "17": {
+                    "red": 0,
+                    "green": 0,
+                    "blue": 0,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "18": {
+                    "red": 0,
+                    "green": 0,
+                    "blue": 0,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "19": {
+                    "red": 0,
+                    "green": 0,
+                    "blue": 0,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "2": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "20": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "21": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "22": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "23": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "24": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "25": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "26": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "27": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "28": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "29": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "3": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "30": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "31": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "32": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "33": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "34": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "35": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "36": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "37": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "38": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "39": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "4": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "40": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "41": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "42": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "43": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "5": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "6": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "7": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "8": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "9": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                }
+            }
+        },
+        "16": {
+            "ledChannels": 34,
+            "pump": false,
+            "aio": false,
+            "fan": true,
+            "stand": false,
+            "tower": false,
+            "channels": {
+                "0": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "1": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "10": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "11": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "12": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "13": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "14": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "15": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "16": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "17": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "18": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "19": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "2": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "20": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "21": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "22": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "23": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "24": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "25": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "26": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "27": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "28": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "29": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "3": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "30": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "31": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "32": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "33": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "4": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "5": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "6": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "7": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "8": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "9": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                }
+            }
+        },
+        "2": {
+            "ledChannels": 34,
+            "pump": false,
+            "aio": false,
+            "fan": true,
+            "stand": false,
+            "tower": false,
+            "channels": {
+                "0": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "1": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "10": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "11": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "12": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "13": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "14": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "15": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "16": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "17": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "18": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "19": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "2": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "20": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "21": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "22": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "23": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "24": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "25": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "26": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "27": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "28": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "29": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "3": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "30": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "31": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "32": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "33": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "4": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "5": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "6": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "7": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "8": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "9": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                }
+            }
+        },
+        "3": {
+            "ledChannels": 34,
+            "pump": false,
+            "aio": false,
+            "fan": true,
+            "stand": false,
+            "tower": false,
+            "channels": {
+                "0": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "1": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "10": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "11": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "12": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "13": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "14": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "15": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "16": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "17": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "18": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "19": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "2": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "20": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "21": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "22": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "23": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "24": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "25": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "26": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "27": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "28": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "29": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "3": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "30": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "31": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "32": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "33": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "4": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "5": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "6": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "7": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "8": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "9": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                }
+            }
+        },
+        "4": {
+            "ledChannels": 34,
+            "pump": false,
+            "aio": false,
+            "fan": true,
+            "stand": false,
+            "tower": false,
+            "channels": {
+                "0": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "1": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "10": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "11": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "12": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "13": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "14": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "15": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "16": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "17": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "18": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "19": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "2": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "20": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "21": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "22": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "23": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "24": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "25": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "26": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "27": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "28": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "29": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "3": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "30": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "31": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "32": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "33": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "4": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "5": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "6": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "7": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "8": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "9": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                }
+            }
+        },
+        "5": {
+            "ledChannels": 34,
+            "pump": false,
+            "aio": false,
+            "fan": true,
+            "stand": false,
+            "tower": false,
+            "channels": {
+                "0": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "1": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "10": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "11": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "12": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "13": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "14": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "15": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "16": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "17": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "18": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "19": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "2": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "20": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "21": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "22": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "23": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "24": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "25": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "26": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "27": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "28": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "29": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "3": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "30": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "31": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "32": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "33": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "4": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "5": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "6": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "7": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "8": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "9": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                }
+            }
+        },
+        "6": {
+            "ledChannels": 34,
+            "pump": false,
+            "aio": false,
+            "fan": true,
+            "stand": false,
+            "tower": false,
+            "channels": {
+                "0": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "1": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "10": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "11": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "12": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "13": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "14": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "15": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "16": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "17": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "18": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "19": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "2": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "20": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "21": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "22": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "23": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "24": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "25": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "26": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "27": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "28": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "29": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "3": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "30": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "31": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "32": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "33": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "4": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "5": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "6": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "7": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "8": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "9": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                }
+            }
+        },
+        "7": {
+            "ledChannels": 34,
+            "pump": false,
+            "aio": false,
+            "fan": true,
+            "stand": false,
+            "tower": false,
+            "channels": {
+                "0": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "1": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "10": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "11": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "12": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "13": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "14": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "15": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "16": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "17": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "18": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "19": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "2": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "20": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "21": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "22": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "23": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "24": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "25": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "26": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "27": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "28": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "29": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "3": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "30": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "31": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "32": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "33": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "4": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "5": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "6": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "7": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "8": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                },
+                "9": {
+                    "red": 0,
+                    "green": 255,
+                    "blue": 255,
+                    "brightness": 0,
+                    "Hex": "#00ffff"
+                }
+            }
+        }
+    }
+}

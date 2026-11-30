@@ -1,0 +1,13 @@
+{
+    "enabled": false,
+    "sinkSerial": 0,
+    "sinkName": "",
+    "sinkDesc": "",
+    "latency": "128/48000",
+    "maxLatency": "256/48000",
+    "rate": 48000,
+    "channels": 2,
+    "pollingRate": 10,
+    "debug": 0,
+    "frames": 512
+}
