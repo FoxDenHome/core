@@ -107,10 +107,7 @@ in
         (services.http.make {
           inherit svcConfig pkgs config;
           name = "http-nix-cache";
-          target = ''
-            proxy_pass http://${harmoniaBind};
-            proxy_buffering off;
-          '';
+          target = "proxy_pass http://${harmoniaBind};";
         }).config
         (services.make {
           inherit svcConfig pkgs config;
