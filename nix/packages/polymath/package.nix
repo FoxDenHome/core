@@ -6,6 +6,26 @@
   pkgs,
   ...
 }:
+let
+  # libmdk (video playback, the startup animation) dlopens these by soname and
+  # calls into them unchecked: without libva-wayland it jumps to a null
+  # vaGetDisplayWl and segfaults. dlopen searches the caller's RUNPATH, and
+  # autoPatchelf's runtimeDependencies only patches executables, so put them on
+  # LD_LIBRARY_PATH instead.
+  dlopenLibs = with pkgs; [
+    libva
+    libvdpau
+    libglvnd
+    libgbm
+    libdrm
+    wayland
+    libx11
+    libxcb
+    libpulseaudio
+    alsa-lib
+    vulkan-loader
+  ];
+in
 pkgs.stdenv.mkDerivation (finalAttrs: {
   strictDeps = true;
   __structuredAttrs = true;
@@ -78,10 +98,14 @@ pkgs.stdenv.mkDerivation (finalAttrs: {
             curl
             dbus
             libsecret
+            # Reads the desktop's layout with `which setxkbmap` + `setxkbmap -query`
+            # (or gsettings on GNOME); without it the language shows as invalid
+            which
+            setxkbmap
           ]
         )
       } \
-      --prefix LD_LIBRARY_PATH : $out/opt/polymath/lib
+      --prefix LD_LIBRARY_PATH : $out/opt/polymath/lib:${lib.makeLibraryPath dlopenLibs}
 
     substituteInPlace $out/share/applications/com.fluxkeyboard.polymath.desktop \
       --replace-fail "Exec=/opt/polymath/polymath" "Exec=polymath" \
