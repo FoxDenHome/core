@@ -8,7 +8,7 @@
     useUserPackages = true;
 
     users.doridian =
-      { pkgs, ... }:
+      { lib, pkgs, ... }:
       {
         services = {
           syncthing.enable = true;
@@ -91,11 +91,23 @@
           git-crypt
           git-lfs
           uv
+          python3
           nodejs
           go
           rustup
+          # Both wrappers ship cc/c++/ld; gcc's win
+          (lib.hiPrio gcc)
           clang
+          clang-tools
+          gdb
           gnumake
+          cmake
+          ninja
+          meson
+          pkg-config
+          autoconf
+          automake
+          libtool
           opentofu
           # The bare CLI has no language hosts ("no language plugin 'pulumi-language-nodejs'")
           (pulumi.withPackages (ps: [ ps.pulumi-nodejs ]))
@@ -108,6 +120,11 @@
           age
           sops
           jq
+          ripgrep
+          fd
+          file
+          tree
+          lsof
           yq-go
           _7zz
           unzip
@@ -121,8 +138,10 @@
           numbat
           doggo
           ldns
+          dnsutils
           whois
           mtr
+          traceroute
           iperf3
           lftp
           yt-dlp

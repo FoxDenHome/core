@@ -28,6 +28,11 @@ pkgs.stdenvNoCC.mkDerivation {
     cp -r . $out/share/foxden-dotfiles
     chmod +x $out/share/foxden-dotfiles/bin/*
     patchShebangs --host $out/share/foxden-dotfiles/bin
+    # bass looks for python3/python on PATH, which servers don't have; use the one
+    # set-led's shebang already pulls in
+    substituteInPlace $out/share/foxden-dotfiles/fish.conf.d/functions/bass.fish \
+      --replace-fail 'command python3 -sS' 'command ${pkgs.python3}/bin/python3 -sS' \
+      --replace-fail 'command python -sS' 'command ${pkgs.python3}/bin/python3 -sS'
     runHook postInstall
   '';
 
