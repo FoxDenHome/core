@@ -10,11 +10,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1795470369,
-        "narHash": "sha256-6GghzfTrk6xmegeTKwOAZDBfD7Sw3dp6Td5w12r3oBM=",
+        "lastModified": 1796077173,
+        "narHash": "sha256-sVlA2lXmfMBCygBBJ74z6PxUQZfDsIKUon2CBsvgt3U=",
         "ref": "refs/heads/main",
-        "rev": "ed57f1cd0f005d39f1789d3c2985c45233e3c653",
-        "revCount": 76,
+        "rev": "0c4c13d8c523c913e0c54e45134af6f33c84ce6a",
+        "revCount": 77,
         "type": "git",
         "url": "https://git.foxden.network/FoxDen/backupmgr"
       },
@@ -123,11 +123,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1795818856,
-        "narHash": "sha256-DsmGG1VrJfh1N06RDnDNxzEGb+3DSBldvlfuUtPO/rA=",
+        "lastModified": 1796077164,
+        "narHash": "sha256-Z9WQshd+q9uK+Ce3LywLHiIHQ8ELzX42wrrzydN/Wjs=",
         "ref": "refs/heads/main",
-        "rev": "bd76779eb1245f742de74f6cf90a1ca66c10fa57",
-        "revCount": 829,
+        "rev": "5d9f01abc7eb4591625795d7e852819558489461",
+        "revCount": 830,
         "type": "git",
         "url": "https://git.foxden.network/FoxDen/e621dumper"
       },
@@ -146,11 +146,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1795818852,
-        "narHash": "sha256-55nhc43cz8UOHuQgbKxuMVf2dSFyz3mt7L+6GcqYjn0=",
+        "lastModified": 1796077160,
+        "narHash": "sha256-iK+Axg8jsPfBhKyCeMaE+YNL986jtkhvH/kTDnJd+ps=",
         "ref": "refs/heads/main",
-        "rev": "5e17e2d207e46b545a03eefe0b10eba374e348c7",
-        "revCount": 874,
+        "rev": "02d76e07e0e19ed9ce7b629806977a6409430752",
+        "revCount": 875,
         "type": "git",
         "url": "https://git.foxden.network/FoxDen/fadumper"
       },
@@ -248,11 +248,11 @@
         "nixpkgs-acme": "nixpkgs-acme"
       },
       "locked": {
-        "lastModified": 1795903307,
-        "narHash": "sha256-xmuFT0yjrVd3U31fBpWUtjjLNPxQhn/GUnzJZ+R9qPI=",
+        "lastModified": 1796077156,
+        "narHash": "sha256-Y8bDXI09jgG62mvgAQqSmTNjVdbcBpsSbxRlf/gjlEg=",
         "ref": "refs/heads/main",
-        "rev": "0c452a1de2abecec2be8c53a173ae0b93b8ef9cf",
-        "revCount": 4284,
+        "rev": "c196ac3d183aceb03416222579484e72c3eb96d6",
+        "revCount": 4285,
         "type": "git",
         "url": "https://git.foxden.network/foxCaves/foxCaves"
       },
@@ -271,11 +271,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1795470367,
-        "narHash": "sha256-b1apvAD0iK8b22qSRkMk2kIEk7lzha8Zie/0BKS/Ssk=",
+        "lastModified": 1796077152,
+        "narHash": "sha256-0vZM0BTQfXACE8Y2WaghJYzquY1+lovEe+CDkxKiGBk=",
         "ref": "refs/heads/main",
-        "rev": "50d650b53866c336a7e4a2965ffde813b2bafcaa",
-        "revCount": 318,
+        "rev": "4122087a37022207f15397902eb26a1519e623e8",
+        "revCount": 319,
         "type": "git",
         "url": "https://git.foxden.network/FoxDen/foxIngress"
       },
@@ -294,11 +294,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1795989250,
-        "narHash": "sha256-OeWTt18N05EwV85MNbbk50nPA6+hWqv7tI/uxXpUhy8=",
+        "lastModified": 1796077147,
+        "narHash": "sha256-Go6d1peQcC1Tu5qToq701FJ4YAoVSHOluuUZgx/P18o=",
         "ref": "refs/heads/main",
-        "rev": "191dd1c4183fe219d5324f3ade182124f46befdf",
-        "revCount": 150,
+        "rev": "138604bdc85f37e751b7f985a2c8e070129e73ba",
+        "revCount": 151,
         "type": "git",
         "url": "https://git.foxden.network/FoxDen/foxMail"
       },
@@ -326,11 +326,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1795470610,
-        "narHash": "sha256-5qGNLHJQ1jyQrVRwANBj9Lo5pKSmYRrelNA0rAPh2ig=",
+        "lastModified": 1796077134,
+        "narHash": "sha256-afdTJZPLJttkp/0pjeQftSJjnOMOIGgEmG/uKmoUePM=",
         "ref": "refs/heads/main",
-        "rev": "e6a40f0c3687da1ead26052c78649d43030110c7",
-        "revCount": 96,
+        "rev": "fbd3c49c7106d664780cc3b08e3c3c5b3df075f2",
+        "revCount": 97,
         "type": "git",
         "url": "https://git.foxden.network/FoxDen/gitbackup"
       },
@@ -483,11 +483,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1795559903,
-        "narHash": "sha256-QE7K07g9WW1wM+0JaV9MNKLtbMSYoDvqqF7B/2ywzhs=",
+        "lastModified": 1796077128,
+        "narHash": "sha256-pj2+WC2jajgfaGO2rGS9e0qoYnJSN0gLm3/OngeS0iU=",
         "ref": "refs/heads/main",
-        "rev": "58a05d9a81c856dd1c1d654a9fc18317a93aefd2",
-        "revCount": 77,
+        "rev": "b764ff65623aac8068bf339292d9be66c8c2f673",
+        "revCount": 78,
         "type": "git",
         "url": "https://git.foxden.network/FoxDen/NetCmdr"
       },
@@ -574,11 +574,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1795470746,
-        "narHash": "sha256-3v+pdFFkFA1zZJp09+Er3ZSOblkdIhca8m0eXNoFYkI=",
+        "lastModified": 1796077124,
+        "narHash": "sha256-AA8xbQ3Pkxih4yN/d8VlrffkVBkt+pr951OdLlU5bDM=",
         "ref": "refs/heads/main",
-        "rev": "ccad981f08c90a3bbc6790135a803b5729ffa4eb",
-        "revCount": 25,
+        "rev": "16bdf96e855682697530ee58025ffffbb4ddc19d",
+        "revCount": 26,
         "type": "git",
         "url": "https://git.foxden.network/FoxDen/nvfw-mirror"
       },
@@ -597,11 +597,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1795470812,
-        "narHash": "sha256-jdIn2mikJkK6XTXubTxoAQI0VbY6TxgRsKQpNbxqJIM=",
+        "lastModified": 1796077120,
+        "narHash": "sha256-KuFfJHTnEc9Sdu/BLprkbtiHeKJc9hn0RVbbwIHZqIc=",
         "ref": "refs/heads/main",
-        "rev": "7efd919a563ff55c3f87983724e1acfb21964bec",
-        "revCount": 281,
+        "rev": "12e4544d1ae71d0b55683980eb9f58531a24276d",
+        "revCount": 282,
         "type": "git",
         "url": "https://git.foxden.network/FoxDen/oauth-jit-radius"
       },
@@ -795,11 +795,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1795903299,
-        "narHash": "sha256-7GsFVLNyd8Ngiew6xxB2ohDRV2QKoXLAjCl7BDB3KmE=",
+        "lastModified": 1796077116,
+        "narHash": "sha256-/HEptzc4c3L4+rAJ6471OE+vFmASQcpKcq4ExVqhCfY=",
         "ref": "refs/heads/main",
-        "rev": "380962c7efd2f1e48511cca955c34ca0aa86631d",
-        "revCount": 27,
+        "rev": "f017f31f3ecd2f8aa66f8fcef35392ae664487bb",
+        "revCount": 28,
         "type": "git",
         "url": "https://git.foxden.network/FoxDen/SheetFox"
       },
@@ -862,11 +862,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1795976741,
-        "narHash": "sha256-KIwb/G6rrw/5aNhYwp+Z1hq1fnKH9vvWXSGVsj5QGEY=",
+        "lastModified": 1796077108,
+        "narHash": "sha256-rg+zt15tdn0IiK2pJyDoElGrQ5UF6s4LHWix1RtQX5s=",
         "ref": "refs/heads/main",
-        "rev": "1d43aeea894e6da5f5dab1f12e26f6f1f6f23c98",
-        "revCount": 479,
+        "rev": "f470f7953723042b5e3598108dd06ac20347a84e",
+        "revCount": 481,
         "type": "git",
         "url": "https://git.foxden.network/SpaceAge/space_age_api"
       },
@@ -894,11 +894,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1795470810,
-        "narHash": "sha256-/gNR5mFHgE2ccZ4z6GSw5mEWb66aVr6jPcy3GtG8eDs=",
+        "lastModified": 1796077103,
+        "narHash": "sha256-V83MXcdGT4LsgoAACwmKwwKHr5qXsq/M6IW/CL5BrRc=",
         "ref": "refs/heads/main",
-        "rev": "11173fe905e442133e8583e10490a338ee09f368",
-        "revCount": 278,
+        "rev": "4a3e3a404808a059d19d06681977f25199016cb6",
+        "revCount": 279,
         "type": "git",
         "url": "https://git.foxden.network/SpaceAge/StarLord"
       },
@@ -917,11 +917,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1795470998,
-        "narHash": "sha256-P1FRUAEVskjDdbmnWGUXmCLikCvCgdfitutr/af4bNY=",
+        "lastModified": 1796077040,
+        "narHash": "sha256-ssexST+Ifyb0YhaW24NOmgXxgmWE3YNn89MjgWRWZGA=",
         "ref": "refs/heads/main",
-        "rev": "e84bbf11f18535bd25f43b3f2b2e7455f7b68049",
-        "revCount": 480,
+        "rev": "4ee1c432c8f8452601da20a32051d3a2b89abf5f",
+        "revCount": 481,
         "type": "git",
         "url": "https://git.foxden.network/SpaceAge/TTS"
       },
@@ -949,11 +949,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1795471181,
-        "narHash": "sha256-5bwEV+z5QddvtSz0T1wkU4qPLLvyDWPN5Eh0cB4ygY8=",
+        "lastModified": 1796077033,
+        "narHash": "sha256-vs4XvsedIIEpypxftp9Rh0nVUKa3MnwnSIMxrWrmkew=",
         "ref": "refs/heads/main",
-        "rev": "c85f1a6f9e1ceee15c3601d2086588d5bfd1eb44",
-        "revCount": 152,
+        "rev": "5494e46aae1b93ecf5dcb88d77da038ec2eeacd7",
+        "revCount": 153,
         "type": "git",
         "url": "https://git.foxden.network/SpaceAge/website"
       },
@@ -972,11 +972,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1795471005,
-        "narHash": "sha256-ZMMCu9zzC09esQ7kZojulXuJUbKw4ayXqZ08JGqlfzI=",
+        "lastModified": 1796077095,
+        "narHash": "sha256-DJSbsN6uILjuGERNqVoYqnZOP24ZoJYH1oD3/US7Bn8=",
         "ref": "refs/heads/main",
-        "rev": "137495403a16dd20b9ec92e3ba8c405dd7870def",
-        "revCount": 207,
+        "rev": "c63e22498121cd51c05b153946c5383af722d9a0",
+        "revCount": 208,
         "type": "git",
         "url": "https://git.foxden.network/FoxDen/superfan"
       },
@@ -1010,11 +1010,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1795471005,
-        "narHash": "sha256-1OVc0ypzeT/p13Ihfa+pQv5LFYkk9IQ6ESC1aA0vCh0=",
+        "lastModified": 1796077091,
+        "narHash": "sha256-1rXIF2qYwJE3g6Qsjjf99zTYmxVBjU9wDR53NXZm9EU=",
         "ref": "refs/heads/main",
-        "rev": "57644acc45c9469cc92a01a11e9f6ffe75bbd83d",
-        "revCount": 605,
+        "rev": "704bed19a1952f339268d4f7a87b7ba99b169d82",
+        "revCount": 606,
         "type": "git",
         "url": "https://git.foxden.network/FoxDen/tapemgr"
       },
@@ -1055,11 +1055,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1795471059,
-        "narHash": "sha256-ehJEDt0h3tq8jp8riUq7zW5bhGtEpuXubTf6NBMdVAk=",
+        "lastModified": 1796077037,
+        "narHash": "sha256-9/uN5eg0dXKwHSnhDUOwFq/eRDK+P5i64GZYRHIkJVw=",
         "ref": "refs/heads/main",
-        "rev": "fb7a48c1795853c2fd98aaa5635cefc631ca681d",
-        "revCount": 128,
+        "rev": "3448eb981de762fb6a36fd3a924fbfe4b4df10b9",
+        "revCount": 129,
         "type": "git",
         "url": "https://git.foxden.network/FoxDen/uds-proxy"
       },
