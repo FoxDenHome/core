@@ -22,17 +22,17 @@
         "7": "Back"
     },
     "RGBProfiles": {
-        "1": "nebula",
-        "13": "nebula",
-        "14": "nebula",
-        "15": "nebula",
-        "16": "nebula",
-        "2": "nebula",
-        "3": "nebula",
-        "4": "nebula",
-        "5": "nebula",
-        "6": "nebula",
-        "7": "nebula"
+        "1": "static",
+        "13": "static",
+        "14": "static",
+        "15": "static",
+        "16": "static",
+        "2": "static",
+        "3": "static",
+        "4": "static",
+        "5": "static",
+        "6": "static",
+        "7": "static"
     },
     "Labels": {
         "1": "Bottom middle",
@@ -116,7 +116,7 @@
         "15": 100
     },
     "CommanderDuoOverride": {},
-    "MultiRGB": "nebula",
+    "MultiRGB": "static",
     "MultiProfile": "CPU",
     "SubDeviceRGBProfiles": null,
     "RGBOverride": {

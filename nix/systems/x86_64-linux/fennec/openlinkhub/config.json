@@ -10,7 +10,7 @@
   "defaultNvidiaGPU": 0,
   "enableGamepad": true,
   "enableMotherboard": false,
-  "enableOpenRGBTargetServer": true,
+  "enableOpenRGBTargetServer": false,
   "enhancementKits": "",
   "exclude": [],
   "frontend": true,

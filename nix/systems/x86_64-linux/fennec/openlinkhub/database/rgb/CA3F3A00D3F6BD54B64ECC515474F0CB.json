@@ -1292,10 +1292,10 @@
             "brightness": 1,
             "smoothness": 20,
             "start": {
-                "red": 144,
+                "red": 10,
                 "green": 0,
-                "blue": 255,
-                "brightness": 0.5,
+                "blue": 20,
+                "brightness": 1,
                 "position": 0,
                 "temperature": 0,
                 "Hex": ""
@@ -1310,10 +1310,10 @@
                 "Hex": ""
             },
             "end": {
-                "red": 144,
+                "red": 10,
                 "green": 0,
-                "blue": 255,
-                "brightness": 0.5,
+                "blue": 20,
+                "brightness": 1,
                 "position": 0,
                 "temperature": 0,
                 "Hex": ""
