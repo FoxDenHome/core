@@ -8,8 +8,14 @@ in
   services.udev.packages = with pkgs; [
     minipro
     openterface-qt
+    polymath
     qmk-udev-rules
   ];
+
+  # Polymath flashes the Flux keyboard through its RP2040 bootloader, which udisks2
+  # has to mount without asking
+  environment.etc."polkit-1/rules.d/10-rpi-rp2-mount.rules".source =
+    "${pkgs.polymath}/etc/polkit-1/rules.d/10-rpi-rp2-mount.rules";
 
   services.udev.extraRules = ''
     # TPM for ssh-tpm-agent

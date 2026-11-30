@@ -53,6 +53,7 @@
           # Making things
           kicad
           orca-slicer
+          polymath
 
           # Games
           prismlauncher
@@ -98,7 +99,8 @@
           clang
           gnumake
           opentofu
-          pulumi
+          # The bare CLI has no language hosts ("no language plugin 'pulumi-language-nodejs'")
+          (pulumi.withPackages (ps: [ ps.pulumi-nodejs ]))
           awscli2
           google-cloud-sdk
           d2
