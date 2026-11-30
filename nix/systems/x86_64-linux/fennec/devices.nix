@@ -60,24 +60,6 @@ in
       RestartSec = 5;
     };
   };
-  # OpenLinkHub owns the Corsair gear: keep OpenRGB's Corsair detectors off so the two
-  # don't fight over the hub. The DRAM (SMBus) stays with OpenRGB while OpenLinkHub's
-  # memory support is off. Existing Corsair keys are matched, since OpenRGB adds every
-  # detector to OpenRGB.json on its first run; the hub is named so that run skips it too.
-  systemd.services.openrgb.serviceConfig.ExecStartPre = pkgs.writeShellScript "openrgb-no-corsair" ''
-    set -euo pipefail
-    cfg=/var/lib/OpenRGB/OpenRGB.json
-    [ -s "$cfg" ] || echo '{}' > "$cfg"
-    ${pkgs.jq}/bin/jq '
-      .Detectors.detectors |= (
-        (. // {}) + {"Corsair iCUE Link System Hub": false}
-        | with_entries(
-            if (.key | test("^Corsair")) and (.key | test("DRAM|Vengeance") | not)
-            then .value = false else . end)
-      )' "$cfg" > "$cfg.tmp"
-    mv "$cfg.tmp" "$cfg"
-  '';
-
   environment.persistence."/nix/persist/system".directories = [
     "/mnt/bluefield"
     "/var/lib/nfs"
