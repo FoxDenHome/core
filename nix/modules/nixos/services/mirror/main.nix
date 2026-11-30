@@ -169,9 +169,6 @@ in
 
             [cachyos]
                     path = /data/cachyos
-
-            [foxdenaur]
-                    path = /data/foxdenaur
           '';
         };
 
@@ -299,7 +296,7 @@ in
 
         systemd.tmpfiles.rules =
           let
-            # every ancestor of "foxdenaur/x86_64" relative to dataDir: "foxdenaur", "foxdenaur/x86_64"
+            # every ancestor of "somedir/subdir" relative to dataDir: "somedir", "somedir/subdir"
             prefixesOf =
               name:
               let
