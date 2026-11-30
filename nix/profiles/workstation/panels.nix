@@ -61,7 +61,7 @@ let
           ];
         };
       }
-      # Installed by hand into ~/.local/share/plasma/plasmoids
+      # packages/plasma-claude-usage
       { plugin = "org.kde.plasma.claudeusage"; }
       {
         plugin = "org.kde.plasma.digitalclock";
@@ -112,6 +112,8 @@ let
   };
 in
 {
+  environment.systemPackages = [ pkgs.plasma-claude-usage ];
+
   home-manager.users.doridian = {
     home.packages = [ apply ];
 
