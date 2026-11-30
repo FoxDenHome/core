@@ -1,17 +1,15 @@
-# doridian's home-manager. Dotfiles (fish, git, ssh, tmux, wezterm, ...) stay in
-# ~/dotfiles; this only adds packages and user services.
-{ config, ... }:
+# doridian's home-manager on workstations: packages and user services. The dotfiles
+# (fish, git, ssh, tmux, wezterm, ...) come from modules/nixos/users/doridian.nix.
+{ ... }:
 {
+  foxDen.dotfiles.endpoint = true;
+
   home-manager = {
     useUserPackages = true;
-    # A restored home already has files here; move them aside instead of failing activation
-    backupFileExtension = "hm-backup";
 
     users.doridian =
       { pkgs, ... }:
       {
-        home.stateVersion = config.system.stateVersion;
-
         services = {
           syncthing.enable = true;
           ssh-tpm-agent.enable = true;
