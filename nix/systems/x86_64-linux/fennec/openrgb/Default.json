@@ -1,0 +1,2127 @@
+{
+  "controllers": [
+    {
+      "active_mode": 0,
+      "colors": [
+        9306150,
+        9306150,
+        9306150,
+        9306150,
+        9306150,
+        9306150,
+        9306150,
+        9306150,
+        9306150,
+        9306150
+      ],
+      "description": "Corsair DRAM RGB Device",
+      "display_name": "",
+      "flags": 1,
+      "leds": [
+        {
+          "name": "Corsair DRAM LED 0"
+        },
+        {
+          "name": "Corsair DRAM LED 1"
+        },
+        {
+          "name": "Corsair DRAM LED 2"
+        },
+        {
+          "name": "Corsair DRAM LED 3"
+        },
+        {
+          "name": "Corsair DRAM LED 4"
+        },
+        {
+          "name": "Corsair DRAM LED 5"
+        },
+        {
+          "name": "Corsair DRAM LED 6"
+        },
+        {
+          "name": "Corsair DRAM LED 7"
+        },
+        {
+          "name": "Corsair DRAM LED 8"
+        },
+        {
+          "name": "Corsair DRAM LED 9"
+        }
+      ],
+      "location": "I2C: SMBus PIIX4 adapter port 0 at 0b00 (/dev/i2c-10), address 0x18",
+      "modes": [
+        {
+          "brightness": 0,
+          "brightness_max": 0,
+          "brightness_min": 0,
+          "color_mode": 1,
+          "colors_max": 0,
+          "colors_min": 0,
+          "direction": 0,
+          "flags": 32,
+          "name": "Direct",
+          "speed": 0,
+          "speed_max": 0,
+          "speed_min": 0
+        },
+        {
+          "brightness": 0,
+          "brightness_max": 0,
+          "brightness_min": 0,
+          "color_mode": 1,
+          "colors_max": 0,
+          "colors_min": 0,
+          "direction": 0,
+          "flags": 544,
+          "name": "Custom",
+          "speed": 0,
+          "speed_max": 0,
+          "speed_min": 0
+        },
+        {
+          "brightness": 255,
+          "brightness_max": 255,
+          "brightness_min": 0,
+          "color_mode": 2,
+          "colors": [
+            0,
+            0
+          ],
+          "colors_max": 2,
+          "colors_min": 2,
+          "direction": 0,
+          "flags": 721,
+          "name": "Color Shift",
+          "speed": 0,
+          "speed_max": 2,
+          "speed_min": 0
+        },
+        {
+          "brightness": 255,
+          "brightness_max": 255,
+          "brightness_min": 0,
+          "color_mode": 2,
+          "colors": [
+            0,
+            0
+          ],
+          "colors_max": 2,
+          "colors_min": 2,
+          "direction": 0,
+          "flags": 721,
+          "name": "Color Pulse",
+          "speed": 0,
+          "speed_max": 2,
+          "speed_min": 0
+        },
+        {
+          "brightness": 0,
+          "brightness_max": 0,
+          "brightness_min": 0,
+          "color_mode": 0,
+          "colors_max": 0,
+          "colors_min": 0,
+          "direction": 3,
+          "flags": 519,
+          "name": "Rainbow Wave",
+          "speed": 0,
+          "speed_max": 2,
+          "speed_min": 0
+        },
+        {
+          "brightness": 255,
+          "brightness_max": 255,
+          "brightness_min": 0,
+          "color_mode": 2,
+          "colors": [
+            0,
+            0
+          ],
+          "colors_max": 2,
+          "colors_min": 2,
+          "direction": 3,
+          "flags": 727,
+          "name": "Color Wave",
+          "speed": 0,
+          "speed_max": 2,
+          "speed_min": 0
+        },
+        {
+          "brightness": 255,
+          "brightness_max": 255,
+          "brightness_min": 0,
+          "color_mode": 2,
+          "colors": [
+            0,
+            0
+          ],
+          "colors_max": 2,
+          "colors_min": 2,
+          "direction": 5,
+          "flags": 729,
+          "name": "Visor",
+          "speed": 0,
+          "speed_max": 2,
+          "speed_min": 0
+        },
+        {
+          "brightness": 255,
+          "brightness_max": 255,
+          "brightness_min": 0,
+          "color_mode": 2,
+          "colors": [
+            0,
+            0
+          ],
+          "colors_max": 2,
+          "colors_min": 2,
+          "direction": 3,
+          "flags": 725,
+          "name": "Rain",
+          "speed": 0,
+          "speed_max": 2,
+          "speed_min": 0
+        },
+        {
+          "brightness": 255,
+          "brightness_max": 255,
+          "brightness_min": 0,
+          "color_mode": 2,
+          "colors": [
+            0
+          ],
+          "colors_max": 1,
+          "colors_min": 1,
+          "direction": 0,
+          "flags": 593,
+          "name": "Marquee",
+          "speed": 0,
+          "speed_max": 2,
+          "speed_min": 0
+        },
+        {
+          "brightness": 0,
+          "brightness_max": 0,
+          "brightness_min": 0,
+          "color_mode": 0,
+          "colors_max": 0,
+          "colors_min": 0,
+          "direction": 0,
+          "flags": 513,
+          "name": "Rainbow",
+          "speed": 0,
+          "speed_max": 2,
+          "speed_min": 0
+        },
+        {
+          "brightness": 255,
+          "brightness_max": 255,
+          "brightness_min": 0,
+          "color_mode": 2,
+          "colors": [
+            0
+          ],
+          "colors_max": 1,
+          "colors_min": 1,
+          "direction": 3,
+          "flags": 725,
+          "name": "Sequential",
+          "speed": 0,
+          "speed_max": 2,
+          "speed_min": 0
+        }
+      ],
+      "name": "Corsair Vengeance RGB DDR5",
+      "serial": "",
+      "type": 1,
+      "vendor": "Corsair",
+      "version": "0.5.3",
+      "zones": [
+        {
+          "display_name": "",
+          "flags": 0,
+          "leds_count": 10,
+          "leds_max": 10,
+          "leds_min": 10,
+          "matrix_map": {
+            "height": 0,
+            "width": 0
+          },
+          "name": "Corsair DRAM",
+          "type": 1
+        }
+      ]
+    },
+    {
+      "active_mode": 0,
+      "colors": [
+        9306150,
+        9306150,
+        9306150,
+        9306150,
+        9306150,
+        9306150,
+        9306150,
+        9306150,
+        9306150,
+        9306150
+      ],
+      "description": "Corsair DRAM RGB Device",
+      "display_name": "",
+      "flags": 1,
+      "leds": [
+        {
+          "name": "Corsair DRAM LED 0"
+        },
+        {
+          "name": "Corsair DRAM LED 1"
+        },
+        {
+          "name": "Corsair DRAM LED 2"
+        },
+        {
+          "name": "Corsair DRAM LED 3"
+        },
+        {
+          "name": "Corsair DRAM LED 4"
+        },
+        {
+          "name": "Corsair DRAM LED 5"
+        },
+        {
+          "name": "Corsair DRAM LED 6"
+        },
+        {
+          "name": "Corsair DRAM LED 7"
+        },
+        {
+          "name": "Corsair DRAM LED 8"
+        },
+        {
+          "name": "Corsair DRAM LED 9"
+        }
+      ],
+      "location": "I2C: SMBus PIIX4 adapter port 0 at 0b00 (/dev/i2c-10), address 0x19",
+      "modes": [
+        {
+          "brightness": 0,
+          "brightness_max": 0,
+          "brightness_min": 0,
+          "color_mode": 1,
+          "colors_max": 0,
+          "colors_min": 0,
+          "direction": 0,
+          "flags": 32,
+          "name": "Direct",
+          "speed": 0,
+          "speed_max": 0,
+          "speed_min": 0
+        },
+        {
+          "brightness": 0,
+          "brightness_max": 0,
+          "brightness_min": 0,
+          "color_mode": 1,
+          "colors_max": 0,
+          "colors_min": 0,
+          "direction": 0,
+          "flags": 544,
+          "name": "Custom",
+          "speed": 0,
+          "speed_max": 0,
+          "speed_min": 0
+        },
+        {
+          "brightness": 255,
+          "brightness_max": 255,
+          "brightness_min": 0,
+          "color_mode": 2,
+          "colors": [
+            0,
+            0
+          ],
+          "colors_max": 2,
+          "colors_min": 2,
+          "direction": 0,
+          "flags": 721,
+          "name": "Color Shift",
+          "speed": 0,
+          "speed_max": 2,
+          "speed_min": 0
+        },
+        {
+          "brightness": 255,
+          "brightness_max": 255,
+          "brightness_min": 0,
+          "color_mode": 2,
+          "colors": [
+            0,
+            0
+          ],
+          "colors_max": 2,
+          "colors_min": 2,
+          "direction": 0,
+          "flags": 721,
+          "name": "Color Pulse",
+          "speed": 0,
+          "speed_max": 2,
+          "speed_min": 0
+        },
+        {
+          "brightness": 0,
+          "brightness_max": 0,
+          "brightness_min": 0,
+          "color_mode": 0,
+          "colors_max": 0,
+          "colors_min": 0,
+          "direction": 3,
+          "flags": 519,
+          "name": "Rainbow Wave",
+          "speed": 0,
+          "speed_max": 2,
+          "speed_min": 0
+        },
+        {
+          "brightness": 255,
+          "brightness_max": 255,
+          "brightness_min": 0,
+          "color_mode": 2,
+          "colors": [
+            0,
+            0
+          ],
+          "colors_max": 2,
+          "colors_min": 2,
+          "direction": 3,
+          "flags": 727,
+          "name": "Color Wave",
+          "speed": 0,
+          "speed_max": 2,
+          "speed_min": 0
+        },
+        {
+          "brightness": 255,
+          "brightness_max": 255,
+          "brightness_min": 0,
+          "color_mode": 2,
+          "colors": [
+            0,
+            0
+          ],
+          "colors_max": 2,
+          "colors_min": 2,
+          "direction": 5,
+          "flags": 729,
+          "name": "Visor",
+          "speed": 0,
+          "speed_max": 2,
+          "speed_min": 0
+        },
+        {
+          "brightness": 255,
+          "brightness_max": 255,
+          "brightness_min": 0,
+          "color_mode": 2,
+          "colors": [
+            0,
+            0
+          ],
+          "colors_max": 2,
+          "colors_min": 2,
+          "direction": 3,
+          "flags": 725,
+          "name": "Rain",
+          "speed": 0,
+          "speed_max": 2,
+          "speed_min": 0
+        },
+        {
+          "brightness": 255,
+          "brightness_max": 255,
+          "brightness_min": 0,
+          "color_mode": 2,
+          "colors": [
+            0
+          ],
+          "colors_max": 1,
+          "colors_min": 1,
+          "direction": 0,
+          "flags": 593,
+          "name": "Marquee",
+          "speed": 0,
+          "speed_max": 2,
+          "speed_min": 0
+        },
+        {
+          "brightness": 0,
+          "brightness_max": 0,
+          "brightness_min": 0,
+          "color_mode": 0,
+          "colors_max": 0,
+          "colors_min": 0,
+          "direction": 0,
+          "flags": 513,
+          "name": "Rainbow",
+          "speed": 0,
+          "speed_max": 2,
+          "speed_min": 0
+        },
+        {
+          "brightness": 255,
+          "brightness_max": 255,
+          "brightness_min": 0,
+          "color_mode": 2,
+          "colors": [
+            0
+          ],
+          "colors_max": 1,
+          "colors_min": 1,
+          "direction": 3,
+          "flags": 725,
+          "name": "Sequential",
+          "speed": 0,
+          "speed_max": 2,
+          "speed_min": 0
+        }
+      ],
+      "name": "Corsair Vengeance RGB DDR5",
+      "serial": "",
+      "type": 1,
+      "vendor": "Corsair",
+      "version": "1.2.9",
+      "zones": [
+        {
+          "display_name": "",
+          "flags": 0,
+          "leds_count": 10,
+          "leds_max": 10,
+          "leds_min": 10,
+          "matrix_map": {
+            "height": 0,
+            "width": 0
+          },
+          "name": "Corsair DRAM",
+          "type": 1
+        }
+      ]
+    },
+    {
+      "active_mode": 0,
+      "colors": [
+        9306150,
+        9306150,
+        9306150,
+        9306150,
+        9306150,
+        9306150,
+        9306150,
+        9306150,
+        9306150,
+        9306150
+      ],
+      "description": "Corsair DRAM RGB Device",
+      "display_name": "",
+      "flags": 1,
+      "leds": [
+        {
+          "name": "Corsair DRAM LED 0"
+        },
+        {
+          "name": "Corsair DRAM LED 1"
+        },
+        {
+          "name": "Corsair DRAM LED 2"
+        },
+        {
+          "name": "Corsair DRAM LED 3"
+        },
+        {
+          "name": "Corsair DRAM LED 4"
+        },
+        {
+          "name": "Corsair DRAM LED 5"
+        },
+        {
+          "name": "Corsair DRAM LED 6"
+        },
+        {
+          "name": "Corsair DRAM LED 7"
+        },
+        {
+          "name": "Corsair DRAM LED 8"
+        },
+        {
+          "name": "Corsair DRAM LED 9"
+        }
+      ],
+      "location": "I2C: SMBus PIIX4 adapter port 0 at 0b00 (/dev/i2c-10), address 0x1A",
+      "modes": [
+        {
+          "brightness": 0,
+          "brightness_max": 0,
+          "brightness_min": 0,
+          "color_mode": 1,
+          "colors_max": 0,
+          "colors_min": 0,
+          "direction": 0,
+          "flags": 32,
+          "name": "Direct",
+          "speed": 0,
+          "speed_max": 0,
+          "speed_min": 0
+        },
+        {
+          "brightness": 0,
+          "brightness_max": 0,
+          "brightness_min": 0,
+          "color_mode": 1,
+          "colors_max": 0,
+          "colors_min": 0,
+          "direction": 0,
+          "flags": 544,
+          "name": "Custom",
+          "speed": 0,
+          "speed_max": 0,
+          "speed_min": 0
+        },
+        {
+          "brightness": 255,
+          "brightness_max": 255,
+          "brightness_min": 0,
+          "color_mode": 2,
+          "colors": [
+            0,
+            0
+          ],
+          "colors_max": 2,
+          "colors_min": 2,
+          "direction": 0,
+          "flags": 721,
+          "name": "Color Shift",
+          "speed": 0,
+          "speed_max": 2,
+          "speed_min": 0
+        },
+        {
+          "brightness": 255,
+          "brightness_max": 255,
+          "brightness_min": 0,
+          "color_mode": 2,
+          "colors": [
+            0,
+            0
+          ],
+          "colors_max": 2,
+          "colors_min": 2,
+          "direction": 0,
+          "flags": 721,
+          "name": "Color Pulse",
+          "speed": 0,
+          "speed_max": 2,
+          "speed_min": 0
+        },
+        {
+          "brightness": 0,
+          "brightness_max": 0,
+          "brightness_min": 0,
+          "color_mode": 0,
+          "colors_max": 0,
+          "colors_min": 0,
+          "direction": 3,
+          "flags": 519,
+          "name": "Rainbow Wave",
+          "speed": 0,
+          "speed_max": 2,
+          "speed_min": 0
+        },
+        {
+          "brightness": 255,
+          "brightness_max": 255,
+          "brightness_min": 0,
+          "color_mode": 2,
+          "colors": [
+            0,
+            0
+          ],
+          "colors_max": 2,
+          "colors_min": 2,
+          "direction": 3,
+          "flags": 727,
+          "name": "Color Wave",
+          "speed": 0,
+          "speed_max": 2,
+          "speed_min": 0
+        },
+        {
+          "brightness": 255,
+          "brightness_max": 255,
+          "brightness_min": 0,
+          "color_mode": 2,
+          "colors": [
+            0,
+            0
+          ],
+          "colors_max": 2,
+          "colors_min": 2,
+          "direction": 5,
+          "flags": 729,
+          "name": "Visor",
+          "speed": 0,
+          "speed_max": 2,
+          "speed_min": 0
+        },
+        {
+          "brightness": 255,
+          "brightness_max": 255,
+          "brightness_min": 0,
+          "color_mode": 2,
+          "colors": [
+            0,
+            0
+          ],
+          "colors_max": 2,
+          "colors_min": 2,
+          "direction": 3,
+          "flags": 725,
+          "name": "Rain",
+          "speed": 0,
+          "speed_max": 2,
+          "speed_min": 0
+        },
+        {
+          "brightness": 255,
+          "brightness_max": 255,
+          "brightness_min": 0,
+          "color_mode": 2,
+          "colors": [
+            0
+          ],
+          "colors_max": 1,
+          "colors_min": 1,
+          "direction": 0,
+          "flags": 593,
+          "name": "Marquee",
+          "speed": 0,
+          "speed_max": 2,
+          "speed_min": 0
+        },
+        {
+          "brightness": 0,
+          "brightness_max": 0,
+          "brightness_min": 0,
+          "color_mode": 0,
+          "colors_max": 0,
+          "colors_min": 0,
+          "direction": 0,
+          "flags": 513,
+          "name": "Rainbow",
+          "speed": 0,
+          "speed_max": 2,
+          "speed_min": 0
+        },
+        {
+          "brightness": 255,
+          "brightness_max": 255,
+          "brightness_min": 0,
+          "color_mode": 2,
+          "colors": [
+            0
+          ],
+          "colors_max": 1,
+          "colors_min": 1,
+          "direction": 3,
+          "flags": 725,
+          "name": "Sequential",
+          "speed": 0,
+          "speed_max": 2,
+          "speed_min": 0
+        }
+      ],
+      "name": "Corsair Vengeance RGB DDR5",
+      "serial": "",
+      "type": 1,
+      "vendor": "Corsair",
+      "version": "0.5.3",
+      "zones": [
+        {
+          "display_name": "",
+          "flags": 0,
+          "leds_count": 10,
+          "leds_max": 10,
+          "leds_min": 10,
+          "matrix_map": {
+            "height": 0,
+            "width": 0
+          },
+          "name": "Corsair DRAM",
+          "type": 1
+        }
+      ]
+    },
+    {
+      "active_mode": 0,
+      "colors": [
+        9306150,
+        9306150,
+        9306150,
+        9306150,
+        9306150,
+        9306150,
+        9306150,
+        9306150,
+        9306150,
+        9306150
+      ],
+      "description": "Corsair DRAM RGB Device",
+      "display_name": "",
+      "flags": 1,
+      "leds": [
+        {
+          "name": "Corsair DRAM LED 0"
+        },
+        {
+          "name": "Corsair DRAM LED 1"
+        },
+        {
+          "name": "Corsair DRAM LED 2"
+        },
+        {
+          "name": "Corsair DRAM LED 3"
+        },
+        {
+          "name": "Corsair DRAM LED 4"
+        },
+        {
+          "name": "Corsair DRAM LED 5"
+        },
+        {
+          "name": "Corsair DRAM LED 6"
+        },
+        {
+          "name": "Corsair DRAM LED 7"
+        },
+        {
+          "name": "Corsair DRAM LED 8"
+        },
+        {
+          "name": "Corsair DRAM LED 9"
+        }
+      ],
+      "location": "I2C: SMBus PIIX4 adapter port 0 at 0b00 (/dev/i2c-10), address 0x1B",
+      "modes": [
+        {
+          "brightness": 0,
+          "brightness_max": 0,
+          "brightness_min": 0,
+          "color_mode": 1,
+          "colors_max": 0,
+          "colors_min": 0,
+          "direction": 0,
+          "flags": 32,
+          "name": "Direct",
+          "speed": 0,
+          "speed_max": 0,
+          "speed_min": 0
+        },
+        {
+          "brightness": 0,
+          "brightness_max": 0,
+          "brightness_min": 0,
+          "color_mode": 1,
+          "colors_max": 0,
+          "colors_min": 0,
+          "direction": 0,
+          "flags": 544,
+          "name": "Custom",
+          "speed": 0,
+          "speed_max": 0,
+          "speed_min": 0
+        },
+        {
+          "brightness": 255,
+          "brightness_max": 255,
+          "brightness_min": 0,
+          "color_mode": 2,
+          "colors": [
+            0,
+            0
+          ],
+          "colors_max": 2,
+          "colors_min": 2,
+          "direction": 0,
+          "flags": 721,
+          "name": "Color Shift",
+          "speed": 0,
+          "speed_max": 2,
+          "speed_min": 0
+        },
+        {
+          "brightness": 255,
+          "brightness_max": 255,
+          "brightness_min": 0,
+          "color_mode": 2,
+          "colors": [
+            0,
+            0
+          ],
+          "colors_max": 2,
+          "colors_min": 2,
+          "direction": 0,
+          "flags": 721,
+          "name": "Color Pulse",
+          "speed": 0,
+          "speed_max": 2,
+          "speed_min": 0
+        },
+        {
+          "brightness": 0,
+          "brightness_max": 0,
+          "brightness_min": 0,
+          "color_mode": 0,
+          "colors_max": 0,
+          "colors_min": 0,
+          "direction": 3,
+          "flags": 519,
+          "name": "Rainbow Wave",
+          "speed": 0,
+          "speed_max": 2,
+          "speed_min": 0
+        },
+        {
+          "brightness": 255,
+          "brightness_max": 255,
+          "brightness_min": 0,
+          "color_mode": 2,
+          "colors": [
+            0,
+            0
+          ],
+          "colors_max": 2,
+          "colors_min": 2,
+          "direction": 3,
+          "flags": 727,
+          "name": "Color Wave",
+          "speed": 0,
+          "speed_max": 2,
+          "speed_min": 0
+        },
+        {
+          "brightness": 255,
+          "brightness_max": 255,
+          "brightness_min": 0,
+          "color_mode": 2,
+          "colors": [
+            0,
+            0
+          ],
+          "colors_max": 2,
+          "colors_min": 2,
+          "direction": 5,
+          "flags": 729,
+          "name": "Visor",
+          "speed": 0,
+          "speed_max": 2,
+          "speed_min": 0
+        },
+        {
+          "brightness": 255,
+          "brightness_max": 255,
+          "brightness_min": 0,
+          "color_mode": 2,
+          "colors": [
+            0,
+            0
+          ],
+          "colors_max": 2,
+          "colors_min": 2,
+          "direction": 3,
+          "flags": 725,
+          "name": "Rain",
+          "speed": 0,
+          "speed_max": 2,
+          "speed_min": 0
+        },
+        {
+          "brightness": 255,
+          "brightness_max": 255,
+          "brightness_min": 0,
+          "color_mode": 2,
+          "colors": [
+            0
+          ],
+          "colors_max": 1,
+          "colors_min": 1,
+          "direction": 0,
+          "flags": 593,
+          "name": "Marquee",
+          "speed": 0,
+          "speed_max": 2,
+          "speed_min": 0
+        },
+        {
+          "brightness": 0,
+          "brightness_max": 0,
+          "brightness_min": 0,
+          "color_mode": 0,
+          "colors_max": 0,
+          "colors_min": 0,
+          "direction": 0,
+          "flags": 513,
+          "name": "Rainbow",
+          "speed": 0,
+          "speed_max": 2,
+          "speed_min": 0
+        },
+        {
+          "brightness": 255,
+          "brightness_max": 255,
+          "brightness_min": 0,
+          "color_mode": 2,
+          "colors": [
+            0
+          ],
+          "colors_max": 1,
+          "colors_min": 1,
+          "direction": 3,
+          "flags": 725,
+          "name": "Sequential",
+          "speed": 0,
+          "speed_max": 2,
+          "speed_min": 0
+        }
+      ],
+      "name": "Corsair Vengeance RGB DDR5",
+      "serial": "",
+      "type": 1,
+      "vendor": "Corsair",
+      "version": "1.2.9",
+      "zones": [
+        {
+          "display_name": "",
+          "flags": 0,
+          "leds_count": 10,
+          "leds_max": 10,
+          "leds_min": 10,
+          "matrix_map": {
+            "height": 0,
+            "width": 0
+          },
+          "name": "Corsair DRAM",
+          "type": 1
+        }
+      ]
+    },
+    {
+      "active_mode": 5,
+      "colors": [
+        16711680
+      ],
+      "description": "Sapphire Nitro Glow V3 Device",
+      "display_name": "",
+      "flags": 1,
+      "leds": [
+        {
+          "name": "GPU LED"
+        }
+      ],
+      "location": "I2C: AMDGPU DM i2c OEM bus (/dev/i2c-7), address 0x28",
+      "modes": [
+        {
+          "brightness": 0,
+          "brightness_max": 0,
+          "brightness_min": 0,
+          "color_mode": 1,
+          "colors_max": 0,
+          "colors_min": 0,
+          "direction": 0,
+          "flags": 32,
+          "name": "Static",
+          "speed": 0,
+          "speed_max": 0,
+          "speed_min": 0
+        },
+        {
+          "brightness": 0,
+          "brightness_max": 0,
+          "brightness_min": 0,
+          "color_mode": 0,
+          "colors_max": 0,
+          "colors_min": 0,
+          "direction": 0,
+          "flags": 1,
+          "name": "Rainbow Wave",
+          "speed": 100,
+          "speed_max": 250,
+          "speed_min": 10
+        },
+        {
+          "brightness": 0,
+          "brightness_max": 0,
+          "brightness_min": 0,
+          "color_mode": 0,
+          "colors_max": 0,
+          "colors_min": 0,
+          "direction": 0,
+          "flags": 1,
+          "name": "Runway",
+          "speed": 30,
+          "speed_max": 50,
+          "speed_min": 5
+        },
+        {
+          "brightness": 0,
+          "brightness_max": 0,
+          "brightness_min": 0,
+          "color_mode": 0,
+          "colors_max": 0,
+          "colors_min": 0,
+          "direction": 0,
+          "flags": 1,
+          "name": "Spectrum Cycle",
+          "speed": 2,
+          "speed_max": 1,
+          "speed_min": 30
+        },
+        {
+          "brightness": 0,
+          "brightness_max": 0,
+          "brightness_min": 0,
+          "color_mode": 0,
+          "colors_max": 0,
+          "colors_min": 0,
+          "direction": 0,
+          "flags": 1,
+          "name": "Serial",
+          "speed": 200,
+          "speed_max": 5,
+          "speed_min": 255
+        },
+        {
+          "brightness": 0,
+          "brightness_max": 0,
+          "brightness_min": 0,
+          "color_mode": 0,
+          "colors_max": 0,
+          "colors_min": 0,
+          "direction": 0,
+          "flags": 0,
+          "name": "External Control",
+          "speed": 0,
+          "speed_max": 0,
+          "speed_min": 0
+        },
+        {
+          "brightness": 0,
+          "brightness_max": 0,
+          "brightness_min": 0,
+          "color_mode": 0,
+          "colors_max": 0,
+          "colors_min": 0,
+          "direction": 0,
+          "flags": 0,
+          "name": "Off",
+          "speed": 0,
+          "speed_max": 0,
+          "speed_min": 0
+        }
+      ],
+      "name": "Sapphire Radeon RX 7900 XTX Nitro+",
+      "serial": "",
+      "type": 2,
+      "vendor": "Sapphire",
+      "version": "",
+      "zones": [
+        {
+          "display_name": "",
+          "flags": 0,
+          "leds_count": 1,
+          "leds_max": 1,
+          "leds_min": 1,
+          "matrix_map": {
+            "height": 0,
+            "width": 0
+          },
+          "name": "GPU Zone",
+          "type": 0
+        }
+      ]
+    },
+    {
+      "active_mode": 2,
+      "colors": [
+        16711680
+      ],
+      "configuration": null,
+      "description": "Logitech Wireless Lightspeed Device",
+      "display_name": "",
+      "flags": 1,
+      "leds": [
+        {
+          "name": "Logo LED"
+        }
+      ],
+      "location": "HID: /dev/hidraw10 (Receiver) \r\nWireless Index: 255",
+      "modes": [
+        {
+          "brightness": 0,
+          "brightness_max": 0,
+          "brightness_min": 0,
+          "color_mode": 0,
+          "colors_max": 0,
+          "colors_min": 0,
+          "direction": 0,
+          "flags": 0,
+          "name": "Off",
+          "speed": 0,
+          "speed_max": 0,
+          "speed_min": 0
+        },
+        {
+          "brightness": 0,
+          "brightness_max": 0,
+          "brightness_min": 0,
+          "color_mode": 1,
+          "colors_max": 0,
+          "colors_min": 0,
+          "direction": 0,
+          "flags": 32,
+          "name": "Direct",
+          "speed": 0,
+          "speed_max": 0,
+          "speed_min": 0
+        },
+        {
+          "brightness": 100,
+          "brightness_max": 100,
+          "brightness_min": 1,
+          "color_mode": 1,
+          "colors_max": 0,
+          "colors_min": 0,
+          "direction": 0,
+          "flags": 48,
+          "name": "Static",
+          "speed": 0,
+          "speed_max": 0,
+          "speed_min": 0
+        },
+        {
+          "brightness": 100,
+          "brightness_max": 100,
+          "brightness_min": 1,
+          "color_mode": 0,
+          "colors_max": 0,
+          "colors_min": 0,
+          "direction": 0,
+          "flags": 17,
+          "name": "Spectrum Cycle",
+          "speed": 50,
+          "speed_max": 10,
+          "speed_min": 200
+        },
+        {
+          "brightness": 100,
+          "brightness_max": 100,
+          "brightness_min": 1,
+          "color_mode": 1,
+          "colors_max": 0,
+          "colors_min": 0,
+          "direction": 0,
+          "flags": 49,
+          "name": "Breathing",
+          "speed": 50,
+          "speed_max": 10,
+          "speed_min": 200
+        }
+      ],
+      "name": "Candy companion chip",
+      "serial": "",
+      "type": 7,
+      "vendor": "Logitech",
+      "version": "",
+      "zones": [
+        {
+          "display_name": "",
+          "flags": 4096,
+          "leds_count": 1,
+          "leds_max": 1,
+          "leds_min": 1,
+          "matrix_map": {
+            "height": 0,
+            "width": 0
+          },
+          "name": "Logo Zone",
+          "type": 0
+        }
+      ]
+    },
+    {
+      "active_mode": 2,
+      "colors": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "description": "Logitech HID++ 2.0 Device",
+      "display_name": "",
+      "flags": 1,
+      "leds": [
+        {
+          "name": "LED A"
+        },
+        {
+          "name": "LED B"
+        },
+        {
+          "name": "LED C"
+        },
+        {
+          "name": "LED D"
+        },
+        {
+          "name": "LED E"
+        },
+        {
+          "name": "LED F"
+        },
+        {
+          "name": "LED G"
+        },
+        {
+          "name": "LED H"
+        }
+      ],
+      "location": "HID: /dev/hidraw8",
+      "modes": [
+        {
+          "brightness": 0,
+          "brightness_max": 0,
+          "brightness_min": 0,
+          "color_mode": 1,
+          "colors_max": 0,
+          "colors_min": 0,
+          "direction": 0,
+          "flags": 32,
+          "name": "Direct",
+          "speed": 0,
+          "speed_max": 0,
+          "speed_min": 0
+        },
+        {
+          "brightness": 0,
+          "brightness_max": 0,
+          "brightness_min": 0,
+          "color_mode": 0,
+          "colors_max": 0,
+          "colors_min": 0,
+          "direction": 0,
+          "flags": 0,
+          "name": "Off",
+          "speed": 0,
+          "speed_max": 0,
+          "speed_min": 0
+        },
+        {
+          "brightness": 0,
+          "brightness_max": 0,
+          "brightness_min": 0,
+          "color_mode": 2,
+          "colors": [
+            16711935
+          ],
+          "colors_max": 1,
+          "colors_min": 1,
+          "direction": 0,
+          "flags": 64,
+          "name": "Static",
+          "speed": 0,
+          "speed_max": 0,
+          "speed_min": 0
+        },
+        {
+          "brightness": 100,
+          "brightness_max": 100,
+          "brightness_min": 1,
+          "color_mode": 2,
+          "colors": [
+            16711935
+          ],
+          "colors_max": 1,
+          "colors_min": 1,
+          "direction": 0,
+          "flags": 81,
+          "name": "Breathing",
+          "speed": 70,
+          "speed_max": 100,
+          "speed_min": 1
+        },
+        {
+          "brightness": 100,
+          "brightness_max": 100,
+          "brightness_min": 1,
+          "color_mode": 0,
+          "colors_max": 0,
+          "colors_min": 0,
+          "direction": 0,
+          "flags": 17,
+          "name": "Spectrum Cycle",
+          "speed": 80,
+          "speed_max": 100,
+          "speed_min": 1
+        }
+      ],
+      "name": "G502 X PLUS",
+      "serial": "797C1B58",
+      "type": 6,
+      "vendor": "Logitech",
+      "version": "MPM 39.0.00022",
+      "zones": [
+        {
+          "display_name": "",
+          "flags": 0,
+          "leds_count": 8,
+          "leds_max": 8,
+          "leds_min": 8,
+          "matrix_map": {
+            "height": 3,
+            "map": [
+              2,
+              4294967295,
+              4294967295,
+              4294967295,
+              4294967295,
+              4294967295,
+              1,
+              4294967295,
+              3,
+              7,
+              6,
+              5,
+              4,
+              4294967295,
+              4294967295,
+              4294967295,
+              4294967295,
+              4294967295,
+              4294967295,
+              4294967295,
+              0
+            ],
+            "width": 7
+          },
+          "name": "Mouse LEDs",
+          "type": 2
+        }
+      ]
+    },
+    {
+      "active_mode": 0,
+      "colors": [
+        2097158,
+        16711680,
+        16711680,
+        16711680,
+        16711680,
+        16711680,
+        16711680,
+        16711680,
+        16711680,
+        16711680,
+        16711680,
+        16711680,
+        16711680,
+        16711680,
+        16711680,
+        16711680,
+        16711680,
+        16711680,
+        16711680,
+        16711680,
+        16711680,
+        16711680,
+        16711680,
+        16711680,
+        16711680,
+        16711680,
+        16711680,
+        16711680,
+        16711680,
+        16711680,
+        16711680,
+        2097173,
+        2097173,
+        2097173,
+        2097173,
+        2097173,
+        2097173,
+        2097173,
+        2097173,
+        2097173,
+        2097173,
+        2097173,
+        2097173,
+        2097173,
+        2097173,
+        2097173,
+        2097173,
+        2097173,
+        2097173,
+        2097173,
+        2097173,
+        2097173,
+        2097173,
+        2097173,
+        2097173,
+        2097173,
+        2097173,
+        2097173,
+        2097173,
+        2097173,
+        2097173,
+        2097173,
+        2097173,
+        2097173,
+        2097173,
+        2097173,
+        2097173,
+        2097173,
+        2097173,
+        2097173,
+        2097173,
+        2097173,
+        2097173,
+        2097173,
+        2097173,
+        2097173,
+        2097173,
+        2097173,
+        16711935,
+        16711935,
+        16711935,
+        16711935,
+        16711935,
+        16711935,
+        16711935,
+        16711935,
+        16711935
+      ],
+      "configuration": null,
+      "description": "ASUS Aura USB Mainboard Device",
+      "display_name": "",
+      "flags": 1,
+      "leds": [
+        {
+          "name": "Addressable RGB Header 1, LED 1"
+        },
+        {
+          "name": "Addressable RGB Header 2, LED 1"
+        },
+        {
+          "name": "Addressable RGB Header 2, LED 2"
+        },
+        {
+          "name": "Addressable RGB Header 2, LED 3"
+        },
+        {
+          "name": "Addressable RGB Header 2, LED 4"
+        },
+        {
+          "name": "Addressable RGB Header 2, LED 5"
+        },
+        {
+          "name": "Addressable RGB Header 2, LED 6"
+        },
+        {
+          "name": "Addressable RGB Header 2, LED 7"
+        },
+        {
+          "name": "Addressable RGB Header 2, LED 8"
+        },
+        {
+          "name": "Addressable RGB Header 2, LED 9"
+        },
+        {
+          "name": "Addressable RGB Header 2, LED 10"
+        },
+        {
+          "name": "Addressable RGB Header 2, LED 11"
+        },
+        {
+          "name": "Addressable RGB Header 2, LED 12"
+        },
+        {
+          "name": "Addressable RGB Header 2, LED 13"
+        },
+        {
+          "name": "Addressable RGB Header 2, LED 14"
+        },
+        {
+          "name": "Addressable RGB Header 2, LED 15"
+        },
+        {
+          "name": "Addressable RGB Header 2, LED 16"
+        },
+        {
+          "name": "Addressable RGB Header 2, LED 17"
+        },
+        {
+          "name": "Addressable RGB Header 2, LED 18"
+        },
+        {
+          "name": "Addressable RGB Header 2, LED 19"
+        },
+        {
+          "name": "Addressable RGB Header 2, LED 20"
+        },
+        {
+          "name": "Addressable RGB Header 2, LED 21"
+        },
+        {
+          "name": "Addressable RGB Header 2, LED 22"
+        },
+        {
+          "name": "Addressable RGB Header 2, LED 23"
+        },
+        {
+          "name": "Addressable RGB Header 2, LED 24"
+        },
+        {
+          "name": "Addressable RGB Header 2, LED 25"
+        },
+        {
+          "name": "Addressable RGB Header 2, LED 26"
+        },
+        {
+          "name": "Addressable RGB Header 2, LED 27"
+        },
+        {
+          "name": "Addressable RGB Header 2, LED 28"
+        },
+        {
+          "name": "Addressable RGB Header 2, LED 29"
+        },
+        {
+          "name": "Addressable RGB Header 2, LED 30"
+        },
+        {
+          "name": "Addressable RGB Header 3, LED 1"
+        },
+        {
+          "name": "Addressable RGB Header 3, LED 2"
+        },
+        {
+          "name": "Addressable RGB Header 3, LED 3"
+        },
+        {
+          "name": "Addressable RGB Header 3, LED 4"
+        },
+        {
+          "name": "Addressable RGB Header 3, LED 5"
+        },
+        {
+          "name": "Addressable RGB Header 3, LED 6"
+        },
+        {
+          "name": "Addressable RGB Header 3, LED 7"
+        },
+        {
+          "name": "Addressable RGB Header 3, LED 8"
+        },
+        {
+          "name": "Addressable RGB Header 3, LED 9"
+        },
+        {
+          "name": "Addressable RGB Header 3, LED 10"
+        },
+        {
+          "name": "Addressable RGB Header 3, LED 11"
+        },
+        {
+          "name": "Addressable RGB Header 3, LED 12"
+        },
+        {
+          "name": "Addressable RGB Header 3, LED 13"
+        },
+        {
+          "name": "Addressable RGB Header 3, LED 14"
+        },
+        {
+          "name": "Addressable RGB Header 3, LED 15"
+        },
+        {
+          "name": "Addressable RGB Header 3, LED 16"
+        },
+        {
+          "name": "Addressable RGB Header 3, LED 17"
+        },
+        {
+          "name": "Addressable RGB Header 3, LED 18"
+        },
+        {
+          "name": "Addressable RGB Header 3, LED 19"
+        },
+        {
+          "name": "Addressable RGB Header 3, LED 20"
+        },
+        {
+          "name": "Addressable RGB Header 3, LED 21"
+        },
+        {
+          "name": "Addressable RGB Header 3, LED 22"
+        },
+        {
+          "name": "Addressable RGB Header 3, LED 23"
+        },
+        {
+          "name": "Addressable RGB Header 3, LED 24"
+        },
+        {
+          "name": "Addressable RGB Header 3, LED 25"
+        },
+        {
+          "name": "Addressable RGB Header 3, LED 26"
+        },
+        {
+          "name": "Addressable RGB Header 3, LED 27"
+        },
+        {
+          "name": "Addressable RGB Header 3, LED 28"
+        },
+        {
+          "name": "Addressable RGB Header 3, LED 29"
+        },
+        {
+          "name": "Addressable RGB Header 3, LED 30"
+        },
+        {
+          "name": "Addressable RGB Header 3, LED 31"
+        },
+        {
+          "name": "Addressable RGB Header 3, LED 32"
+        },
+        {
+          "name": "Addressable RGB Header 3, LED 33"
+        },
+        {
+          "name": "Addressable RGB Header 3, LED 34"
+        },
+        {
+          "name": "Addressable RGB Header 3, LED 35"
+        },
+        {
+          "name": "Addressable RGB Header 3, LED 36"
+        },
+        {
+          "name": "Addressable RGB Header 3, LED 37"
+        },
+        {
+          "name": "Addressable RGB Header 3, LED 38"
+        },
+        {
+          "name": "Addressable RGB Header 3, LED 39"
+        },
+        {
+          "name": "Addressable RGB Header 3, LED 40"
+        },
+        {
+          "name": "Addressable RGB Header 3, LED 41"
+        },
+        {
+          "name": "Addressable RGB Header 3, LED 42"
+        },
+        {
+          "name": "Addressable RGB Header 3, LED 43"
+        },
+        {
+          "name": "Addressable RGB Header 3, LED 44"
+        },
+        {
+          "name": "Addressable RGB Header 3, LED 45"
+        },
+        {
+          "name": "Addressable RGB Header 3, LED 46"
+        },
+        {
+          "name": "Addressable RGB Header 3, LED 47"
+        },
+        {
+          "name": "Addressable RGB Header 4, LED 1"
+        },
+        {
+          "name": "Addressable RGB Header 4, LED 2"
+        },
+        {
+          "name": "Addressable RGB Header 4, LED 3"
+        },
+        {
+          "name": "Addressable RGB Header 4, LED 4"
+        },
+        {
+          "name": "Addressable RGB Header 4, LED 5"
+        },
+        {
+          "name": "Addressable RGB Header 4, LED 6"
+        },
+        {
+          "name": "Addressable RGB Header 4, LED 7"
+        },
+        {
+          "name": "Addressable RGB Header 4, LED 8"
+        },
+        {
+          "name": "Addressable RGB Header 4, LED 9"
+        }
+      ],
+      "location": "HID: /dev/hidraw0",
+      "modes": [
+        {
+          "brightness": 0,
+          "brightness_max": 0,
+          "brightness_min": 0,
+          "color_mode": 1,
+          "colors_max": 0,
+          "colors_min": 0,
+          "direction": 0,
+          "flags": 32,
+          "name": "Direct",
+          "speed": 0,
+          "speed_max": 0,
+          "speed_min": 0
+        },
+        {
+          "brightness": 0,
+          "brightness_max": 0,
+          "brightness_min": 0,
+          "color_mode": 0,
+          "colors_max": 0,
+          "colors_min": 0,
+          "direction": 0,
+          "flags": 256,
+          "name": "Off",
+          "speed": 0,
+          "speed_max": 0,
+          "speed_min": 0
+        },
+        {
+          "brightness": 0,
+          "brightness_max": 0,
+          "brightness_min": 0,
+          "color_mode": 2,
+          "colors": [
+            16711935
+          ],
+          "colors_max": 1,
+          "colors_min": 1,
+          "direction": 0,
+          "flags": 320,
+          "name": "Static",
+          "speed": 0,
+          "speed_max": 0,
+          "speed_min": 0
+        },
+        {
+          "brightness": 0,
+          "brightness_max": 0,
+          "brightness_min": 0,
+          "color_mode": 2,
+          "colors": [
+            0
+          ],
+          "colors_max": 1,
+          "colors_min": 1,
+          "direction": 0,
+          "flags": 320,
+          "name": "Breathing",
+          "speed": 0,
+          "speed_max": 0,
+          "speed_min": 0
+        },
+        {
+          "brightness": 0,
+          "brightness_max": 0,
+          "brightness_min": 0,
+          "color_mode": 2,
+          "colors": [
+            0
+          ],
+          "colors_max": 1,
+          "colors_min": 1,
+          "direction": 0,
+          "flags": 320,
+          "name": "Flashing",
+          "speed": 0,
+          "speed_max": 0,
+          "speed_min": 0
+        },
+        {
+          "brightness": 0,
+          "brightness_max": 0,
+          "brightness_min": 0,
+          "color_mode": 0,
+          "colors_max": 0,
+          "colors_min": 0,
+          "direction": 0,
+          "flags": 256,
+          "name": "Spectrum Cycle",
+          "speed": 0,
+          "speed_max": 0,
+          "speed_min": 0
+        },
+        {
+          "brightness": 0,
+          "brightness_max": 0,
+          "brightness_min": 0,
+          "color_mode": 0,
+          "colors_max": 0,
+          "colors_min": 0,
+          "direction": 0,
+          "flags": 256,
+          "name": "Rainbow",
+          "speed": 0,
+          "speed_max": 0,
+          "speed_min": 0
+        },
+        {
+          "brightness": 0,
+          "brightness_max": 0,
+          "brightness_min": 0,
+          "color_mode": 2,
+          "colors": [
+            0
+          ],
+          "colors_max": 1,
+          "colors_min": 1,
+          "direction": 0,
+          "flags": 320,
+          "name": "Chase Fade",
+          "speed": 0,
+          "speed_max": 0,
+          "speed_min": 0
+        },
+        {
+          "brightness": 0,
+          "brightness_max": 0,
+          "brightness_min": 0,
+          "color_mode": 2,
+          "colors": [
+            0
+          ],
+          "colors_max": 1,
+          "colors_min": 1,
+          "direction": 0,
+          "flags": 320,
+          "name": "Chase",
+          "speed": 0,
+          "speed_max": 0,
+          "speed_min": 0
+        },
+        {
+          "brightness": 0,
+          "brightness_max": 0,
+          "brightness_min": 0,
+          "color_mode": 0,
+          "colors_max": 0,
+          "colors_min": 0,
+          "direction": 0,
+          "flags": 256,
+          "name": "Spectrum Cycle Breathing",
+          "speed": 0,
+          "speed_max": 0,
+          "speed_min": 0
+        },
+        {
+          "brightness": 0,
+          "brightness_max": 0,
+          "brightness_min": 0,
+          "color_mode": 0,
+          "colors_max": 0,
+          "colors_min": 0,
+          "direction": 0,
+          "flags": 256,
+          "name": "Spectrum Cycle Chase Fade",
+          "speed": 0,
+          "speed_max": 0,
+          "speed_min": 0
+        },
+        {
+          "brightness": 0,
+          "brightness_max": 0,
+          "brightness_min": 0,
+          "color_mode": 0,
+          "colors_max": 0,
+          "colors_min": 0,
+          "direction": 0,
+          "flags": 256,
+          "name": "Spectrum Cycle Chase",
+          "speed": 0,
+          "speed_max": 0,
+          "speed_min": 0
+        },
+        {
+          "brightness": 0,
+          "brightness_max": 0,
+          "brightness_min": 0,
+          "color_mode": 0,
+          "colors_max": 0,
+          "colors_min": 0,
+          "direction": 0,
+          "flags": 256,
+          "name": "Spectrum Cycle Wave",
+          "speed": 0,
+          "speed_max": 0,
+          "speed_min": 0
+        },
+        {
+          "brightness": 0,
+          "brightness_max": 0,
+          "brightness_min": 0,
+          "color_mode": 0,
+          "colors_max": 0,
+          "colors_min": 0,
+          "direction": 0,
+          "flags": 256,
+          "name": "Chase Rainbow Pulse",
+          "speed": 0,
+          "speed_max": 0,
+          "speed_min": 0
+        },
+        {
+          "brightness": 0,
+          "brightness_max": 0,
+          "brightness_min": 0,
+          "color_mode": 0,
+          "colors_max": 0,
+          "colors_min": 0,
+          "direction": 0,
+          "flags": 256,
+          "name": "Random Flicker",
+          "speed": 0,
+          "speed_max": 0,
+          "speed_min": 0
+        },
+        {
+          "brightness": 0,
+          "brightness_max": 0,
+          "brightness_min": 0,
+          "color_mode": 0,
+          "colors_max": 0,
+          "colors_min": 0,
+          "direction": 0,
+          "flags": 256,
+          "name": "Gentle Transition",
+          "speed": 0,
+          "speed_max": 0,
+          "speed_min": 0
+        },
+        {
+          "brightness": 0,
+          "brightness_max": 0,
+          "brightness_min": 0,
+          "color_mode": 0,
+          "colors_max": 0,
+          "colors_min": 0,
+          "direction": 0,
+          "flags": 256,
+          "name": "Wave Propagation",
+          "speed": 0,
+          "speed_max": 0,
+          "speed_min": 0
+        },
+        {
+          "brightness": 0,
+          "brightness_max": 0,
+          "brightness_min": 0,
+          "color_mode": 0,
+          "colors_max": 0,
+          "colors_min": 0,
+          "direction": 0,
+          "flags": 256,
+          "name": "Wave Propagation Pause",
+          "speed": 0,
+          "speed_max": 0,
+          "speed_min": 0
+        },
+        {
+          "brightness": 0,
+          "brightness_max": 0,
+          "brightness_min": 0,
+          "color_mode": 0,
+          "colors_max": 0,
+          "colors_min": 0,
+          "direction": 0,
+          "flags": 256,
+          "name": "Red Pulse",
+          "speed": 0,
+          "speed_max": 0,
+          "speed_min": 0
+        }
+      ],
+      "name": "ASUS ROG STRIX X870E-E GAMING WIFI",
+      "serial": "9876543210",
+      "type": 0,
+      "vendor": "ASUS",
+      "version": "AULA3-AR60-0112",
+      "zones": [
+        {
+          "display_name": "",
+          "flags": 4158,
+          "leds_count": 1,
+          "leds_max": 500,
+          "leds_min": 0,
+          "matrix_map": {
+            "height": 0,
+            "width": 0
+          },
+          "name": "Addressable RGB Header 1",
+          "type": 1
+        },
+        {
+          "display_name": "",
+          "flags": 4158,
+          "leds_count": 30,
+          "leds_max": 500,
+          "leds_min": 0,
+          "matrix_map": {
+            "height": 0,
+            "width": 0
+          },
+          "name": "Addressable RGB Header 2",
+          "type": 1
+        },
+        {
+          "display_name": "",
+          "flags": 4158,
+          "leds_count": 47,
+          "leds_max": 500,
+          "leds_min": 0,
+          "matrix_map": {
+            "height": 0,
+            "width": 0
+          },
+          "name": "Addressable RGB Header 3",
+          "type": 1
+        },
+        {
+          "display_name": "",
+          "flags": 4158,
+          "leds_count": 9,
+          "leds_max": 500,
+          "leds_min": 0,
+          "matrix_map": {
+            "height": 0,
+            "width": 0
+          },
+          "name": "Addressable RGB Header 4",
+          "type": 1
+        }
+      ]
+    }
+  ],
+  "profile_name": "Default",
+  "profile_version": 6
+}
