@@ -77,6 +77,7 @@
     ];
   };
 
+  foxDen.nixCache.enable = false;
   foxDen.services = {
     watchdog.enable = true;
     backupmgr.enable = config.lib.foxDen.sops.mkIfAvailable true;
