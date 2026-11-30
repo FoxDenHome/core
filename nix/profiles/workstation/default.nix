@@ -111,7 +111,7 @@ in
     rshim.enable = true;
     hardware.openrgb.enable = true;
     ratbagd.enable = true;
-    # Also used by polkit (run0) and the lock screen before the password
+    # Used by polkit, run0, su and the lock screen, not by first login (login PAM)
     fprintd.enable = true;
   };
 
@@ -131,6 +131,35 @@ in
       pkcs11.enable = true;
       tctiEnvironment.enable = true;
     };
+    # fprintd puts fingerprint into every PAM service. Like on Arch, keep it
+    # only for unlocking and elevating: the lock screen (kde-fingerprint),
+    # vlock, polkit, run0 and su. First login (plasmalogin substacks login, and
+    # the TTY) needs the password to unlock KWallet, and pam_fprintd would block
+    # on the reader before it; the rest have no use for a finger.
+    pam.services =
+      lib.genAttrs
+        [
+          "login"
+          "sshd"
+          "systemd-user"
+          "runuser"
+          "runuser-l"
+          "cups"
+          "passwd"
+          "chpasswd"
+          "chsh"
+          "chfn"
+          "useradd"
+          "userdel"
+          "usermod"
+          "groupadd"
+          "groupdel"
+          "groupmems"
+          "groupmod"
+        ]
+        (_: {
+          fprintAuth = false;
+        });
   };
 
   virtualisation = {
