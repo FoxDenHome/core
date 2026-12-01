@@ -76,11 +76,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1795714770,
-        "narHash": "sha256-K+wqKZz8z/sAgzA2xReFEwVbXhBbXlpiQeoTg/5berc=",
+        "lastModified": 1796079774,
+        "narHash": "sha256-r4l3nl3GgBpxLebQjt+9Y/OMM8Q39XxpzT1exAaXu9w=",
         "owner": "Doridian",
         "repo": "DarkSignsOnline",
-        "rev": "78011eec427a2dad85e6daf1c56e566aaaf143ec",
+        "rev": "9b7b1e338442cac3792fc3ffce80dd632302bbeb",
         "type": "github"
       },
       "original": {
@@ -248,11 +248,11 @@
         "nixpkgs-acme": "nixpkgs-acme"
       },
       "locked": {
-        "lastModified": 1796077156,
-        "narHash": "sha256-Y8bDXI09jgG62mvgAQqSmTNjVdbcBpsSbxRlf/gjlEg=",
+        "lastModified": 1796084904,
+        "narHash": "sha256-J7O1vBMJrokVHxqNXe5S4TwlPxN04TlbI7MjyoMR08k=",
         "ref": "refs/heads/main",
-        "rev": "c196ac3d183aceb03416222579484e72c3eb96d6",
-        "revCount": 4285,
+        "rev": "1a4ede39ce8aaa47862ba282dcfa275f9f32e892",
+        "revCount": 4286,
         "type": "git",
         "url": "https://git.foxden.network/foxCaves/foxCaves"
       },
