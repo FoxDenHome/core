@@ -22,6 +22,7 @@ in
       dns = {
         fqdns = [ "nix-cache.foxden.network" ];
       };
+      driver.name = "sriov";
       addresses = [
         "10.2.11.48/16"
         "fd2c:f4cb:63be:2::b30/64"
