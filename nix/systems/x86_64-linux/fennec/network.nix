@@ -12,6 +12,9 @@
     ethernet = {
       mac-address = "08:C0:EB:62:43:18";
       mtu = 9000;
+      speed = 10000;
+      duplex = "full";
+      auto-negotiate = false;
     };
     ipv4.method = "auto";
     ipv6 = {
