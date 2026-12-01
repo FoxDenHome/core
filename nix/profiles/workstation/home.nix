@@ -95,6 +95,9 @@
           nodejs
           go
           rustup
+          # Nix language server and formatter (VS Code's Nix IDE is set up for both)
+          nixd
+          nixfmt
           # Both wrappers ship cc/c++/ld; gcc's win
           (lib.hiPrio gcc)
           clang
