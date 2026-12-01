@@ -196,6 +196,13 @@ in
       enable = true;
       package = pkgs.wireshark;
     };
+    # pkgs.winbox is the old Windows build under wine; winbox4 is the native one.
+    # openFirewall lets MikroTik neighbor discovery (MNDP) through
+    winbox = {
+      enable = true;
+      package = pkgs.winbox4;
+      openFirewall = true;
+    };
     appimage = {
       enable = true;
       binfmt = true;
