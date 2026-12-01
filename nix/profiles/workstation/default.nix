@@ -72,9 +72,15 @@ in
 
   networking = {
     useNetworkd = false;
+    # No IPv6 temporary addresses: they pile up (with UniFi's stale ULAs) and make
+    # hosts hard to follow. The NM default also covers profiles added by hand.
+    tempAddresses = "disabled";
     networkmanager = {
       enable = true;
       dns = "systemd-resolved";
+      settings.connection."ipv6.ip6-privacy" = 0;
+      # Always the hardware MAC on wifi (scans still randomize)
+      wifi.macAddress = "permanent";
     };
     firewall = {
       # Syncthing
