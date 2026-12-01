@@ -79,6 +79,10 @@ let
         lib.optionalAttrs nixPkgConfig.rocmSupport {
           pythonPackagesExtensions = prev.pythonPackagesExtensions ++ [
             (pyFinal: pyPrev: {
+              # Nothing here runs torch on the GPU (immich-ml uses onnxruntime/MIGraphX; paperless and
+              # piper only pull torch in as a dependency). The ROCm build is not on cache.nixos.org and
+              # needs an aotriton build that takes hours, so use the cached CPU one.
+              torch = pyPrev.torch.override { rocmSupport = false; };
               # The python wheel only ships providers_shared, so the MIGraphX EP silently falls back to CPU
               onnxruntime = pyPrev.onnxruntime.overridePythonAttrs (old: {
                 postInstall = (old.postInstall or "") + ''
