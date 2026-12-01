@@ -63,6 +63,13 @@ let
         matrix-tuwunel = prev.matrix-tuwunel.overrideAttrs {
           dontCargoUseSystemLibs = true;
         };
+        # Date-dependent: near a month's end, the document added "1 month, 1 day ago"
+        # falls inside "added:[-1 month to now]" once shifted to a timezone behind UTC
+        paperless-ngx = prev.paperless-ngx.overrideAttrs (old: {
+          disabledTests = (old.disabledTests or [ ]) ++ [
+            "test_search_added_in_last_month_timezone_behind"
+          ];
+        });
         pythonPackagesExtensions = prev.pythonPackagesExtensions ++ [
           (pyFinal: pyPrev: {
             # Only the TypeError wording differs ("Expected str, got int" vs "must be str")
