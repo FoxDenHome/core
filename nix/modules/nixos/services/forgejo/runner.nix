@@ -303,11 +303,24 @@ in
           PrivateNetwork = lib.mkForce false; # Joins the container netns via services.make instead
           Nice = 5;
         };
-        # Harmonia is socket-activated, so only the listener needs the containers' netns
+        # Harmonia is socket-activated, so only the listener needs the containers' netns.
+        # The netns is an ordinary service (after basic.target), so the socket
+        # can't be in sockets.target: that ordering cycle makes systemd drop the
+        # netns job at boot, and the runner with it.
         systemd.sockets.harmonia = {
-          requires = [ containerHost.unit ];
+          wantedBy = lib.mkForce [ "multi-user.target" ];
+          unitConfig.DefaultDependencies = false;
+          requires = [
+            "sysinit.target"
+            containerHost.unit
+          ];
           bindsTo = [ containerHost.unit ];
-          after = [ containerHost.unit ];
+          after = [
+            "sysinit.target"
+            containerHost.unit
+          ];
+          before = [ "shutdown.target" ];
+          conflicts = [ "shutdown.target" ];
           socketConfig.NetworkNamespacePath = containerHost.namespacePath;
         };
 

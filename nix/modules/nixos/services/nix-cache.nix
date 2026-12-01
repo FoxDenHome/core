@@ -126,11 +126,23 @@ in
 
           # Not services.harmonia: the Forgejo runner may already use that on
           # the same machine.
+          # Not in sockets.target: the netns is an ordinary service (after
+          # basic.target), and that ordering cycle makes systemd drop one of
+          # them at boot.
           systemd.sockets.nix-cache = {
-            wantedBy = [ "sockets.target" ];
-            requires = [ host.unit ];
+            wantedBy = [ "multi-user.target" ];
+            unitConfig.DefaultDependencies = false;
+            requires = [
+              "sysinit.target"
+              host.unit
+            ];
             bindsTo = [ host.unit ];
-            after = [ host.unit ];
+            after = [
+              "sysinit.target"
+              host.unit
+            ];
+            before = [ "shutdown.target" ];
+            conflicts = [ "shutdown.target" ];
             socketConfig = {
               ListenStream = harmoniaBind;
               NetworkNamespacePath = host.namespacePath;
