@@ -15,13 +15,6 @@ let
   gcRootsDir = "/nix/var/nix/gcroots/nix-cache";
   harmoniaBind = "127.0.0.1:5000";
 
-  harmoniaConfig = (pkgs.formats.toml { }).generate "harmonia.toml" {
-    bind = harmoniaBind;
-    workers = 4;
-    max_connection_rate = 256;
-    priority = 30; # Ahead of cache.nixos.org (40)
-  };
-
   # Builds every host's toplevel at the newest commit of the flake, so the
   # store (and with it harmonia) holds their closures. Loops until the
   # commit it built is still the newest one, since a start while it runs is
@@ -111,7 +104,11 @@ in
         }).config
         (services.make {
           inherit svcConfig pkgs config;
-          name = "nix-cache";
+          name = "harmonia";
+        }).config
+        (services.make {
+          inherit svcConfig pkgs config;
+          name = "nix-cache-build";
         }).config
         {
           # Serves its own store, no point in asking itself
@@ -120,17 +117,26 @@ in
           sops.secrets.nix-cache-sign-key = config.lib.foxDen.sops.mkIfAvailable { };
 
           nix.settings.allowed-users = [
-            "nix-cache"
+            "harmonia"
             "nix-cache-build"
           ];
 
-          # Not services.harmonia: the Forgejo runner may already use that on
-          # the same machine.
+          services.harmonia.cache = {
+            enable = true;
+            signKeyPaths = config.lib.foxDen.sops.mkIfAvailable [
+              config.sops.secrets.nix-cache-sign-key.path
+            ];
+            settings = {
+              bind = harmoniaBind;
+              priority = 30; # Ahead of cache.nixos.org (40)
+            };
+          };
+
           # Not in sockets.target: the netns is an ordinary service (after
           # basic.target), and that ordering cycle makes systemd drop one of
           # them at boot.
-          systemd.sockets.nix-cache = {
-            wantedBy = [ "multi-user.target" ];
+          systemd.sockets.harmonia = {
+            wantedBy = lib.mkForce [ "multi-user.target" ];
             unitConfig.DefaultDependencies = false;
             requires = [
               "sysinit.target"
@@ -143,48 +149,18 @@ in
             ];
             before = [ "shutdown.target" ];
             conflicts = [ "shutdown.target" ];
-            socketConfig = {
-              ListenStream = harmoniaBind;
-              NetworkNamespacePath = host.namespacePath;
-            };
+            socketConfig.NetworkNamespacePath = host.namespacePath;
           };
 
-          systemd.services.nix-cache = {
-            requires = [ "nix-cache.socket" ];
-            after = [ "nix-cache.socket" ];
-
-            environment = {
-              CONFIG_FILE = harmoniaConfig;
-              SIGN_KEY_PATHS = "%d/sign-key";
-              HOME = "/run/nix-cache";
-            };
-
+          systemd.services.harmonia = {
             serviceConfig = {
-              ExecStart = lib.getExe pkgs.harmonia;
-              User = "nix-cache";
-              Group = "nix-cache";
-              DynamicUser = true;
-              Type = "notify";
-              WatchdogSec = 15;
-              Restart = "on-failure";
-              UMask = "0066";
-              RuntimeDirectory = "nix-cache";
-              LoadCredential = lib.mkIf config.foxDen.sops.available [
-                "sign-key:${config.sops.secrets.nix-cache-sign-key.path}"
-              ];
               BindReadOnlyPaths = [
                 "/nix/store"
                 "/nix/var/nix"
               ];
-              SystemCallFilter = [
-                "@system-service"
-                "~@privileged"
-                "~@resources"
-              ];
-              CapabilityBoundingSet = "";
-              NoNewPrivileges = true;
-              LimitNOFILE = 65536;
               Nice = 5;
+              # Joins the host's netns via services.make instead
+              PrivateNetwork = lib.mkForce false;
             };
           };
 
@@ -220,6 +196,16 @@ in
               CacheDirectory = "nix-cache-build";
               Environment = [ "HOME=%C/nix-cache-build" ];
               Nice = 10;
+              # Oneshot; the timer and the next deploy retry it
+              Restart = "no";
+              PrivateTmp = true;
+              # Evaluates from the whole store and builds through the daemon
+              BindReadOnlyPaths = [
+                "/nix/store"
+                "/nix/var/nix"
+              ]
+              ++ services.mkEtcPaths [ "nix" ];
+              BindPaths = [ gcRootsDir ];
             };
           };
 

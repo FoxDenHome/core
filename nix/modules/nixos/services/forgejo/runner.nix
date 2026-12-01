@@ -37,6 +37,14 @@ let
     ) config.environment.etc
   );
 
+  harmoniaBind = "[::]:1111";
+  harmoniaConfig = (pkgs.formats.toml { }).generate "harmonia.toml" {
+    bind = harmoniaBind;
+    workers = 4;
+    max_connection_rate = 256;
+    priority = 30; # Ahead of cache.nixos.org (40)
+  };
+
   mkDir = (
     dir: {
       directory = dir;
@@ -171,7 +179,7 @@ in
         inherit svcConfig pkgs config;
       }).config
       (services.make {
-        name = "harmonia";
+        name = "forgejo-runner-harmonia";
         overrideHost = svcConfig.containerHost;
         inherit svcConfig pkgs config;
       }).config
@@ -286,29 +294,67 @@ in
           }
         ];
 
-        # Local substituter for job containers (host.docker.internal:1111)
-        services.harmonia.cache = {
-          enable = true;
-          settings = {
-            bind = "[::]:1111";
-            priority = 30; # Ahead of cache.nixos.org (40)
+        # Local substituter for job containers (host.docker.internal:1111).
+        # Not services.harmonia: nix-cache may already use that on the same
+        # machine. Follows the nixpkgs unit, minus what services.make and its
+        # confinement already provide (private /tmp, /dev, users and mounts,
+        # read-only chroot, kernel tunables/modules/cgroups, no new privileges
+        # through the syscall filter).
+        nix.settings.allowed-users = [ "forgejo-runner-harmonia" ];
+        systemd.services.forgejo-runner-harmonia = {
+          description = "harmonia binary cache service";
+
+          requires = [ "forgejo-runner-harmonia.socket" ];
+          after = [ "forgejo-runner-harmonia.socket" ];
+
+          environment = {
+            CONFIG_FILE = harmoniaConfig;
+            SIGN_KEY_PATHS = "";
+            HOME = "/run/forgejo-runner-harmonia";
           };
-        };
-        nix.settings.allowed-users = [ "harmonia" ];
-        systemd.services.harmonia.serviceConfig = {
-          BindReadOnlyPaths = [
-            "/nix/store"
-            "/nix/var/nix"
-          ];
-          PrivateNetwork = lib.mkForce false; # Joins the container netns via services.make instead
-          Nice = 5;
+
+          serviceConfig = {
+            ExecStart = lib.getExe pkgs.harmonia;
+            User = "forgejo-runner-harmonia";
+            Group = "forgejo-runner-harmonia";
+            DynamicUser = true;
+            Type = "notify";
+            WatchdogSec = 15;
+            Restart = "on-failure";
+            UMask = "0066";
+            RuntimeDirectory = "forgejo-runner-harmonia";
+            BindReadOnlyPaths = [
+              "/nix/store"
+              "/nix/var/nix"
+            ];
+            SystemCallFilter = [
+              "@system-service"
+              "~@privileged"
+              "~@resources"
+            ];
+            CapabilityBoundingSet = "";
+            ProtectKernelLogs = true;
+            ProtectClock = true;
+            RestrictRealtime = true;
+            MemoryDenyWriteExecute = true;
+            ProcSubset = "pid";
+            RestrictNamespaces = true;
+            SystemCallArchitectures = "native";
+            # accept(2) on the inherited fd is exempt from both restrictions
+            RestrictAddressFamilies = [ "AF_UNIX" ];
+            IPAddressDeny = "any";
+            LockPersonality = true;
+            LimitNOFILE = 65536;
+            Nice = 5;
+          };
         };
         # Harmonia is socket-activated, so only the listener needs the containers' netns.
         # The netns is an ordinary service (after basic.target), so the socket
         # can't be in sockets.target: that ordering cycle makes systemd drop the
         # netns job at boot, and the runner with it.
-        systemd.sockets.harmonia = {
-          wantedBy = lib.mkForce [ "multi-user.target" ];
+        systemd.sockets.forgejo-runner-harmonia = {
+          description = "harmonia binary cache socket";
+          wantedBy = [ "multi-user.target" ];
           unitConfig.DefaultDependencies = false;
           requires = [
             "sysinit.target"
@@ -321,7 +367,10 @@ in
           ];
           before = [ "shutdown.target" ];
           conflicts = [ "shutdown.target" ];
-          socketConfig.NetworkNamespacePath = containerHost.namespacePath;
+          socketConfig = {
+            ListenStream = harmoniaBind;
+            NetworkNamespacePath = containerHost.namespacePath;
+          };
         };
 
         environment.persistence."/nix/persist/forgejo" = {
