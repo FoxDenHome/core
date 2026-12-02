@@ -251,45 +251,6 @@ DEFAULT_RULES_HEAD: list[MTikFirewallRule] = [
             "jump-target": "local-port-forward",
         },
     ),
-    MTikFirewallRule(
-        families=["ipv6"],
-        table="nat",
-        attribs={
-            "action": "src-nat",
-            "chain": "srcnat",
-            "comment": "VPN Masq",
-            "dst-address": "!fd2c:f4cb:63be::/60",
-            "in-interface": "wg-vpn",
-            "to-address": "fd2d::ffff/128",
-        },
-        ignoreChanges={"to-address"},
-    ),
-    MTikFirewallRule(
-        families=["ipv6"],
-        table="nat",
-        attribs={
-            "action": "netmap",
-            "chain": "dstnat",
-            "comment": "Ingress PT DHCP static ULA",
-            "dst-address-list": "ipv6-dhcp-ranges",
-            "to-address": "fd2c:f4cb:63be::/60",
-        },
-        ignoreChanges={"dst-address"},
-    ),
-    MTikFirewallRule(
-        families=["ipv6"],
-        table="nat",
-        attribs={
-            "action": "netmap",
-            "chain": "srcnat",
-            "comment": "Egress PT",
-            "dst-address": "!fd2c:f4cb:63be::/60",
-            "in-interface-list": "zone-local",
-            "src-address": "fd2c:f4cb:63be::/60",
-            "to-address": "fd2d::/60",
-        },
-        ignoreChanges={"to-address"},
-    ),
 ]
 DEFAULT_RULES_TAIL: list[MTikFirewallRule] = [
     MTikFirewallRule(
@@ -356,15 +317,6 @@ DEFAULT_RULES_TAIL: list[MTikFirewallRule] = [
             "action": "accept",
             "chain": "input",
             "connection-state": "established,related",
-        },
-    ),
-    MTikFirewallRule(
-        families=["ip"],
-        table="filter",
-        attribs={
-            "action": "accept",
-            "chain": "input",
-            "protocol": "ipv6-encap",
         },
     ),
     MTikFirewallRule(
@@ -628,8 +580,6 @@ def refresh_firewall() -> None:
         )
 
     for router in ROUTERS:
-        if router.horizon != "internal":
-            continue
         router_rules = (
             DEFAULT_RULES_HEAD
             + router.firewall_rules

@@ -4,7 +4,6 @@ import re
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from typing import Any
 
 from dnssync.cloudns.api import Client
 from dnssync.cloudns.desired import Zone
@@ -153,6 +152,43 @@ def apply_change(client: Client, change: Change) -> None:
         client.delete_record(change.zone, change.live.id)
 
 
+# A host holding one of these can't hold any other address record
+EXCLUSIVE_TYPES = frozenset(["CNAME", "ALIAS"])
+ADDRESS_TYPES = frozenset(["A", "AAAA", "CNAME", "ALIAS"])
+
+
+def _clashes(a: Record, b: Record) -> bool:
+    return (
+        a.host == b.host
+        and a.type in ADDRESS_TYPES
+        and b.type in ADDRESS_TYPES
+        and (a.type in EXCLUSIVE_TYPES or b.type in EXCLUSIVE_TYPES)
+    )
+
+
+def order_changes(changes: list[Change]) -> list[Change]:
+    """The order apply_zone makes the changes in"""
+    adds = [c.record for c in changes if c.kind == ADD and c.record is not None]
+
+    def key(change: Change) -> tuple[int, int, bool]:
+        # Deletes that would block an add (an A where an ALIAS is to go) run first
+        blocks_add = (
+            change.kind == DELETE
+            and change.live is not None
+            and any(_clashes(add, change.live.record) for add in adds)
+        )
+        return (
+            0 if blocks_add else 1,
+            ORDER.index(change.kind),
+            # Apex NS records last: ns3.foxden.network needs its ALIAS first
+            change.record is not None
+            and change.record.type == "NS"
+            and change.record.host == "",
+        )
+
+    return sorted(changes, key=key)
+
+
 def apply_zone(client: Client, zone: Zone, changes: list[Change]) -> None:
     if any(c.kind == CREATE_ZONE for c in changes):
         print(f"+ zone {zone.name}")
@@ -160,14 +196,7 @@ def apply_zone(client: Client, zone: Zone, changes: list[Change]) -> None:
         # ClouDNS adds records of its own to a new zone, so plan again
         live = [LiveRecord.from_api(r) for r in client.list_records(zone.name)]
         changes = [c for c in plan_zone(zone, live).changes if c.kind != CREATE_ZONE]
-    # Apex NS records last: ns3.foxden.network needs its ALIAS first
-    changes.sort(
-        key=lambda c: (
-            ORDER.index(c.kind),
-            c.record is not None and c.record.type == "NS" and c.record.host == "",
-        )
-    )
-    for change in changes:
+    for change in order_changes(changes):
         print(change.describe())
         apply_change(client, change)
 
@@ -176,39 +205,28 @@ def dynamic_keys(
     client: Client,
     zones: dict[str, Zone],
     live: dict[str, list[LiveRecord] | None],
-) -> dict[str, dict[str, Any]]:
-    """fqdn => {ipv4, ipv6, ipv6_suffix}: DynamicURL keys for the routers.
+) -> dict[str, str]:
+    """fqdn => DynamicURL key of its A record, for the routers.
     Records that don't exist yet are left out."""
-    jobs: list[tuple[str, str, str]] = []  # fqdn, type, record id
-    suffixes: dict[str, str] = {}
+    jobs: list[tuple[str, str, str]] = []  # fqdn, zone, record id
     for name, zone in zones.items():
         by_slot = {r.record.slot(): r for r in live.get(name) or []}
         for dyn in zone.dynamic:
             have = by_slot.get(dyn.record.slot())
-            if dyn.record.type == "AAAA":
-                suffixes[dyn.fqdn] = dyn.suffix
             if have is not None:
-                jobs.append((dyn.fqdn, dyn.record.type, have.id))
-
-    zone_of = {dyn.fqdn: zone.name for zone in zones.values() for dyn in zone.dynamic}
+                jobs.append((dyn.fqdn, name, have.id))
 
     def fetch(job: tuple[str, str, str]) -> str:
-        fqdn, _, record_id = job
-        url = client.dynamic_url(zone_of[fqdn], record_id)
-        # https://ipv4.cloudns.net/api/dynamicURL/?q=<key>. The routers send
-        # the key to ipv4.cloudns.net or ipv6.cloudns.net themselves.
+        fqdn, zone, record_id = job
+        url = client.dynamic_url(zone, record_id)
+        # https://ipv4.cloudns.net/api/dynamicURL/?q=<key>. The routers build
+        # the URL themselves.
         match = re.search(r"[?&]q=([^&]+)", url)
         if match is None:
             raise ValueError(f"No key in the DynamicURL of {fqdn}")
         return match.group(1)
 
     with ThreadPoolExecutor(4) as pool:
-        urls = list(pool.map(fetch, jobs))
+        keys = list(pool.map(fetch, jobs))
 
-    keys: dict[str, dict[str, Any]] = {}
-    for (fqdn, rtype, _), key in zip(jobs, urls):
-        entry = keys.setdefault(
-            fqdn, {"ipv4": None, "ipv6": None, "ipv6_suffix": suffixes.get(fqdn)}
-        )
-        entry["ipv4" if rtype == "A" else "ipv6"] = key
-    return keys
+    return {fqdn: key for (fqdn, _, _), key in zip(jobs, keys)}

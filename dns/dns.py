@@ -12,7 +12,7 @@ deleted.
 
   ./dns.py [plan] [--only P]          show what apply would change
   ./dns.py apply [--only P] [--yes]   change it
-  ./dns.py dynamic-keys    JSON fqdn => {ipv4, ipv6, ipv6_suffix} for the routers
+  ./dns.py dynamic-keys    JSON fqdn => DynamicURL key for the routers
   ./dns.py acme-zones      JSON _acme-challenge.<name> => its ACME zone
 
 ClouDNS needs CLOUDNS_AUTH_ID and CLOUDNS_PASSWORD (the main API user), except

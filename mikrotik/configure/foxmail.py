@@ -95,14 +95,14 @@ def refresh_foxmail():
     makedirs(OUT_PATH, exist_ok=True)
 
     for router in ROUTERS:
-        if router.horizon != "internal":
-            continue
         print(f"## {router.host}")
         router.containers.add(CONTAINER)
         router.firewall_rules.extend(FIREWALL_RULES)
 
-        config["sender"]["proxy"] = "socks5://10.99.10.1:1080"
-        config["sender"]["domain"] = "redfox.foxden.network"
+        # Port 25 is blocked at home: send through the SOCKS5 relay on icefox
+        # (nix/systems/x86_64-linux/icefox/mail-relay.nix), which mail leaves from
+        config["sender"]["proxy"] = "socks5://10.99.10.2:1080"
+        config["sender"]["domain"] = "icefox.foxden.network"
         config["sender"]["dkim"]["selector"] = router.host.split(".")[0]
         config["receiver"]["smtp"]["domain"] = router.host
 

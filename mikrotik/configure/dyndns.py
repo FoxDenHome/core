@@ -8,8 +8,7 @@ from configure.util import ROUTERS, MTikRouter, MTikScript, mtik_path
 MAIN_SCRIPT = "dynamic-ip-update"
 TEMPLATE = mtik_path(f"files/dyndns/{MAIN_SCRIPT}.rsc")
 
-router_hosts = [router.host for router in ROUTERS]
-SPECIAL_HOSTS = router_hosts + [f"v4-{router}" for router in router_hosts]
+SPECIAL_HOSTS = [router.host for router in ROUTERS]
 
 _cloudns_cache: dict[str, Any] = {}
 
@@ -22,8 +21,8 @@ def load_cloudns(command: str) -> Any:
     return _cloudns_cache[command]
 
 
-def load_cloudns_hosts() -> dict[str, dict[str, Any]]:
-    """fqdn => {ipv4, ipv6, ipv6_suffix}: ClouDNS dynamic URL keys"""
+def load_cloudns_hosts() -> dict[str, str]:
+    """fqdn => ClouDNS dynamic URL key of its A record"""
     return load_cloudns("dynamic-keys")
 
 
@@ -32,23 +31,12 @@ def load_acme_zones() -> dict[str, str]:
     return load_cloudns("acme-zones")
 
 
-def update_line(indent: str, host: str, priv6addr: str | None = None) -> str | None:
+def update_line(indent: str, host: str) -> str | None:
     """$dyndnsUpdate call for host, or None if ClouDNS doesn't have it"""
-    cloudns = load_cloudns_hosts().get(host)
-    if cloudns is None:
+    key = load_cloudns_hosts().get(host)
+    if key is None:
         return None
-
-    args = [f'host="{host}"']
-    if cloudns.get("ipv4") is not None:
-        args.append(f'key4="{cloudns["ipv4"]}"')
-    if cloudns.get("ipv6") is not None:
-        args.append(f'key6="{cloudns["ipv6"]}"')
-    if priv6addr is None:
-        priv6addr = cloudns.get("ipv6_suffix")
-    if priv6addr is not None:
-        args.append(f'priv6addr="{priv6addr}" ip6addr=$ip6addr')
-    args.append("ipaddr=$ipaddr")
-    return f"{indent}$dyndnsUpdate {' '.join(args)}\n"
+    return f'{indent}$dyndnsUpdate host="{host}" key="{key}" ipaddr=$ipaddr\n'
 
 
 def write_all_hosts(indent: str) -> list[str]:
@@ -64,11 +52,8 @@ def write_all_hosts(indent: str) -> list[str]:
 
 
 def write_special_hosts(indent: str, router: MTikRouter) -> list[str]:
-    lines = [
-        update_line(indent, router.host, router.dyndns_suffix_ipv6),
-        update_line(indent, f"v4-{router.host}"),
-    ]
-    return [line for line in lines if line is not None]
+    line = update_line(indent, router.host)
+    return [line] if line is not None else []
 
 
 def make_dyndns_script(router: MTikRouter) -> None:
@@ -114,7 +99,5 @@ def make_dyndns_script(router: MTikRouter) -> None:
 
 def refresh_dyndns():
     for router in ROUTERS:
-        if router.horizon != "internal":
-            continue
         print(f"## {router.host}")
         make_dyndns_script(router)

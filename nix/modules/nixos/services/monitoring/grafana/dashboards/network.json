@@ -104,29 +104,6 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": true,
-                        "expr": "rate(ifTable_ifInOctets{agent_host=\"router.foxden.network\",ifName=\"6to4-redfox\"}[$__rate_interval])",
-                        "interval": "5m",
-                        "legendFormat": "IPv6 RX",
-                        "range": true
-                      }
-                    },
-                    "refId": "B",
-                    "hidden": false
-                  }
-                },
-                {
-                  "kind": "PanelQuery",
-                  "spec": {
-                    "query": {
-                      "kind": "DataQuery",
-                      "group": "prometheus",
-                      "version": "v0",
-                      "datasource": {
-                        "name": "prometheus"
-                      },
-                      "spec": {
-                        "editorMode": "code",
-                        "exemplar": true,
                         "expr": "rate(ifTable_ifOutOctets{agent_host=\"router.foxden.network\",ifName=\"wan\"}[$__rate_interval])",
                         "format": "time_series",
                         "interval": "5m",
@@ -135,30 +112,6 @@
                       }
                     },
                     "refId": "C",
-                    "hidden": false
-                  }
-                },
-                {
-                  "kind": "PanelQuery",
-                  "spec": {
-                    "query": {
-                      "kind": "DataQuery",
-                      "group": "prometheus",
-                      "version": "v0",
-                      "datasource": {
-                        "name": "prometheus"
-                      },
-                      "spec": {
-                        "editorMode": "code",
-                        "exemplar": true,
-                        "expr": "rate(ifTable_ifOutOctets{agent_host=\"router.foxden.network\",ifName=\"6to4-redfox\"}[$__rate_interval])",
-                        "format": "time_series",
-                        "interval": "5m",
-                        "legendFormat": "IPv6 TX",
-                        "range": true
-                      }
-                    },
-                    "refId": "D",
                     "hidden": false
                   }
                 }
@@ -238,124 +191,6 @@
                     "thresholdsStyle": {
                       "mode": "off"
                     }
-                  }
-                },
-                "overrides": []
-              }
-            }
-          }
-        }
-      },
-      "panel-18": {
-        "kind": "Panel",
-        "spec": {
-          "id": 18,
-          "title": "IPv6 data usage",
-          "description": "",
-          "links": [],
-          "data": {
-            "kind": "QueryGroup",
-            "spec": {
-              "queries": [
-                {
-                  "kind": "PanelQuery",
-                  "spec": {
-                    "query": {
-                      "kind": "DataQuery",
-                      "group": "prometheus",
-                      "version": "v0",
-                      "datasource": {
-                        "name": "prometheus"
-                      },
-                      "spec": {
-                        "editorMode": "code",
-                        "exemplar": false,
-                        "expr": "sum(increase(ifTable_ifInOctets{agent_host=\"router.foxden.network\",ifName=\"6to4-redfox\"}[30d]))",
-                        "interval": "",
-                        "legendFormat": "RX",
-                        "range": true
-                      }
-                    },
-                    "refId": "A",
-                    "hidden": false
-                  }
-                },
-                {
-                  "kind": "PanelQuery",
-                  "spec": {
-                    "query": {
-                      "kind": "DataQuery",
-                      "group": "prometheus",
-                      "version": "v0",
-                      "datasource": {
-                        "name": "prometheus"
-                      },
-                      "spec": {
-                        "editorMode": "code",
-                        "exemplar": false,
-                        "expr": "sum(increase(ifTable_ifOutOctets{agent_host=\"router.foxden.network\",ifName=\"6to4-redfox\"}[30d]))",
-                        "interval": "",
-                        "legendFormat": "TX",
-                        "range": true
-                      }
-                    },
-                    "refId": "B",
-                    "hidden": false
-                  }
-                }
-              ],
-              "transformations": [],
-              "queryOptions": {}
-            }
-          },
-          "vizConfig": {
-            "kind": "VizConfig",
-            "group": "gauge",
-            "version": "12.0.5",
-            "spec": {
-              "options": {
-                "minVizHeight": 75,
-                "minVizWidth": 75,
-                "orientation": "vertical",
-                "reduceOptions": {
-                  "calcs": [
-                    "lastNotNull"
-                  ],
-                  "fields": "",
-                  "values": false
-                },
-                "showThresholdLabels": false,
-                "showThresholdMarkers": true,
-                "sizing": "auto"
-              },
-              "fieldConfig": {
-                "defaults": {
-                  "unit": "bytes",
-                  "min": 0,
-                  "max": 347892350976000,
-                  "thresholds": {
-                    "mode": "percentage",
-                    "steps": [
-                      {
-                        "value": null,
-                        "color": "green"
-                      },
-                      {
-                        "value": 50,
-                        "color": "#EAB839"
-                      },
-                      {
-                        "value": 80,
-                        "color": "orange"
-                      },
-                      {
-                        "value": 90,
-                        "color": "red"
-                      }
-                    ]
-                  },
-                  "color": {
-                    "mode": "thresholds"
                   }
                 },
                 "overrides": []
@@ -1157,7 +992,7 @@
             "spec": {
               "x": 0,
               "y": 5,
-              "width": 7,
+              "width": 12,
               "height": 7,
               "element": {
                 "kind": "ElementReference",
@@ -1168,26 +1003,13 @@
           {
             "kind": "GridLayoutItem",
             "spec": {
-              "x": 7,
+              "x": 12,
               "y": 5,
-              "width": 7,
+              "width": 12,
               "height": 7,
               "element": {
                 "kind": "ElementReference",
                 "name": "panel-19"
-              }
-            }
-          },
-          {
-            "kind": "GridLayoutItem",
-            "spec": {
-              "x": 14,
-              "y": 5,
-              "width": 7,
-              "height": 7,
-              "element": {
-                "kind": "ElementReference",
-                "name": "panel-18"
               }
             }
           },

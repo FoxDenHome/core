@@ -28,10 +28,7 @@ def make_zone() -> Zone:
         ],
         dynamic=[
             DynamicRecord(
-                Record.make("A", "gw", "127.0.0.1", 300), "gw.foxden.network", "x"
-            ),
-            DynamicRecord(
-                Record.make("AAAA", "gw", "::1", 300), "gw.foxden.network", "::5"
+                Record.make("A", "gw", "127.0.0.1", 300), "gw.foxden.network"
             ),
         ],
     )
@@ -49,7 +46,6 @@ def in_sync() -> list[LiveRecord]:
         live("6", "NS", "", "ns3.foxden.network", 86400),
         # Value kept by the routers
         live("7", "A", "gw", "203.0.113.4", 300),
-        live("8", "AAAA", "gw", "2001:db8::5", 300),
     ]
 
 
@@ -62,7 +58,7 @@ class TestPlanZone(unittest.TestCase):
     def test_missing_zone(self) -> None:
         plan = sync.plan_zone(make_zone(), None)
         self.assertEqual(plan.changes[0].kind, sync.CREATE_ZONE)
-        self.assertEqual(plan.count(sync.ADD), 8)
+        self.assertEqual(plan.count(sync.ADD), 7)
 
     def test_unmanaged_zone(self) -> None:
         zone = Zone(name="g.acme.foxden.network", nameservers=[], managed=False)
@@ -108,6 +104,31 @@ class TestPlanZone(unittest.TestCase):
         )
 
 
+class TestApplyOrder(unittest.TestCase):
+    def test_clashing_delete_goes_first(self) -> None:
+        alias = Record.make("ALIAS", "svc", "wan.foxden.network", 300)
+        other = Record.make("TXT", "x", "y", 3600)
+        changes = [
+            sync.Change(sync.ADD, "z", record=other),
+            sync.Change(sync.ADD, "z", record=alias),
+            sync.Change(sync.DELETE, "z", live=live("1", "TXT", "old", "v")),
+            sync.Change(sync.DELETE, "z", live=live("2", "A", "svc", "203.0.113.4")),
+        ]
+        changes = sync.order_changes(changes)
+        self.assertEqual(
+            [
+                (c.kind, c.live.id if c.live else c.record and c.record.type)
+                for c in changes
+            ],
+            [
+                (sync.DELETE, "2"),
+                (sync.ADD, "TXT"),
+                (sync.ADD, "ALIAS"),
+                (sync.DELETE, "1"),
+            ],
+        )
+
+
 class FakeClient:
     def __init__(self) -> None:
         self.calls: list[tuple[str, ...]] = []
@@ -122,7 +143,7 @@ class TestDynamicKeys(unittest.TestCase):
         zone = make_zone()
         zone.dynamic.append(
             DynamicRecord(
-                Record.make("A", "new", "127.0.0.1", 300), "new.foxden.network", "x"
+                Record.make("A", "new", "127.0.0.1", 300), "new.foxden.network"
             )
         )
         client = FakeClient()
@@ -134,13 +155,7 @@ class TestDynamicKeys(unittest.TestCase):
         # Records that don't exist yet are left out
         self.assertEqual(
             keys,
-            {
-                "gw.foxden.network": {
-                    "ipv4": "key7",
-                    "ipv6": "key8",
-                    "ipv6_suffix": "::5",
-                }
-            },
+            {"gw.foxden.network": "key7"},
         )
 
 

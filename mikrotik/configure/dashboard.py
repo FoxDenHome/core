@@ -68,20 +68,6 @@ FIREWALL_RULES = [
             "protocol": "tcp",
         },
     ),
-    # IPv6 from outside skips foxIngress: Ingress PT maps it straight to the container
-    MTikFirewallRule(
-        families=["ipv6"],
-        table="filter",
-        attribs={
-            "action": "accept",
-            "chain": "forward",
-            "comment": "dashboard HTTP(S) (Pub)",
-            "dst-port": "80,443",
-            "in-interface-list": "zone-wan",
-            "out-interface": CONTAINER.interface,
-            "protocol": "tcp",
-        },
-    ),
 ]
 
 
@@ -117,8 +103,6 @@ def refresh_dashboard():
     copyfile(CONFIG_PATH, path_join(OUT_PATH, "config.json"))
 
     for router in ROUTERS:
-        if router.horizon != "internal":
-            continue
         print(f"## {router.host}")
         router.containers.add(container)
         router.firewall_rules.extend(FIREWALL_RULES)

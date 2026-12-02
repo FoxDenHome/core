@@ -22,7 +22,5 @@ def make_vrrp_script(router: MTikRouter) -> None:
 
 def refresh_vrrp():
     for router in ROUTERS:
-        if router.horizon != "internal":
-            continue
         print(f"## {router.host}")
         make_vrrp_script(router)

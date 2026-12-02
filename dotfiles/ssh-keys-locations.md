@@ -6,6 +6,5 @@ TPM:
 Legacy (either RSA or ed25519 only):
 - router.foxden.network -> Users
 - router-backup.foxden.network -> Users
-- redfox.doridian.net (10.99.10.1) -> Users
 - unifi.foxden.network ssh
 - nvr.foxden.network ssh

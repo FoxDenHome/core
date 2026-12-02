@@ -8,10 +8,8 @@ class TestVrrp(unittest.TestCase):
     def test_make_vrrp_script(self) -> None:
         router = MTikRouter(
             host="router.foxden.network",
-            horizon="internal",
             vrrp_priority_online=123,
             vrrp_priority_offline=45,
-            dyndns_suffix_ipv6="::1",
         )
         make_vrrp_script(router)
         self.assertEqual(len(router.scripts), 1)

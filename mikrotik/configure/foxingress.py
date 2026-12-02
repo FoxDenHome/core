@@ -110,8 +110,6 @@ def refresh_foxingress():
         out_file.write(config)
 
     for router in ROUTERS:
-        if router.horizon != "internal":
-            continue
         print(f"## {router.host}")
         router.containers.add(CONTAINER)
         router.firewall_rules.extend(FIREWALL_RULES)

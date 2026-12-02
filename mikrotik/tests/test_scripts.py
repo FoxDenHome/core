@@ -94,9 +94,7 @@ class TestLoadScripts(unittest.TestCase):
         self.assertEqual({s.name for s in scripts}, {"a", "b"})
 
     def test_repo_scripts_load(self) -> None:
-        for horizon in ("internal", "external", "all"):
-            scripts = load_scripts_from_dir(path_join(SCRIPT_DIR, horizon))
-            self.assertTrue(scripts, horizon)
+        self.assertTrue(load_scripts_from_dir(SCRIPT_DIR))
 
 
 class TestRefreshScriptRouter(unittest.TestCase):

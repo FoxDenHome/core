@@ -28,19 +28,10 @@ SECRETS_PATH = mtik_path("secrets/dashboard.yaml")
 TRUE = format_mtik_bool(True)
 FALSE = format_mtik_bool(False)
 
-AS_NUMBER = "207618"
 ULA_RANGE = "fd2c:f4cb:63be::/60"
 TIME_ZONE = "America/Los_Angeles"
 WAN_ONLINE_SCRIPT = "/system/script/run wan-online-adjust\r\n"
 
-REDFOX_WAN = "45.76.246.55/23"
-REDFOX_WAN_GATEWAY = "45.76.246.1"
-REDFOX_WAN6 = "2001:19f0:8000:1897:5400:5ff:feec:cf59/64"
-REDFOX_S2S = "10.99.10.1/16"
-REDFOX_S2S6 = "fd2c:f4cb:63be::a63:a01/112"
-REDFOX_CUSTOMER6 = "2a0e:7d44:f069:800::/53"
-VULTR_AS = "64515"
-VULTR_PREFIXES6 = ["2a0e:7d44:f069::/48", "2a0e:7d44:f000::/40"]
 NTP_POOL = [{"address": f"{i}.pool.ntp.org"} for i in range(4)]
 # Valueless flag, the API doesn't read it back as "true"
 ROUTE_CREATE_ONLY = frozenset({"blackhole"})
@@ -127,17 +118,6 @@ def _dhcp6_ntp_value(servers: list[str]) -> str:
     # Option 56, an NTP_SUBOPTION_SRV_ADDR (1, 16 bytes) per server
     return "0x" + "".join(
         "00010010" + IPv6Address(server).packed.hex() for server in servers
-    )
-
-
-def _router_s2s(cfg: dict[str, Any]) -> str:
-    # Its own s2s address, not the /32 the primary also holds
-    return next(
-        a["address"]
-        for a in cfg["addresses"]
-        if a["interface"] == "wg-s2s"
-        and _is_ipv4(a["address"])
-        and ip_interface(a["address"]).network.prefixlen < 32
     )
 
 
@@ -299,33 +279,18 @@ ETHERNET: dict[str, list[dict[str, str]]] = {
             **FLOW_CONTROL,
         ),
     ],
-    # CHR on Vultr
-    "redfox": [_ethernet("ether1", "wan")],
 }
 
 # The out-of-band port, for a laptop plugged in when everything else is broken
 OOB_NETWORK = "192.168.88.0/24"
 OOB_POOL = "192.168.88.100-192.168.88.200"
 OOB_ADDRESS = {"router": "192.168.88.1/24", "router-backup": "192.168.88.100/24"}
-TMPFS_SIZE = {"router": "256000000", "router-backup": "128000000", "redfox": "16000000"}
+TMPFS_SIZE = {"router": "256000000", "router-backup": "128000000"}
 
 
 def _wireguard(name: str, port: int) -> dict[str, str]:
     # Keys and peers are set by hand (and by the VPN portal for wg-vpn)
     return {"name": name, "listen-port": str(port), "mtu": "1280"}
-
-
-def _bgp_connection(name: str, **attribs: str) -> dict[str, str]:
-    return {
-        "name": name,
-        "instance": "bgp-instance-1",
-        "connect": TRUE,
-        "listen": TRUE,
-        "multihop": TRUE,
-        "output.default-originate": "never",
-        "routing-table": "main",
-        **attribs,
-    }
 
 
 def _add_common(basics: MTikBasics, name: str) -> None:
@@ -433,8 +398,6 @@ def make_internal_basics(
     _add_common(basics, name)
 
     native = next(vlan for vlan in vlans if vlan["native"])
-    public6 = ip_network(cfg["publicIpv6"])
-    s2s = _router_s2s(cfg)
 
     if name == "router":
         basics.table(
@@ -469,11 +432,8 @@ def make_internal_basics(
             _wireguard("wg-cghmn", 22351),
         ],
     )
-    basics.table(
-        "/interface/6to4",
-        ("name",),
-        [{"name": "6to4-redfox", "remote-address": _ip(REDFOX_WAN), "mtu": "1480"}],
-    )
+    # No public IPv6 (it came over 6to4 from redfox), until the ISP has it natively
+    basics.table("/interface/6to4", ("name",), [], prune=_prune_all)
 
     # VRRP, the native VLAN's instances are the group authority for the others
     vrrp: list[dict[str, str]] = []
@@ -540,7 +500,6 @@ def make_internal_basics(
     members += vrrp_lists
     members += [
         ("wan", "zone-wan"),
-        ("6to4-redfox", "zone-wan"),
         ("wg-cghmn", "iface-cghmn"),
         ("wg-cghmn", "no-internet"),
         ("wg-cghmn", "zone-vpn"),
@@ -558,28 +517,17 @@ def make_internal_basics(
 
     # Pools
     pools = []
-    pools6 = []
     for vlan in vlans:
         mine = vlan["routers"][name]
         if mine["pool"] is not None:
             pools.append({"name": f"pool-{vlan['name']}", "ranges": mine["pool"]})
-    # Only the primary hands out public IPv6 on the VLANs
-    if primary:
-        pools6.append(
-            {
-                "name": "pool-wan",
-                "prefix": str(next(public6.subnets(new_prefix=60))),
-                "prefix-length": "64",
-            }
-        )
     pools.append({"name": "pool-oob", "ranges": OOB_POOL})
     basics.table("/ip/pool", ("name",), pools, prune=_prune_all)
-    basics.table("/ipv6/pool", ("name",), pools6, prune=_prune_all)
+    basics.table("/ipv6/pool", ("name",), [], prune=_prune_all)
 
     # Addresses
     addresses: list[dict[str, str]] = []
     addresses6: list[dict[str, str]] = []
-    addresses6_pool: list[dict[str, str]] = []
     local_ips: list[str] = []
     for vlan in vlans:
         mine = vlan["routers"][name]
@@ -592,16 +540,6 @@ def make_internal_basics(
                 {"address": mine["ipv6"], "interface": iface, "advertise": TRUE}
             )
             local_ips.append(_host(mine["ipv6"]))
-        if primary and vlan["ipv6"] is not None:
-            addresses6_pool.append(
-                {
-                    "from-pool": "pool-wan",
-                    "interface": iface,
-                    "address": f"::{vlan['vlanId']:x}:0:0:0:1",
-                    "from-pool-policy": "strict",
-                    "advertise": TRUE,
-                }
-            )
         for vip in vlan["vips"]:
             addresses.append(
                 {
@@ -635,39 +573,8 @@ def make_internal_basics(
         if extra["local"]:
             local_ips.append(_host(extra["address"]))
     addresses.append({"address": OOB_ADDRESS[name], "interface": "oob"})
-    if primary:
-        addresses6_pool.append(
-            {
-                "from-pool": "pool-wan",
-                "interface": "wan",
-                "address": "::1",
-                "from-pool-policy": "without-acquire",
-                "advertise": FALSE,
-            }
-        )
-    else:
-        addresses6.append(
-            {
-                "address": f"{public6.network_address + 1}/128",
-                "interface": "wan",
-                "advertise": FALSE,
-            }
-        )
     basics.table("/ip/address", ("address", "interface"), addresses, prune=_not_veth)
-    basics.table(
-        "/ipv6/address",
-        ("address", "interface"),
-        addresses6,
-        prune=lambda row: _not_veth(row) and row.get("from-pool", "") == "",
-    )
-    # These read back with the address taken from the pool filled in
-    basics.table(
-        "/ipv6/address",
-        ("from-pool", "interface"),
-        addresses6_pool,
-        create_only=frozenset({"address", "from-pool-policy"}),
-        prune=lambda row: row.get("from-pool", "") != "",
-    )
+    basics.table("/ipv6/address", ("address", "interface"), addresses6, prune=_not_veth)
 
     # DHCP and router advertisements
     servers = []
@@ -786,19 +693,7 @@ def make_internal_basics(
             }
         ],
     )
-    basics.table(
-        "/ipv6/dhcp-client",
-        ("interface",),
-        [
-            {
-                "interface": "wan",
-                "request": "prefix",
-                "pool-name": "pool-wanx",
-                "pool-prefix-length": "64",
-                "use-peer-dns": FALSE,
-            }
-        ],
-    )
+    basics.table("/ipv6/dhcp-client", ("interface",), [], prune=_prune_all)
     basics.table(
         "/tool/netwatch",
         ("comment",),
@@ -826,9 +721,8 @@ def make_internal_basics(
     basics.table(
         "/ipv6/firewall/address-list",
         ("list", "address"),
-        [{"list": "local-ip", "address": ip} for ip in local_ips if "." not in ip]
-        + [{"list": "bgp6-redfox", "address": str(public6), "comment": "primary"}],
-        prune=_in_lists("local-ip", "bgp6-redfox"),
+        [{"list": "local-ip", "address": ip} for ip in local_ips if "." not in ip],
+        prune=_in_lists("local-ip", "bgp6-redfox", "ipv6-dhcp-ranges"),
     )
 
     # Routing
@@ -853,55 +747,18 @@ def make_internal_basics(
         create_only=ROUTE_CREATE_ONLY,
         prune=_prune_all,
     )
-    tunnel_gateway = f"{cfg['tunnelIpv6']}::1"
     basics.table(
         "/ipv6/route",
         ("dst-address",),
-        [
-            {"dst-address": "::/0", "gateway": tunnel_gateway},
-            {"dst-address": ULA_RANGE, "blackhole": TRUE},
-            {"dst-address": str(public6), "blackhole": TRUE, "distance": "100"},
-        ],
+        [{"dst-address": ULA_RANGE, "blackhole": TRUE}],
         create_only=ROUTE_CREATE_ONLY,
         prune=_prune_all,
     )
-    basics.table(
-        "/routing/filter/rule",
-        ("chain", "rule"),
-        [
-            {"chain": "reject-all", "rule": "reject;"},
-            {"chain": "accept-all", "rule": "accept;"},
-            {"chain": "redfox-out", "rule": "if (dst in bgp6-redfox) { accept; }"},
-        ],
-        prune=_prune_all,
-    )
-    basics.table(
-        "/routing/bgp/instance",
-        ("name",),
-        [{"name": "bgp-instance-1", "as": AS_NUMBER, "router-id": _ip(s2s)}],
-        prune=_prune_all,
-    )
-    basics.table(
-        "/routing/bgp/connection",
-        ("name",),
-        [
-            _bgp_connection(
-                "bgp-redfox",
-                afi="ipv6",
-                **{
-                    "nexthop-choice": "force-self",
-                    "local.address": _ip(s2s),
-                    "local.role": "ibgp",
-                    "remote.address": f"{_ip(REDFOX_S2S)}/32",
-                    "remote.as": AS_NUMBER,
-                    "input.filter": "reject-all",
-                    "output.filter-chain": "redfox-out",
-                    "output.network": "bgp6-redfox",
-                },
-            )
-        ],
-        prune=_prune_all,
-    )
+    # Leftovers of the iBGP session announcing our public IPv6 to redfox.
+    # Connections go before the instance and the filters they use.
+    basics.table("/routing/filter/rule", ("chain", "rule"), [], prune=_prune_all)
+    basics.table("/routing/bgp/instance", ("name",), [], prune=_prune_all)
+    basics.table("/routing/bgp/connection", ("name",), [], prune=_prune_all)
 
     # Services
     basics.settings("/ip/settings", **{"rp-filter": "loose", "tcp-syncookies": TRUE})
@@ -1015,344 +872,6 @@ def make_internal_basics(
     return basics
 
 
-def _redfox_firewall() -> dict[str, list[MTikFirewallRule]]:
-    def rules(
-        family: str, table: str, *attribs: dict[str, str]
-    ) -> list[MTikFirewallRule]:
-        return [
-            MTikFirewallRule(
-                families=[family], table=table, attribs={**rule, "disabled": FALSE}
-            )
-            for rule in attribs
-        ]
-
-    return {
-        "/ip/firewall/filter": rules(
-            "ip",
-            "filter",
-            {
-                "chain": "forward",
-                "action": "drop",
-                "log": TRUE,
-                "log-prefix": "FWD-DROP",
-            },
-            {
-                "chain": "input",
-                "action": "fasttrack-connection",
-                "comment": "established, related",
-                "connection-state": "established,related",
-            },
-            {
-                "chain": "input",
-                "action": "accept",
-                "comment": "established, related",
-                "connection-state": "established,related",
-            },
-            {
-                "chain": "input",
-                "action": "accept",
-                "comment": "loopback",
-                "in-interface": "lo",
-            },
-            {
-                "chain": "input",
-                "action": "accept",
-                "comment": "BGP",
-                "dst-port": "179",
-                "protocol": "tcp",
-            },
-            {
-                "chain": "input",
-                "action": "accept",
-                "comment": "ICMP",
-                "protocol": "icmp",
-            },
-            {
-                "chain": "input",
-                "action": "accept",
-                "comment": "WireGuard",
-                "dst-port": "13232",
-                "protocol": "udp",
-            },
-            {
-                "chain": "input",
-                "action": "accept",
-                "comment": "6to4",
-                "protocol": "ipv6-encap",
-            },
-            {"chain": "input", "action": "accept", "in-interface": "wg-s2s"},
-            {"chain": "input", "action": "drop"},
-        ),
-        "/ipv6/firewall/filter": rules(
-            "ipv6",
-            "filter",
-            {
-                "chain": "input",
-                "action": "accept",
-                "comment": "related, established",
-                "connection-state": "established,related",
-            },
-            {
-                "chain": "input",
-                "action": "accept",
-                "comment": "loopback",
-                "in-interface": "lo",
-            },
-            {
-                "chain": "input",
-                "action": "accept",
-                "comment": "ICMPv6",
-                "protocol": "icmpv6",
-            },
-            {
-                "chain": "input",
-                "action": "accept",
-                "comment": "WireGuard",
-                "dst-port": "13232",
-                "protocol": "udp",
-            },
-            {"chain": "input", "action": "accept", "in-interface": "wg-s2s"},
-            {"chain": "input", "action": "drop"},
-            {"chain": "forward", "action": "fasttrack-connection"},
-            {"chain": "forward", "action": "accept"},
-        ),
-        "/ipv6/firewall/raw": rules(
-            "ipv6",
-            "raw",
-            {
-                "chain": "prerouting",
-                "action": "notrack",
-                "dst-address-list": "ipv6-customer",
-            },
-            {
-                "chain": "prerouting",
-                "action": "notrack",
-                "src-address-list": "ipv6-customer",
-            },
-        ),
-    }
-
-
-def make_redfox_basics(plan: dict[str, Any]) -> MTikBasics:
-    basics = MTikBasics()
-    _add_common(basics, "redfox")
-    wan = _ip(REDFOX_WAN)
-    wan6 = _ip(REDFOX_WAN6)
-    s2s = _ip(REDFOX_S2S)
-    routers = sorted(plan["routers"].items(), key=lambda item: item[1]["index"])
-
-    basics.table("/interface/wireguard", ("name",), [_wireguard("wg-s2s", 13232)])
-    # ip-update keeps remote-address pointed at each router's WAN address
-    basics.table(
-        "/interface/6to4",
-        ("name",),
-        [
-            {"name": f"6to4-{name}", "comment": name, "local-address": wan}
-            for name, _ in routers
-        ],
-        prune=_prune_all,
-    )
-    basics.table(
-        "/interface/list",
-        ("name",),
-        [{"name": "customer"}, {"name": "zone-wan"}],
-        prune=_prune_all,
-    )
-    basics.table(
-        "/interface/list/member",
-        ("interface", "list"),
-        [{"interface": f"6to4-{name}", "list": "customer"} for name, _ in routers]
-        + [{"interface": "wan", "list": "zone-wan"}],
-        prune=_not_veth,
-    )
-    basics.table(
-        "/ipv6/pool",
-        ("name",),
-        [{"name": "pool-customer", "prefix": REDFOX_CUSTOMER6, "prefix-length": "56"}],
-        prune=_prune_all,
-    )
-
-    basics.table(
-        "/ip/address",
-        ("address", "interface"),
-        [
-            {"address": REDFOX_WAN, "interface": "wan"},
-            {"address": REDFOX_S2S, "interface": "wg-s2s"},
-        ],
-        prune=_not_veth,
-    )
-    basics.table(
-        "/ipv6/address",
-        ("address", "interface"),
-        [{"address": REDFOX_WAN6, "interface": "wan", "advertise": FALSE}]
-        + [
-            {
-                "address": f"{cfg['tunnelIpv6']}::1/56",
-                "interface": f"6to4-{name}",
-                "advertise": FALSE,
-            }
-            for name, cfg in routers
-        ]
-        + [{"address": REDFOX_S2S6, "interface": "wg-s2s", "advertise": FALSE}],
-        prune=_not_veth,
-    )
-
-    basics.table(
-        "/ip/route",
-        ("dst-address",),
-        [
-            {"dst-address": "0.0.0.0/0", "gateway": REDFOX_WAN_GATEWAY},
-            {"dst-address": "10.0.0.0/8", "gateway": "wg-s2s"},
-            {"dst-address": "192.168.0.0/16", "blackhole": TRUE},
-        ],
-        create_only=ROUTE_CREATE_ONLY,
-        prune=_prune_all,
-    )
-    basics.table(
-        "/ipv6/route",
-        ("dst-address",),
-        [{"dst-address": ULA_RANGE, "gateway": "wg-s2s"}]
-        + [
-            {"dst-address": net, "blackhole": TRUE, "distance": "100"}
-            for net in VULTR_PREFIXES6
-        ],
-        create_only=ROUTE_CREATE_ONLY,
-        prune=_prune_all,
-    )
-
-    basics.table(
-        "/ip/firewall/address-list",
-        ("list", "address"),
-        [{"list": "local-ips", "address": s2s}, {"list": "local-ips", "address": wan}],
-        prune=_prune_all,
-    )
-    basics.table(
-        "/ipv6/firewall/address-list",
-        ("list", "address"),
-        [
-            {"list": f"bgp6-{name}", "address": cfg["publicIpv6"]}
-            for name, cfg in routers
-        ]
-        + [{"list": "bgp6-vultr-direct", "address": net} for net in VULTR_PREFIXES6]
-        + [{"list": "ipv6-customer", "address": REDFOX_CUSTOMER6}],
-        prune=_prune_all,
-    )
-
-    # Each router's prefix goes over its 6to4 tunnel, the primary's preferred
-    basics.table(
-        "/routing/filter/rule",
-        ("chain", "rule"),
-        [
-            {
-                "chain": f"{name}-in",
-                "rule": f"if (dst in bgp6-{name}) {{ set gw {cfg['tunnelIpv6']}::2; set distance {40 + 10 * cfg['index']}; accept; }}",
-            }
-            for name, cfg in routers
-        ]
-        + [
-            {"chain": "reject-all", "rule": "reject;"},
-            {
-                "chain": "vultr-out-ipv6",
-                "rule": "if (dst in bgp6-vultr-direct && dst-len <= 48) { accept; }",
-            },
-        ],
-        prune=_prune_all,
-    )
-    basics.table(
-        "/routing/bgp/instance",
-        ("name",),
-        [{"name": "bgp-instance-1", "as": AS_NUMBER, "router-id": s2s}],
-        prune=_prune_all,
-    )
-    vultr = {
-        "as": AS_NUMBER,
-        "local.role": "ebgp",
-        "nexthop-choice": "force-self",
-        "input.filter": "reject-all",
-        "output.remove-private-as": TRUE,
-        "remote.as": VULTR_AS,
-    }
-    basics.table(
-        "/routing/bgp/connection",
-        ("name",),
-        [
-            _bgp_connection(
-                "bgp-vultr-v4",
-                afi="ip",
-                **{
-                    **vultr,
-                    "local.address": wan,
-                    "remote.address": "169.254.169.254/32",
-                    "output.filter-chain": "vultr-out-ipv4",
-                },
-            ),
-            _bgp_connection(
-                "bgp-vultr-v6",
-                afi="ipv6",
-                **{
-                    **vultr,
-                    "local.address": wan6,
-                    "remote.address": "2001:19f0:ffff::1/128",
-                    "output.filter-chain": "vultr-out-ipv6",
-                    "output.network": "bgp6-vultr-direct",
-                },
-            ),
-        ]
-        + [
-            _bgp_connection(
-                f"bgp-{name}",
-                afi="ipv6",
-                **{
-                    "as": AS_NUMBER,
-                    "local.address": s2s,
-                    "local.role": "ibgp",
-                    "remote.address": f"{_ip(_router_s2s(cfg))}/32",
-                    "remote.as": AS_NUMBER,
-                    "input.filter": f"{name}-in",
-                    "output.filter-chain": "reject-all",
-                },
-            )
-            for name, cfg in routers
-        ],
-        prune=_prune_all,
-    )
-
-    # Lets the internal mail servers send out over redfox
-    basics.settings("/ip/socks", enabled=TRUE, version="5")
-    basics.table(
-        "/ip/socks/access",
-        ("src-address", "dst-port"),
-        [
-            {"src-address": "10.2.10.0/24", "dst-port": "25"},
-            {"src-address": "10.99.1.0/24", "dst-port": "25"},
-        ],
-        prune=_prune_all,
-    )
-
-    basics.table("/system/ntp/client/servers", ("address",), NTP_POOL, prune=_prune_all)
-    basics.settings("/ip/settings", **{"tcp-syncookies": TRUE})
-    basics.settings(
-        "/ipv6/settings",
-        **{
-            "accept-redirects": "no",
-            "accept-router-advertisements": "yes",
-            "accept-router-advertisements-on": "zone-wan",
-        },
-    )
-    basics.settings("/ip/dns", servers="108.61.10.10", **{"cache-size": "65536"})
-    basics.settings(
-        "/ip/ssh",
-        **{
-            "forwarding-enabled": "both",
-            "known-hosts-validation": FALSE,
-            "strong-crypto": TRUE,
-        },
-    )
-
-    basics.firewall = _redfox_firewall()
-    return basics
-
-
 def load_snmp_community() -> str:
     secrets = json_loads(
         check_output(["sops", "decrypt", "--output-type", "json", SECRETS_PATH])
@@ -1364,8 +883,5 @@ def refresh_basics() -> None:
     plan = load_plan()
     snmp_community = load_snmp_community()
     for router in ROUTERS:
-        if router.horizon == "internal":
-            basics = make_internal_basics(plan, router, snmp_community)
-        else:
-            basics = make_redfox_basics(plan)
+        basics = make_internal_basics(plan, router, snmp_community)
         refresh_basics_router(basics, router)

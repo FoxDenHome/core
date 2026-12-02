@@ -6,7 +6,6 @@ from configure.basics import (
     MTikBasics,
     MTikTable,
     make_internal_basics,
-    make_redfox_basics,
     refresh_basics_router,
 )
 from configure.util import MTikRouter
@@ -22,18 +21,14 @@ def run(basics: MTikBasics, resources: dict[str, FakeResource]) -> None:
 def mtik_router(name: str) -> MTikRouter:
     return MTikRouter(
         host=f"{name}.foxden.network",
-        horizon="internal",
         vrrp_priority_online=50,
         vrrp_priority_offline=10,
-        dyndns_suffix_ipv6="",
     )
 
 
 def plan_router(index: int) -> dict[str, Any]:
     return {
         "index": index,
-        "publicIpv6": f"2001:db8:{index}00::/56",
-        "tunnelIpv6": f"2001:db8:f{index}00",
         "addresses": [
             {"interface": "wg-s2s", "address": f"10.99.1.{index}/16", "local": True},
             {"interface": "wg-s2s", "address": "10.99.0.1/32", "local": True},
@@ -298,30 +293,20 @@ class TestMakeInternalBasics(unittest.TestCase):
         self.assertEqual(server["prefix-pool"], "static-only")
         self.assertEqual(server["dhcp-option"], "dns-mgmt,ntp-mgmt")
 
-    def test_public_ipv6_on_primary_only(self) -> None:
-        primary = make_internal_basics(PLAN, mtik_router("router"), "community")
-        backup = make_internal_basics(PLAN, mtik_router("router-backup"), "community")
-        self.assertIn(
-            {
-                "from-pool": "pool-wan",
-                "interface": "vlan-mgmt",
-                "address": "::1:0:0:0:1",
-                "from-pool-policy": "strict",
-                "advertise": "true",
-            },
-            rows(primary, "/ipv6/address"),
-        )
-        self.assertFalse(
-            any("from-pool" in row for row in rows(backup, "/ipv6/address"))
-        )
-        self.assertIn(
-            {
-                "address": "2001:db8:200::1/128",
-                "interface": "wan",
-                "advertise": "false",
-            },
-            rows(backup, "/ipv6/address"),
-        )
+    def test_no_public_ipv6(self) -> None:
+        for name in ("router", "router-backup"):
+            basics = make_internal_basics(PLAN, mtik_router(name), "community")
+            addresses = rows(basics, "/ipv6/address")
+            self.assertTrue(addresses)
+            for row in addresses:
+                self.assertTrue(row["address"].startswith("fd2c:"), row)
+            self.assertEqual(rows(basics, "/ipv6/pool"), [])
+            self.assertEqual(rows(basics, "/ipv6/dhcp-client"), [])
+            self.assertEqual(rows(basics, "/interface/6to4"), [])
+            self.assertEqual(
+                [row["dst-address"] for row in rows(basics, "/ipv6/route")],
+                ["fd2c:f4cb:63be::/60"],
+            )
 
     def test_local_ip_list(self) -> None:
         basics = make_internal_basics(PLAN, mtik_router("router"), "community")
@@ -374,29 +359,28 @@ class TestMakeInternalBasics(unittest.TestCase):
         run(basics, {path: res})
         self.assertEqual(res.ops, [])
 
-    def test_bgp_uses_own_s2s_address(self) -> None:
-        basics = make_internal_basics(PLAN, mtik_router("router-backup"), "community")
-        [instance] = rows(basics, "/routing/bgp/instance")
-        [connection] = rows(basics, "/routing/bgp/connection")
-        self.assertEqual(instance["router-id"], "10.99.1.2")
-        self.assertEqual(connection["local.address"], "10.99.1.2")
-
-
-class TestMakeRedfoxBasics(unittest.TestCase):
-    def test_prefers_primary_router(self) -> None:
-        basics = make_redfox_basics(PLAN)
-        filters = {
-            row["chain"]: row["rule"] for row in rows(basics, "/routing/filter/rule")
-        }
-        self.assertIn("set distance 50;", filters["router-in"])
-        self.assertIn("set gw 2001:db8:f100::2;", filters["router-in"])
-        self.assertIn("set distance 60;", filters["router-backup-in"])
-        connections = {
-            row["name"]: row for row in rows(basics, "/routing/bgp/connection")
-        }
-        self.assertEqual(
-            connections["bgp-router-backup"]["remote.address"], "10.99.1.2/32"
-        )
+    def test_bgp_leftovers_pruned(self) -> None:
+        basics = make_internal_basics(PLAN, mtik_router("router"), "community")
+        paths = [
+            "/routing/filter/rule",
+            "/routing/bgp/instance",
+            "/routing/bgp/connection",
+        ]
+        for path in paths:
+            [table] = [
+                item
+                for item in basics.config
+                if isinstance(item, MTikTable) and item.path == path
+            ]
+            self.assertEqual(table.rows, [])
+            self.assertIsNotNone(table.prune)
+        # Pruned backwards: connections before the instance and filters
+        order = [
+            item.path
+            for item in basics.config
+            if isinstance(item, MTikTable) and item.path in paths
+        ]
+        self.assertEqual(order, paths)
 
 
 if __name__ == "__main__":

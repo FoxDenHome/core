@@ -66,10 +66,8 @@ class TestUtil(unittest.TestCase):
     def test_connection_requires_ensure_user(self) -> None:
         router = MTikRouter(
             host="router.example",
-            horizon="internal",
             vrrp_priority_online=1,
             vrrp_priority_offline=0,
-            dyndns_suffix_ipv6="::1",
         )
         with self.assertRaises(RuntimeError):
             router.connection()

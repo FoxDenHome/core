@@ -97,8 +97,6 @@ class FakeConnection:
 
 
 class FakeRouter:
-    horizon = "internal"
-
     def __init__(
         self,
         resources: dict[str, FakeResource] | None = None,

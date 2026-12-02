@@ -353,5 +353,5 @@ def refresh_containers_router(
 
 def refresh_containers() -> None:
     for router in ROUTERS:
-        print(f"## {router.host} / {router.horizon}")
+        print(f"## {router.host}")
         refresh_containers_router(router)

@@ -48,8 +48,8 @@ class TestFoxmail(unittest.TestCase):
             self.assertEqual(len(router.synced), 1)
             dest, config = router.synced[0]
             self.assertEqual(dest, "/foxmail")
-            self.assertEqual(config["sender"]["proxy"], "socks5://10.99.10.1:1080")
-            self.assertEqual(config["sender"]["domain"], "redfox.foxden.network")
+            self.assertEqual(config["sender"]["proxy"], "socks5://10.99.10.2:1080")
+            self.assertEqual(config["sender"]["domain"], "icefox.foxden.network")
             self.assertEqual(
                 config["sender"]["dkim"]["selector"], router.host.split(".")[0]
             )

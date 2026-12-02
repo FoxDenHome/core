@@ -229,8 +229,6 @@ def refresh_dns():
     mikrotik_forwarders += FIXED_FORWARDERS
 
     for router in ROUTERS:
-        if router.horizon != "internal":
-            continue
         print(f"## {router.host}")
 
         connection = router.connection()

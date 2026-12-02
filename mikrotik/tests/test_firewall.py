@@ -165,8 +165,6 @@ class TestRefreshFirewall(unittest.TestCase):
         module_rule = rule("module")
         router = FakeRouter()
         router.firewall_rules.append(module_rule)
-        external = FakeRouter()
-        external.horizon = "external"
         nix_rules = [
             {
                 "table": "filter",
@@ -182,7 +180,7 @@ class TestRefreshFirewall(unittest.TestCase):
                 json.dump(nix_rules, f)
             with (
                 patch.object(firewall, "check_output", return_value=src.encode()),
-                patch.object(firewall, "ROUTERS", [router, external]),
+                patch.object(firewall, "ROUTERS", [router]),
                 patch.object(
                     firewall,
                     "refresh_firewall_router",

@@ -28,7 +28,6 @@ def make_dns() -> dict[str, Any]:
                     rec("@", "mx", "mail.foxden.network.", priority=10),
                     rec("nvr", "SSHFP", "ABCD", algorithm=4, fptype=2),
                     rec("gw", "A", "0.0.0.1", 300, dynDns=True),
-                    rec("gw", "AAAA", "::1:2", 300, dynDns=True),
                     rec("_acme-challenge.status", "TXT", "x", 300, dynDns=True),
                 ],
                 "example.com": [
@@ -101,12 +100,17 @@ class TestBuild(unittest.TestCase):
     def test_dynamic(self) -> None:
         dyn = self.zones["foxden.network"].dynamic
         self.assertEqual(
-            [(d.record.type, d.record.value, d.fqdn, d.suffix) for d in dyn],
-            [
-                ("A", "127.0.0.1", "gw.foxden.network", "0.0.0.1"),
-                ("AAAA", "::1", "gw.foxden.network", "::1:2"),
-            ],
+            [(d.record.type, d.record.value, d.fqdn) for d in dyn],
+            [("A", "127.0.0.1", "gw.foxden.network")],
         )
+
+    def test_dynamic_aaaa_rejected(self) -> None:
+        dns = make_dns()
+        dns["records"]["external"]["foxden.network"].append(
+            rec("gw", "AAAA", "::1", 300, dynDns=True)
+        )
+        with self.assertRaises(ValueError):
+            desired.build(dns, {})
 
     def test_dkim(self) -> None:
         self.assertIn(

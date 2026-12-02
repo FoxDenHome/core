@@ -143,8 +143,6 @@ class MTikRouter:
     host: str
     vrrp_priority_online: int
     vrrp_priority_offline: int
-    dyndns_suffix_ipv6: str
-    horizon: str
     scripts: set[MTikScript] = field(default_factory=set)
     containers: set[MTikContainer] = field(default_factory=set)
     # Containers whose config files changed, restarted by refresh_containers
@@ -278,23 +276,12 @@ def format_mtik_duration(seconds: int) -> str:
 ROUTERS = [
     MTikRouter(
         host="router.foxden.network",
-        horizon="internal",
         vrrp_priority_online=50,
         vrrp_priority_offline=10,
-        dyndns_suffix_ipv6="::1",
     ),
     MTikRouter(
         host="router-backup.foxden.network",
-        horizon="internal",
         vrrp_priority_online=25,
         vrrp_priority_offline=5,
-        dyndns_suffix_ipv6="::2",
-    ),
-    MTikRouter(
-        host="redfox.foxden.network",
-        horizon="external",
-        vrrp_priority_online=0,
-        vrrp_priority_offline=0,
-        dyndns_suffix_ipv6="",
     ),
 ]

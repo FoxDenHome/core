@@ -37,17 +37,6 @@ let
       ];
     }
     {
-      name = "redfox";
-      addresses = [
-        "10.99.10.1"
-        "fd2c:f4cb:63be::a63:a01"
-      ];
-      ports = [
-        22
-        8728
-      ];
-    }
-    {
       name = "icefox";
       addresses = [
         "10.99.10.2"

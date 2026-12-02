@@ -161,6 +161,8 @@ in
                 type = ints.positive;
                 default = 3600;
               };
+              # Publicly reachable through the home WAN: an external ALIAS
+              # of the primary FQDN to wan.foxden.network
               dynDns = lib.mkOption {
                 type = bool;
                 default = false;
@@ -389,35 +391,18 @@ in
         )
       );
 
-      ifaceHasV4 = (iface: lib.any util.isIPv4 iface.addresses);
-      ifaceHasV6 = (iface: lib.any util.isIPv6 iface.addresses);
-
-      ifaceFirstV4 = (iface: lib.findFirst util.isIPv4 "127.0.0.1" iface.addresses);
-      ifaceFirstV6 = (iface: lib.findFirst util.isIPv6 "::1" iface.addresses);
-
-      mkIfaceDynDnsOne = (
-        iface: fqdn: check: type: value:
-        if (check iface) then
-          [
-            {
-              inherit fqdn type;
-              ttl = iface.dns.dynDnsTtl;
-              value = util.removeIPCidr (value iface);
-              dynDns = true;
-              horizon = "external";
-            }
-          ]
-        else
-          [ ]
-      );
-
+      # Public names of interfaces reachable through the home WAN. The routers
+      # keep only wan.foxden.network (and their own names) up to date, the
+      # rest follow it. No AAAA: there is no public IPv6 at home.
       mkIfaceDynDns = (
         iface: fqdn:
-        if iface.dns.dynDns then
-          (mkIfaceDynDnsOne iface fqdn ifaceHasV4 "A" ifaceFirstV4)
-          ++ (mkIfaceDynDnsOne iface fqdn ifaceHasV6 "AAAA" ifaceFirstV6)
-        else
-          [ ]
+        lib.optional iface.dns.dynDns {
+          inherit fqdn;
+          type = "ALIAS";
+          ttl = iface.dns.dynDnsTtl;
+          value = "wan.foxden.network.";
+          horizon = "external";
+        }
       );
 
       # Skip sysctls for specific root netns interfaces (e.g. net.ipv6.conf.wg0.*),
@@ -535,10 +520,7 @@ in
 
                 mkRecord = (
                   addr: {
-                    inherit (iface.dns)
-                      ttl
-                      dynDns
-                      ;
+                    inherit (iface.dns) ttl;
                     fqdn = primaryFQDN;
                     type = if (util.isIPv6 addr) then "AAAA" else "A";
                     value = util.removeIPCidr addr;

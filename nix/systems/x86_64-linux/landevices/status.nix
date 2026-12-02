@@ -1,7 +1,6 @@
 # The rack dashboard runs as a container on each router (mikrotik/configure/dashboard.py).
-# From outside, status.foxden.network reaches router: IPv4 through its foxIngress,
-# IPv6 through Ingress PT straight to the container. Inside, the container addresses
-# are routed by the client's gateway. Every router gets its own certificate over
+# From outside, status.foxden.network reaches router (wan follows it) through its
+# foxIngress. Inside, the container addresses are routed by the client's gateway. Every router gets its own certificate over
 # DNS-01, so whichever one answers has a valid certificate.
 { ... }:
 let
@@ -12,21 +11,11 @@ let
 in
 {
   config.foxDen.dns.records = [
-    # dyndns fills in router's WAN IPv4 and maps container6 into its /60
     {
       inherit fqdn;
-      type = "A";
+      type = "ALIAS";
       ttl = 300;
-      value = container;
-      dynDns = true;
-      horizon = "external";
-    }
-    {
-      inherit fqdn;
-      type = "AAAA";
-      ttl = 300;
-      value = container6;
-      dynDns = true;
+      value = "wan.foxden.network.";
       horizon = "external";
     }
     {

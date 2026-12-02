@@ -130,6 +130,4 @@ def refresh_dhcp() -> None:
     vlans = load_plan()["vlans"]
 
     for router in ROUTERS:
-        if router.horizon != "internal":
-            continue
         refresh_dhcp_router(dhcp_leases, vlans, router)

@@ -29,11 +29,10 @@ DKIM_URLS = [
 
 @dataclass(frozen=True)
 class DynamicRecord:
-    """An A or AAAA record the routers keep up to date through its DynamicURL"""
+    """An A record the routers keep up to date through its DynamicURL"""
 
     record: Record  # value is a placeholder until the routers update it
     fqdn: str
-    suffix: str  # value from nix: the host part the routers OR onto their prefix
 
 
 @dataclass
@@ -139,11 +138,11 @@ def build(dns: dict[str, Any], dkim: dict[str, str]) -> dict[str, Zone]:
                 zone.records.append(
                     Record.make("CNAME", host, f"{fqdn}.{challenges[fqdn]}", r["ttl"])
                 )
-            elif rtype in ("A", "AAAA"):
-                placeholder = "127.0.0.1" if rtype == "A" else "::1"
-                zone.dynamic.append(
-                    DynamicRecord(record.with_value(placeholder), fqdn, r["value"])
-                )
+            elif rtype == "A":
+                zone.dynamic.append(DynamicRecord(record.with_value("127.0.0.1"), fqdn))
+            else:
+                # No public IPv6 at home, so no dynamic AAAA either
+                raise ValueError(f"Dynamic {rtype} records are not supported ({fqdn})")
 
     parent = zones[ACME_PARENT]
     for acme_zone in acme_zones:

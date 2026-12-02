@@ -2,7 +2,7 @@
 
 This is the monorepo to control the FoxDen homelab pretty much in its entirety.
 
-`router`, `router-backup` and `redfox` can be rebuilt from a reset by `mikrotik/configure.py`, except for users, passwords, certificates and WireGuard keys and peers (the VPN portal manages the `wg-vpn` peers itself). The addressing plan (VLANs, VRRP addresses, router addresses) lives in `nix/modules/lib/routers.nix`. We still keep regular backups of those devices around.
+`router` and `router-backup` can be rebuilt from a reset by `mikrotik/configure.py`, except for users, passwords, certificates and WireGuard keys and peers (the VPN portal manages the `wg-vpn` peers itself). The addressing plan (VLANs, VRRP addresses, router addresses) lives in `nix/modules/lib/routers.nix`. We still keep regular backups of those devices around.
 
 ## Machines
 
@@ -41,15 +41,6 @@ This is the monorepo to control the FoxDen homelab pretty much in its entirety.
 	- ztank: ZFS:
 		- MIRROR: 2 * 8 TB SATA3 HDD
 - **Network**: 1GbE (no traffic limit)
-
-### RedFox
-
-- **Locator**: Vultr
-- **OS**: MikroTik RouterOS
-- **CPU**: 1 vCPU "Intel high performance"
-- **RAM**: 2 GB
-- **Storage**: vdisk 50 GB NVMe SSD
-- **Network**: >= 1GbE (max 3 TB traffic)
 
 ### Router
 
@@ -103,7 +94,7 @@ Repository secrets (Settings → Actions → Secrets). Workflows on any branch p
 
 The sops key: `age-keygen -o foxden-ci.age` prints its public key. Add the key as a recipient for `^mikrotik/secrets/` in `.sops.yaml`, then run `sops updatekeys mikrotik/secrets/*.yaml` and commit the result. Store the private key as `MIKROTIK_SOPS_AGE_KEY`, then delete `foxden-ci.age`.
 
-The router user: on `router`, `router-backup` and `redfox` (users aren't managed by `configure.py`), add a user that may only log in from the runners. Those are the `forgejo-runner-container` hosts, which are the same subnets `nixpush` allows in `nix/modules/nixos/deploy/push.nix`:
+The router user: on `router` and `router-backup` (users aren't managed by `configure.py`), add a user that may only log in from the runners. Those are the `forgejo-runner-container` hosts, which are the same subnets `nixpush` allows in `nix/modules/nixos/deploy/push.nix`:
 
 ```
 /user/add name=foxden-ci group=full password=[:rndstr length=64] comment="Forgejo Actions, core apply.yml" address=10.6.11.0/24,fd2c:f4cb:63be:6::b00/120

@@ -10,13 +10,9 @@ let
   routers = {
     router = {
       index = 1;
-      publicIpv6 = "2a0e:7d44:f069:a00::/56";
-      tunnelIpv6 = "2a0e:7d44:f069:fa00";
     };
     router-backup = {
       index = 2;
-      publicIpv6 = "2a0e:7d44:f069:b00::/56";
-      tunnelIpv6 = "2a0e:7d44:f069:fb00";
     };
   };
 
@@ -217,11 +213,6 @@ let
       {
         interface = "vlan-lan";
         address = "10.2.6.${idx}/24";
-        local = false;
-      }
-      {
-        interface = "6to4-redfox";
-        address = "${router.tunnelIpv6}::2/56";
         local = false;
       }
       {

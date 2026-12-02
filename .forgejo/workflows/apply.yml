@@ -120,7 +120,7 @@ jobs:
           Host router-backup.foxden.network
             HostName 10.6.1.2
             HostKeyAlias router-backup.foxden.network
-          Host router.foxden.network router-backup.foxden.network redfox.foxden.network
+          Host router.foxden.network router-backup.foxden.network
             AddressFamily inet
             User foxden-ci
             IdentityFile ~/.ssh/foxden-ci

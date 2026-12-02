@@ -159,7 +159,7 @@ let
             value = nixpkgs.lib.concatStringsSep " " (
               [
                 "v=spf1"
-                "a:redfox.foxden.network"
+                "a:icefox.foxden.network"
               ]
               ++ (
                 if zone.email == "fastmail" then

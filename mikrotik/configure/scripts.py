@@ -1,6 +1,5 @@
 from os import listdir
 from os.path import basename
-from os.path import join as path_join
 
 from configure.util import (
     ROUTERS,
@@ -181,13 +180,8 @@ def refresh_script_router(router: MTikRouter, base_scripts: set[MTikScript]) -> 
 
 
 def refresh_scripts() -> None:
-    base_scripts: dict[str, set[MTikScript]] = {}
-    for horizon in ["internal", "external", "all"]:
-        dir_path = path_join(SCRIPT_DIR, horizon)
-        base_scripts[horizon] = load_scripts_from_dir(dir_path)
+    base_scripts = load_scripts_from_dir(SCRIPT_DIR)
 
     for router in ROUTERS:
-        print(f"## {router.host} / {router.horizon}")
-        refresh_script_router(
-            router, base_scripts[router.horizon] | base_scripts["all"]
-        )
+        print(f"## {router.host}")
+        refresh_script_router(router, base_scripts)
