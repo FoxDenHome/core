@@ -44,6 +44,9 @@ let
       anisette-on-wine provision
       touch ${stateDir}/provisioned
     fi
+
+    # Don't leave the setup's wineserver and services.exe lingering in the unit
+    WINEPREFIX=${stateDir}/prefix ${package.wine}/bin/wineserver -k || true
   '';
 in
 {

@@ -2,11 +2,20 @@
 let
   version = "0.1.0-unstable-2026-11-09";
 
-  src = pkgs.fetchFromGitHub {
-    owner = "Sank6";
-    repo = "Anisette-on-Wine";
-    rev = "cfb858ce36e6c6a17e7230c89146deb4ff71a417";
-    hash = "sha256-VHTTtEdH6gXlV1kQUxyFx75TXWKN7mLbVYOlruLLqxw=";
+  src = pkgs.applyPatches {
+    name = "anisette-on-wine-source";
+    src = pkgs.fetchFromGitHub {
+      owner = "Sank6";
+      repo = "Anisette-on-Wine";
+      rev = "cfb858ce36e6c6a17e7230c89146deb4ff71a417";
+      hash = "sha256-VHTTtEdH6gXlV1kQUxyFx75TXWKN7mLbVYOlruLLqxw=";
+    };
+    patches = [
+      # Run the v3 SPIM/CPIM handshake for clients instead of skipping to
+      # ProvisioningSuccess (SideStore requires it), and serve
+      # /v3/sidestore_config with this machine's identity for SideStore
+      ./client-provisioning.patch
+    ];
   };
 
   wine = pkgs.wineWow64Packages.stable;

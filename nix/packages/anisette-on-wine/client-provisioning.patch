@@ -1,0 +1,380 @@
+diff --git a/harness/src/main.cpp b/harness/src/main.cpp
+index 8f66b51..ef8ae06 100644
+--- a/harness/src/main.cpp
++++ b/harness/src/main.cpp
+@@ -914,6 +914,120 @@ int provision_machine(HMODULE aoskit) {
+     return 0;
+ }
+ 
++bool read_line(std::string& line) {
++    if (!std::getline(std::cin, line)) return false;
++    while (!line.empty() && (line.back() == '\r' || line.back() == '\n')) line.pop_back();
++    return true;
++}
++
++// Provisioning driven by a v3 client: the client talks to Apple, this only
++// runs CoreADI. Reads the SPIM (base64) on stdin, prints the CPIM, then reads
++// "<ptm> <tk>" (base64) and finishes provisioning the machine with them.
++int provision_session(HMODULE aoskit) {
++    using ProvisionStart = int(__cdecl*)(
++        std::uint64_t,
++        const unsigned char*,
++        unsigned int,
++        unsigned char**,
++        unsigned int*,
++        unsigned int*
++    );
++    using ProvisionEnd = int(__cdecl*)(
++        unsigned int,
++        const unsigned char*,
++        unsigned int,
++        const unsigned char*,
++        unsigned int
++    );
++    using ProvisionDestroy = int(__cdecl*)(unsigned int);
++    using Dispose = int(__cdecl*)(void*);
++    const auto base = reinterpret_cast<std::uintptr_t>(aoskit);
++    const auto start = reinterpret_cast<ProvisionStart>(base + 0x1080);
++    const auto finish = reinterpret_cast<ProvisionEnd>(base + 0x5a70);
++    const auto destroy = reinterpret_cast<ProvisionDestroy>(base + 0x7910);
++    const auto dispose = reinterpret_cast<Dispose>(base + 0x5830);
++
++    std::string line;
++    if (!read_line(line)) return fail("no SPIM was supplied", 40);
++    const std::vector<unsigned char> spim = base64_decode(line);
++    if (spim.empty()) return fail("the SPIM was invalid", 41);
++
++    CFStringRef dsid = make_string("-2");
++    if (dsid == nullptr) {
++        return fail("could not create the CoreADI environment identifier", 33);
++    }
++    CFDictionaryRef initial_headers = copy_otp_function(aoskit)(dsid);
++    if (initial_headers != nullptr) cf_release(initial_headers);
++
++    unsigned char* cpim_pointer = nullptr;
++    unsigned int cpim_size = 0;
++    unsigned int session = 0;
++    const int start_status = start(
++        static_cast<std::uint64_t>(-2LL),
++        spim.data(),
++        static_cast<unsigned int>(spim.size()),
++        &cpim_pointer,
++        &cpim_size,
++        &session
++    );
++    if (start_status != 0 || cpim_pointer == nullptr || cpim_size == 0 || cpim_size > 1024 * 1024 ||
++        session == 0) {
++        if (cpim_pointer != nullptr) dispose(cpim_pointer);
++        if (session != 0) destroy(session);
++        cf_release(dsid);
++        return fail("CoreADI rejected the machine provisioning start payload", 33);
++    }
++    const std::string cpim = base64_encode(cpim_pointer, cpim_size);
++    dispose(cpim_pointer);
++    if (cpim.empty()) {
++        destroy(session);
++        cf_release(dsid);
++        return fail("CoreADI returned invalid provisioning metadata", 34);
++    }
++    std::cout << "{\"cpim\":\"" << cpim << "\"}" << std::endl;
++
++    if (!read_line(line)) {
++        destroy(session);
++        cf_release(dsid);
++        return fail("no ptm and tk were supplied", 42);
++    }
++    const std::size_t separator = line.find(' ');
++    const std::vector<unsigned char> ptm =
++        separator == std::string::npos ? std::vector<unsigned char>{} : base64_decode(line.substr(0, separator));
++    const std::vector<unsigned char> trust_key =
++        separator == std::string::npos ? std::vector<unsigned char>{} : base64_decode(line.substr(separator + 1));
++    if (ptm.empty() || trust_key.empty()) {
++        destroy(session);
++        cf_release(dsid);
++        return fail("the ptm or tk was invalid", 43);
++    }
++    const int finish_status = finish(
++        session,
++        ptm.data(),
++        static_cast<unsigned int>(ptm.size()),
++        trust_key.data(),
++        static_cast<unsigned int>(trust_key.size())
++    );
++    destroy(session);
++    if (finish_status != 0) {
++        cf_release(dsid);
++        return fail("CoreADI rejected the machine provisioning finish payload", 37);
++    }
++
++    CFDictionaryRef headers = copy_otp_function(aoskit)(dsid);
++    const std::string otp = utf8_string(dictionary_value(
++        headers,
++        exported_string(aoskit, "kAOSMDOneTimePasswordHeaderName")
++    ));
++    if (headers != nullptr) cf_release(headers);
++    cf_release(dsid);
++    if (otp.empty()) {
++        return fail("CoreADI was provisioned but OTP verification failed", 39);
++    }
++    std::cout << "{\"ok\":true,\"provisioned\":true}" << std::endl;
++    return 0;
++}
++
+ } // namespace
+ 
+ int main(int argc, char** argv) {
+@@ -929,10 +1043,11 @@ int main(int argc, char** argv) {
+     const bool probe_only = argc == 2 && std::string(argv[1]) == "--probe";
+     const bool inspect_only = argc == 2 && std::string(argv[1]) == "--inspect";
+     const bool provision = argc == 2 && std::string(argv[1]) == "--provision";
++    const bool provision_client = argc == 2 && std::string(argv[1]) == "--provision-session";
+     const bool output_json = argc == 1 || (argc == 2 && std::string(argv[1]) == "--json");
+-    if (!probe_only && !inspect_only && !provision && !output_json) {
++    if (!probe_only && !inspect_only && !provision && !provision_client && !output_json) {
+         return fail(
+-            "usage: anisette-helper [--json|--probe|--inspect|--provision|--install-root FILE]",
++            "usage: anisette-helper [--json|--probe|--inspect|--provision|--provision-session|--install-root FILE]",
+             2
+         );
+     }
+@@ -986,6 +1101,11 @@ int main(int argc, char** argv) {
+         unload(aoskit, core_foundation);
+         return status;
+     }
++    if (provision_client) {
++        const int status = provision_session(aoskit);
++        unload(aoskit, core_foundation);
++        return status;
++    }
+     if (probe_only) {
+         std::cout << "{\"ok\":true,\"backend\":\"windows-aoskit-15.10-x64\"}\n";
+         unload(aoskit, core_foundation);
+diff --git a/src/windows_anisette/provider.py b/src/windows_anisette/provider.py
+index 9bee6b6..4d72f51 100644
+--- a/src/windows_anisette/provider.py
++++ b/src/windows_anisette/provider.py
+@@ -1,14 +1,17 @@
+ from __future__ import annotations
+ 
+ import base64
++import contextlib
+ from datetime import datetime, timezone
+ import json
+ import os
+ from pathlib import Path
++import select
+ import shutil
+ import subprocess
+ import threading
+-from typing import Any
++import time
++from typing import Any, Iterator
+ 
+ from .config import Config
+ 
+@@ -17,6 +20,63 @@ class ProviderError(RuntimeError):
+     """An error safe to show without exposing helper output."""
+ 
+ 
++class ProvisioningSession:
++    """One running `anisette-helper --provision-session`."""
++
++    def __init__(self, process: subprocess.Popen[bytes], timeout: float):
++        self._process = process
++        self._timeout = timeout
++        self._buffer = b""
++
++    def _read_json(self) -> dict[str, Any]:
++        assert self._process.stdout is not None
++        fd = self._process.stdout.fileno()
++        deadline = time.monotonic() + self._timeout
++        while b"\n" not in self._buffer:
++            remaining = deadline - time.monotonic()
++            if remaining <= 0:
++                raise ProviderError("the Wine helper timed out")
++            ready, _, _ = select.select([fd], [], [], remaining)
++            if not ready:
++                continue
++            chunk = os.read(fd, 4096)
++            if not chunk:
++                raise ProviderError("the Wine helper exited during provisioning")
++            self._buffer += chunk
++            if len(self._buffer) > 64 * 1024:
++                raise ProviderError("the Wine helper produced too much output")
++        line, self._buffer = self._buffer.split(b"\n", 1)
++        try:
++            payload = json.loads(line.decode("utf-8"))
++        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
++            raise ProviderError("the Wine helper returned an invalid response") from exc
++        if not isinstance(payload, dict):
++            raise ProviderError("the Wine helper response was not an object")
++        return payload
++
++    def _write_line(self, line: str) -> None:
++        assert self._process.stdin is not None
++        try:
++            self._process.stdin.write(line.encode("ascii") + b"\n")
++            self._process.stdin.flush()
++        except OSError as exc:
++            raise ProviderError("the Wine helper exited during provisioning") from exc
++
++    def start(self, spim: str) -> str:
++        self._write_line(spim)
++        payload = self._read_json()
++        cpim = payload.get("cpim")
++        if not isinstance(cpim, str) or not cpim:
++            raise ProviderError("CoreADI did not return a CPIM")
++        return cpim
++
++    def finish(self, ptm: str, tk: str) -> None:
++        self._write_line(f"{ptm} {tk}")
++        payload = self._read_json()
++        if payload.get("ok") is not True or payload.get("provisioned") is not True:
++            raise ProviderError("CoreADI machine provisioning did not complete")
++
++
+ class WineAnisetteProvider:
+     REQUIRED = ("X-Apple-I-MD", "X-Apple-I-MD-M", "machine_udid")
+ 
+@@ -151,6 +211,30 @@ class WineAnisetteProvider:
+         if payload.get("ok") is not True or payload.get("certificate_installed") is not True:
+             raise ProviderError("the Apple root certificate was not installed")
+ 
++    @contextlib.contextmanager
++    def provisioning_session(self) -> Iterator["ProvisioningSession"]:
++        """Provision the machine for a v3 client, which relays to Apple itself.
++
++        Holds the lock throughout, so header requests wait until it's done.
++        """
++        with self._lock:
++            try:
++                process = subprocess.Popen(
++                    self._command("--provision-session"),
++                    env=self._environment(),
++                    stdin=subprocess.PIPE,
++                    stdout=subprocess.PIPE,
++                )
++            except OSError as exc:
++                raise ProviderError("the Wine helper could not be started") from exc
++            try:
++                yield ProvisioningSession(process, self.timeout)
++            finally:
++                if process.poll() is None:
++                    process.kill()
++                process.wait()
++                self._discard_helper_logs()
++
+     def provision(self) -> None:
+         with self._lock:
+             payload = self._invoke("--provision")
+diff --git a/src/windows_anisette/server.py b/src/windows_anisette/server.py
+index 2557e79..49afe2d 100644
+--- a/src/windows_anisette/server.py
++++ b/src/windows_anisette/server.py
+@@ -9,7 +9,10 @@ import socket
+ import ssl
+ from typing import Any, Protocol
+ 
++from contextlib import AbstractContextManager
++
+ from . import __version__
++from .provider import ProviderError, ProvisioningSession
+ from .tokens import ProvisioningTokens, TokenError, decode_identifier
+ from .websocket import WebSocket, WebSocketError
+ 
+@@ -19,11 +22,24 @@ class HeaderProvider(Protocol):
+ 
+     def probe(self) -> dict[str, Any]: ...
+ 
++    def provisioning_session(self) -> AbstractContextManager[ProvisioningSession]: ...
++
+ 
+ class ServiceError(RuntimeError):
+     pass
+ 
+ 
++PROVISIONING_TIMEOUT = 60.0
++
++
++def _base64_field(payload: dict[str, Any], key: str) -> str:
++    value = payload.get(key)
++    if not isinstance(value, str) or not value or len(value) > 16 * 1024:
++        raise ValueError(f"{key} is missing")
++    base64.b64decode(value, validate=True)
++    return value
++
++
+ def require_loopback(host: str) -> None:
+     try:
+         address = ipaddress.ip_address(host)
+@@ -112,6 +128,9 @@ class AnisetteRequestHandler(BaseHTTPRequestHandler):
+         if path == "/v3/provisioning_session":
+             self._provisioning_session()
+             return
++        if path == "/v3/sidestore_config":
++            self._sidestore_config()
++            return
+         self._error(404, "NotFound", "route not found")
+ 
+     def do_POST(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler API
+@@ -179,21 +198,59 @@ class AnisetteRequestHandler(BaseHTTPRequestHandler):
+         self.send_header("Sec-WebSocket-Accept", accept)
+         self.end_headers()
+         self.close_connection = True
++        # The provisioning lock is held while we wait on the client
++        self.connection.settimeout(PROVISIONING_TIMEOUT)
+         socket = WebSocket(self.connection)
+         try:
+             socket.send_json({"result": "GiveIdentifier"})
+             request = socket.receive_json()
+             identifier = decode_identifier(request.get("identifier"))
++            # Clients (SideStore's SideSign among them) relay the machine
++            # provisioning to Apple themselves, so run it for them on the
++            # shared CoreADI machine instead of skipping straight to success
++            with self.anisette_server.provider.provisioning_session() as session:
++                socket.send_json({"result": "GiveStartProvisioningData"})
++                spim = _base64_field(socket.receive_json(), "spim")
++                cpim = session.start(spim)
++                socket.send_json({"result": "GiveEndProvisioningData", "cpim": cpim})
++                answer = socket.receive_json()
++                session.finish(_base64_field(answer, "ptm"), _base64_field(answer, "tk"))
+             handle = self.anisette_server.tokens.issue(identifier)
+             socket.send_json({"result": "ProvisioningSuccess", "adi_pb": handle})
+             socket.close()
+-        except (WebSocketError, TokenError, OSError):
++        except ProviderError as exc:
++            print(f"provisioning failed: {exc}")
++            try:
++                socket.send_json({"result": "EndProvisioningError", "message": str(exc)})
++                socket.close(1011)
++            except (WebSocketError, OSError):
++                pass
++        except (WebSocketError, TokenError, ValueError, OSError):
+             try:
+                 socket.send_json({"result": "InvalidIdentifier"})
+                 socket.close(1002)
+             except (WebSocketError, OSError):
+                 pass
+ 
++    def _sidestore_config(self) -> None:
++        """SideStore "Raw JSON" that makes it present this server's machine."""
++        try:
++            headers = self.anisette_server.provider.headers()
++        except Exception:
++            self._error(503, "GetHeadersError", "Windows ADI is unavailable")
++            return
++        self._json(
++            200,
++            {
++                "clientInfo": self.anisette_server.client_info,
++                "userAgent": self.anisette_server.user_agent,
++                "customDeviceID": headers["X-Mme-Device-Id"],
++                "customLocalUserID": headers["X-Apple-I-MD-LU"],
++                "customSerialNumber": headers["X-Apple-I-SRL-NO"],
++                "customRoutingInfo": headers["X-Apple-I-MD-RINFO"],
++            },
++        )
++
+ 
+ def serve(
+     host: str,
