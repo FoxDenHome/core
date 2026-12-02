@@ -6,6 +6,8 @@ from typing import Any
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
+from dnssync import tls
+
 API_URL = "https://api.cloudns.net"
 ZONE_PAGE_SIZE = 100
 
@@ -35,7 +37,7 @@ class Client:
             data=urlencode(form, doseq=True).encode(),
             headers={"User-Agent": "foxden-cloudns"},
         )
-        with urlopen(req, timeout=30) as res:
+        with urlopen(req, timeout=30, context=tls.CONTEXT) as res:
             body = json.load(res)
         if isinstance(body, dict) and body.get("status") not in (None, "Success"):
             desc = body.get("statusDescription") or body

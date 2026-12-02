@@ -13,6 +13,8 @@ from urllib.error import HTTPError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
+from dnssync import tls
+
 ENDPOINTS = {
     "ovh-eu": "https://eu.api.ovh.com/1.0",
     "ovh-ca": "https://ca.api.ovh.com/1.0",
@@ -55,7 +57,7 @@ class Client:
 
     def _open(self, req: Request) -> Any:
         try:
-            with urlopen(req, timeout=30) as res:
+            with urlopen(req, timeout=30, context=tls.CONTEXT) as res:
                 body = res.read()
         except HTTPError as e:
             try:
