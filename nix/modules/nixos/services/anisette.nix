@@ -9,16 +9,23 @@ let
   services = foxDenLib.services;
   svcConfig = config.foxDen.services.anisette;
 
-  package = pkgs.anisette-on-wine;
+  package = pkgs.anisette-server-rs;
   port = 6969;
 
   dataDir = "/var/lib/anisette";
-  # Wine prefix holding the provisioned CoreADI machine identity
-  stateDir = "${dataDir}/wine";
-  # iCloud for Windows libraries, fetched on the host (Apple's licence keeps them out of the store)
-  icloudDir = "${dataDir}/icloud";
+  stateDir = "${dataDir}/macos";
 
-  # Every client shares the one provisioned machine identity, so LAN and VPN only
+  # macOS 26.7.1 adid (x86_64), as pinned by anisette-server-rs
+  # (assets/manifests/macos-26.json). Apple's binary can't go in the store, so
+  # it's fetched on the host and checked against the pinned hash.
+  adid = {
+    path = "${dataDir}/CoreADI-26.x86_64";
+    url = "https://sharebin.eu/files/CoreADI.x86_64";
+    size = 3677696;
+    sha256 = "4b6b320f08edcf5d65ed1141399b76a8d9323fee2045c577c5d2f30f35a5dae1";
+  };
+
+  # Every client can provision against it, so LAN and VPN only
   allowedNetworks = [
     "10.0.0.0/8"
     "fd2c:f4cb:63be::/48"
@@ -26,27 +33,30 @@ let
 
   setup = pkgs.writeShellScript "anisette-setup" ''
     set -euo pipefail
+    export PATH=${
+      lib.makeBinPath [
+        pkgs.coreutils
+        pkgs.curl
+      ]
+    }
 
-    anisette-icloud-fetch ${icloudDir}
+    # Left over from the Windows ADI under Wine
+    rm -rf ${dataDir}/wine ${dataDir}/icloud
 
-    if [ ! -f ${stateDir}/config.json ]; then
-      anisette-on-wine init
+    if ! echo '${adid.sha256}  ${adid.path}' | sha256sum --check --status 2>/dev/null; then
+      tmp=$(mktemp ${dataDir}/.adid.XXXXXX)
+      trap 'rm -f "$tmp"' EXIT
+      # sharebin only hands the file out to a POST
+      curl --disable --fail --silent --show-error --location \
+        --proto '=https' --proto-redir '=https' \
+        --connect-timeout 30 --max-time 120 --max-filesize ${toString adid.size} \
+        --data "" --output "$tmp" '${adid.url}'
+      echo '${adid.sha256}  '"$tmp" | sha256sum --check --status
+      mv "$tmp" ${adid.path}
+      trap - EXIT
     fi
 
-    # Store paths change on upgrades, so always point the config at the current ones
-    anisette-on-wine configure \
-      --helper-path ${package.helper}/bin/anisette-helper.exe \
-      --apple-support-dir 'Z:${lib.replaceStrings [ "/" ] [ "\\" ] icloudDir}' \
-      --internet-services-dir 'Z:${lib.replaceStrings [ "/" ] [ "\\" ] icloudDir}'
-
-    # Provisioning again would make Apple a new machine, so only do it once
-    if [ ! -f ${stateDir}/provisioned ]; then
-      anisette-on-wine provision
-      touch ${stateDir}/provisioned
-    fi
-
-    # Don't leave the setup's wineserver and services.exe lingering in the unit
-    WINEPREFIX=${stateDir}/prefix ${package.wine}/bin/wineserver -k || true
+    mkdir -p -m 0700 ${stateDir}
   '';
 in
 {
@@ -86,25 +96,19 @@ in
       }).config
       {
         systemd.services.anisette = {
-          path = [ package ];
-
           serviceConfig = {
             ExecStartPre = [ setup ];
             ExecStart = [
-              "${lib.getExe package} serve --host 127.0.0.1 --port ${toString port}"
+              "${lib.getExe package} --backend macos --binary ${adid.path} --state-dir ${stateDir} --listen 127.0.0.1:${toString port}"
             ];
 
             DynamicUser = true;
             Type = "simple";
-            # The first start downloads iCloud (~350 MB) and boots a Wine prefix
-            TimeoutStartSec = "30min";
+            # The first start provisions the server's own V1 identity with Apple
+            TimeoutStartSec = "5min";
+            Restart = "on-failure";
+            RestartSec = "30s";
 
-            Environment = [
-              "ANISETTE_ON_WINE_HOME=${stateDir}"
-              "HOME=${dataDir}"
-              "PYTHONUNBUFFERED=1"
-              "WINEDEBUG=-all"
-            ];
             WorkingDirectory = dataDir;
             StateDirectory = "anisette";
           };
