@@ -248,11 +248,11 @@
         "nixpkgs-acme": "nixpkgs-acme"
       },
       "locked": {
-        "lastModified": 1796200643,
-        "narHash": "sha256-KWfadBwUlkvqWwDBfwY7bLzrNWQ4QIQZYM9YIRipCFA=",
+        "lastModified": 1796243143,
+        "narHash": "sha256-BBKcCNdnPdsWUz3cNmf9GDrTMO2dISMcvt4k6lmEi98=",
         "ref": "refs/heads/main",
-        "rev": "568575fb02d4b88d234e883fd44db28b2ca099bd",
-        "revCount": 4290,
+        "rev": "31ea165a67d53487a9919fcd406486c6162c0791",
+        "revCount": 4292,
         "type": "git",
         "url": "https://git.foxden.network/foxCaves/foxCaves"
       },
