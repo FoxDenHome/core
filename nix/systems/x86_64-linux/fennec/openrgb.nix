@@ -9,6 +9,10 @@
   #   don't fight over the hub. The DRAM (SMBus) stays with OpenRGB while OpenLinkHub's
   #   memory support is off. Existing Corsair keys are matched, since OpenRGB adds every
   #   detector to OpenRGB.json on its first run; the hub is named so that run skips it too.
+  # Wait for the mainboard's Aura controller (udev alias in devices.nix): OpenRGB only
+  # detects HID devices at startup.
+  systemd.services.openrgb.wants = [ "dev-rgb-aura.device" ];
+  systemd.services.openrgb.after = [ "dev-rgb-aura.device" ];
   systemd.services.openrgb.serviceConfig.ExecStartPre = pkgs.writeShellScript "openrgb-config" ''
     set -euo pipefail
     dir=/var/lib/OpenRGB

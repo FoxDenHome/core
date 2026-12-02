@@ -15,6 +15,15 @@ in
       RUN+="${ip} addr replace 192.168.100.1/30 dev tmfifo_net0", \
       RUN+="${sysctl} -qw net.ipv6.conf.tmfifo_net0.disable_ipv6=1", \
       RUN+="${ip} link set tmfifo_net0 up"
+
+    # OpenLinkHub and OpenRGB scan for HID devices once, at startup. Expose the hidraw
+    # nodes they need as device units so both wait for them: a USB port stuck in reset
+    # retries (e.g. behind the USB switch) holds up usbhid binding for every device on the box,
+    # and a service that starts early then comes up without its hardware.
+    SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1b1c", ATTRS{idProduct}=="0c3f", ATTRS{bInterfaceNumber}=="00", \
+      TAG+="systemd", ENV{SYSTEMD_ALIAS}+="/dev/rgb/icuelink"
+    SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0b05", ATTRS{idProduct}=="1aa6", \
+      TAG+="systemd", ENV{SYSTEMD_ALIAS}+="/dev/rgb/aura"
   '';
 
   networking.networkmanager.unmanaged = [ "interface-name:tmfifo_net0" ];
@@ -43,6 +52,8 @@ in
   systemd.services.openlinkhub = {
     description = "Open source interface for iCUE LINK System Hub, Corsair AIOs and Hubs";
     wantedBy = [ "multi-user.target" ];
+    wants = [ "dev-rgb-icuelink.device" ];
+    after = [ "dev-rgb-icuelink.device" ];
     serviceConfig = {
       User = "openlinkhub";
       Group = "openlinkhub";
