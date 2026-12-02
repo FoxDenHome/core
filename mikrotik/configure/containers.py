@@ -9,6 +9,7 @@ from urllib.request import Request, urlopen
 
 from routeros_api.exceptions import RouterOsApiCommunicationError
 
+from configure import tls
 from configure.util import (
     CONTAINER_INTERFACE_LIST,
     ROUTERS,
@@ -56,7 +57,9 @@ def _registry_get(url: str, token: str | None) -> Any:
     headers = {"Accept": MANIFEST_ACCEPT}
     if token is not None:
         headers["Authorization"] = f"Bearer {token}"
-    with urlopen(Request(url, headers=headers), timeout=30) as resp:
+    with urlopen(
+        Request(url, headers=headers), timeout=30, context=tls.CONTEXT
+    ) as resp:
         return json.load(resp)
 
 
@@ -71,7 +74,9 @@ def _registry_token(challenge: str, repo: str) -> str:
     query = {"scope": f"repository:{repo}:pull"}
     if "service" in fields:
         query["service"] = fields["service"]
-    with urlopen(f"{fields['realm']}?{urlencode(query)}", timeout=30) as resp:
+    with urlopen(
+        f"{fields['realm']}?{urlencode(query)}", timeout=30, context=tls.CONTEXT
+    ) as resp:
         body = json.load(resp)
     return body.get("token") or body["access_token"]
 
