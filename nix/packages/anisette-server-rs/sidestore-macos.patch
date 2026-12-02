@@ -1,21 +1,20 @@
 diff --git a/crates/adi-macos/src/provisioning.rs b/crates/adi-macos/src/provisioning.rs
-index f542372..3a8db8d 100644
+index f542372..6124ce2 100644
 --- a/crates/adi-macos/src/provisioning.rs
 +++ b/crates/adi-macos/src/provisioning.rs
-@@ -4,9 +4,11 @@ use anisette::{
+@@ -4,8 +4,11 @@ use anisette::{
      protocol::{ClientInfo, DSID},
      provisioning::{Exchange, Result},
  };
-+// GSA's edge answers 503 to "macOS;" client info since 2026-11-20, so present the
-+// "Mac OS X;" profile that iloader and SideStore's own servers use.
++// GSA's edge answers 503 to "macOS;" client info since 2026-11-20, so spell it
++// "Mac OS X;". Keep the version of the pinned adid: accounts that need iOS 16.2 /
++// macOS 13.1 or later (e.g. Advanced Data Protection) refuse older Macs.
  pub const CLIENT_INFO: &str =
 -    "<MacBookPro16,2> <macOS;26.7.1;25G241> <com.apple.AuthKit/1 (com.apple.akd/1.0)>";
--pub const USER_AGENT: &str = "akd/1.0 CFNetwork/3860.100.1 Darwin/25.0.0";
-+    "<MacBookPro13,3> <Mac OS X;10.12.6;16G29> <com.apple.AuthKit/1 (com.apple.akd/1.0)>";
-+pub const USER_AGENT: &str = "akd/1.0 CFNetwork/811.5.4 Darwin/16.7.0";
++    "<MacBookPro16,2> <Mac OS X;26.7.1;25G241> <com.apple.AuthKit/1 (com.apple.akd/1.0)>";
+ pub const USER_AGENT: &str = "akd/1.0 CFNetwork/3860.100.1 Darwin/25.0.0";
  /// Boots and provisions a new macOS device through an Apple exchange.
  ///
- /// # Errors
 diff --git a/crates/anisette-server/src/backend.rs b/crates/anisette-server/src/backend.rs
 index 7f0f044..b8c0cc1 100644
 --- a/crates/anisette-server/src/backend.rs
