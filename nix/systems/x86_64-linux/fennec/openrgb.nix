@@ -11,8 +11,8 @@
   #   detector to OpenRGB.json on its first run; the hub is named so that run skips it too.
   # Wait for the mainboard's Aura controller (udev alias in devices.nix): OpenRGB only
   # detects HID devices at startup.
-  systemd.services.openrgb.wants = [ "dev-aurargb.device" ];
-  systemd.services.openrgb.after = [ "dev-aurargb.device" ];
+  systemd.services.openrgb.wants = [ "dev-rgb-aura.device" ];
+  systemd.services.openrgb.after = [ "dev-rgb-aura.device" ];
   systemd.services.openrgb.serviceConfig.ExecStartPre = pkgs.writeShellScript "openrgb-config" ''
     set -euo pipefail
     dir=/var/lib/OpenRGB
