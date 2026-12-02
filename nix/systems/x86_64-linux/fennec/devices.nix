@@ -21,9 +21,9 @@ in
     # retries (e.g. behind the USB switch) holds up usbhid binding for every device on the box,
     # and a service that starts early then comes up without its hardware.
     SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1b1c", ATTRS{idProduct}=="0c3f", ATTRS{bInterfaceNumber}=="00", \
-      TAG+="systemd", ENV{SYSTEMD_ALIAS}+="/dev/rgb/icuelink"
+      TAG+="systemd", ENV{SYSTEMD_ALIAS}+="/dev/icuelink"
     SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0b05", ATTRS{idProduct}=="1aa6", \
-      TAG+="systemd", ENV{SYSTEMD_ALIAS}+="/dev/rgb/aura"
+      TAG+="systemd", ENV{SYSTEMD_ALIAS}+="/dev/aurargb"
   '';
 
   networking.networkmanager.unmanaged = [ "interface-name:tmfifo_net0" ];
@@ -52,8 +52,8 @@ in
   systemd.services.openlinkhub = {
     description = "Open source interface for iCUE LINK System Hub, Corsair AIOs and Hubs";
     wantedBy = [ "multi-user.target" ];
-    wants = [ "dev-rgb-icuelink.device" ];
-    after = [ "dev-rgb-icuelink.device" ];
+    wants = [ "dev-icuelink.device" ];
+    after = [ "dev-icuelink.device" ];
     serviceConfig = {
       User = "openlinkhub";
       Group = "openlinkhub";
