@@ -4,16 +4,16 @@ let
 in
 python3Packages.buildPythonApplication rec {
   pname = "keystone";
-  # Unreleased main: v0.1.1 plus AI Port pairing of UniFi cameras without smart
-  # detections (seeARMS/keystone#40)
-  version = "0.1.1-unstable-2026-12-03";
+  # Renovate bumps this and regenerates src-hash.txt (renovate-local.json)
+  # renovate: datasource=github-releases depName=seeARMS/keystone
+  version = "0.1.2";
   pyproject = true;
 
   src = pkgs.fetchFromGitHub {
     owner = "seeARMS";
     repo = "keystone";
-    rev = "fa1f455ffbf00c9046c90f447a10b917f9260b20";
-    hash = "sha256-mf/izBc5UWBv1/cQgegCFW/z/ZAEsd1I+OMj7D8KU2U=";
+    rev = "v${version}";
+    hash = lib.trim (builtins.readFile ./src-hash.txt);
   };
 
   build-system = [ python3Packages.setuptools ];

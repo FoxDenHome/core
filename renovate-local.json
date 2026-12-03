@@ -1,5 +1,16 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Nix packages whose version line follows a '# renovate: datasource=… depName=…' comment",
+      "managerFilePatterns": ["/^nix/packages/.+\\.nix$/"],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>\\S+)(?: versioning=(?<versioning>[a-z-]+))?\\s+version\\s*=\\s*\"(?<currentValue>[^\"]+)\";"
+      ],
+      "extractVersionTemplate": "^v?(?<version>.+)$"
+    }
+  ],
   "packageRules": [
     {
       "matchManagers": ["npm"],
@@ -19,6 +30,17 @@
         "commands": [
           "/repo/tools/auto-nix-hash vpn/vendor-hash.txt ./nix#nixosConfigurations.islandfox.pkgs.foxden-vpn.goModules",
           "/repo/tools/auto-nix-hash packetfox/vendor-hash.txt ./nix#nixosConfigurations.islandfox.pkgs.packetfox.goModules"
+        ],
+        "executionMode": "branch"
+      }
+    },
+    {
+      "description": "A keystone version bump changes its source, so regenerate the fetchFromGitHub hash",
+      "matchManagers": ["custom.regex"],
+      "matchDepNames": ["seeARMS/keystone"],
+      "postUpgradeTasks": {
+        "commands": [
+          "/repo/tools/auto-nix-hash nix/packages/keystone/src-hash.txt ./nix#nixosConfigurations.islandfox.pkgs.keystone.src"
         ],
         "executionMode": "branch"
       }
