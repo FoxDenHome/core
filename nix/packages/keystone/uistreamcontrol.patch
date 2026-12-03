@@ -1,0 +1,53 @@
+diff --git a/src/keystone/aiport.py b/src/keystone/aiport.py
+index 185e809..43909a4 100644
+--- a/src/keystone/aiport.py
++++ b/src/keystone/aiport.py
+@@ -76,6 +76,25 @@ from .tls import (
+ )
+ from .worker import ACTIVITY_MAX_ITEMS, append_activity
+ 
++
++_REDACT_KEY = re.compile(r"pass|token|secret|key|auth", re.IGNORECASE)
++_URL_CREDS = re.compile(r"(://)[^/@\s]+@")
++
++
++def _redact_for_log(obj: Any) -> str:
++    """JSON of an RPC payload with credentials (keys and URL userinfo) masked."""
++
++    def walk(v: Any) -> Any:
++        if isinstance(v, dict):
++            return {k: ("***" if _REDACT_KEY.search(str(k)) else walk(x)) for k, x in v.items()}
++        if isinstance(v, list):
++            return [walk(x) for x in v]
++        if isinstance(v, str):
++            return _URL_CREDS.sub(r"\1***@", v)
++        return v
++
++    return json.dumps(walk(obj), default=str)[:4000]
++
+ LOG = logging.getLogger(__name__)
+ 
+ 
+@@ -1114,6 +1133,13 @@ class AiPortService:
+             async with self._cameras_lock:
+                 return await self._handle_onvif_stream_control(payload)
+ 
++        if fn == "UiStreamControl":
++            # FoxDen: Protect's pairing call for non-AI UniFi cameras. Log what it sends and
++            # try the ONVIF path, which only needs deviceID, streaming and streamUrl.
++            LOG.debug("AI Port UiStreamControl payload: %s", _redact_for_log(payload))
++            async with self._cameras_lock:
++                return await self._handle_onvif_stream_control(payload)
++
+         if fn == "ChangeVideoSettings":
+             async with self._cameras_lock:
+                 return await self._handle_change_video_settings(payload)
+@@ -1200,7 +1226,7 @@ class AiPortService:
+         }:
+             return payload
+ 
+-        LOG.debug("AI Port acknowledging unhandled RPC %s", fn)
++        LOG.debug("AI Port acknowledging unhandled RPC %s: %s", fn, _redact_for_log(payload))
+         return payload
+ 
+     async def _handle_onvif_stream_control(self, payload: dict[str, Any]) -> dict[str, Any]:

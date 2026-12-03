@@ -14,6 +14,12 @@ python3Packages.buildPythonApplication rec {
     hash = "sha256-wwFCYpn/GD1B6EQWnWKKTE41wP14MT0jQr4p5l3SZl4=";
   };
 
+  patches = [
+    # Logs (redacted) UiStreamControl and unhandled AI Port RPC payloads, and tries
+    # UiStreamControl (pairing a non-AI UniFi camera) through the ONVIF pairing path
+    ./uistreamcontrol.patch
+  ];
+
   build-system = [ python3Packages.setuptools ];
 
   dependencies = with python3Packages; [
