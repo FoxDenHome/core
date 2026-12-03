@@ -11,6 +11,8 @@ in
     # nvr.foxden.network (landevices/unifi-devices.nix)
     controllerAddress = "10.5.10.1";
     vision.baseUrl = "http://llm.foxden.network/v1";
+    # Logs every AI Port RPC, to see what Protect sends when pairing a UniFi camera
+    settings.log_level = "DEBUG";
   };
 
   foxDen.hosts.hosts = {
