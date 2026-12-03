@@ -1010,11 +1010,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796077091,
-        "narHash": "sha256-1rXIF2qYwJE3g6Qsjjf99zTYmxVBjU9wDR53NXZm9EU=",
+        "lastModified": 1796276961,
+        "narHash": "sha256-vsOsTasgaFSgk209nagG5X7BzWSSeD7GCdTY4Pm2DTY=",
         "ref": "refs/heads/main",
-        "rev": "704bed19a1952f339268d4f7a87b7ba99b169d82",
-        "revCount": 606,
+        "rev": "c17aef22ddd5df7d8584545f60fd21d0651fb90e",
+        "revCount": 607,
         "type": "git",
         "url": "https://git.foxden.network/FoxDen/tapemgr"
       },
