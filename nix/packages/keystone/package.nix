@@ -6,7 +6,7 @@ python3Packages.buildPythonApplication rec {
   pname = "keystone";
   # Renovate bumps this and regenerates src-hash.txt (renovate-local.json)
   # renovate: datasource=github-releases depName=seeARMS/keystone
-  version = "0.1.2";
+  version = "0.1.3";
   pyproject = true;
 
   src = pkgs.fetchFromGitHub {
