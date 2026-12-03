@@ -8,11 +8,6 @@
 
   system.stateVersion = "26.11";
 
-  foxDen.workstation.kernel.patches = [
-    # min_brightness = 1 for the NE160QDM-NZ6 panel, so the lowest step isn't off
-    ../../../files/kernel/framework16_backlight_quirk.patch
-  ];
-
   boot.initrd.luks.devices.primary.device = "/dev/disk/by-uuid/36f40b57-b5bc-44cc-a6c4-af0cd33eecc8";
 
   fileSystems."/boot" = {
@@ -26,9 +21,9 @@
   };
 
   boot.resumeDevice = "/dev/main/swap";
-  # No lockdown=integrity: nixpkgs kernels have no module signing key, so lockdown
-  # rejects every module (nvme, dm_crypt, ...) and the initrd never finds the disk.
   boot.kernelParams = [
+    # Hibernate despite lockdown (profiles/workstation/kernel.nix): swap is inside LUKS
+    "lockdown_hibernate"
     "hibernate.compressor=lz4"
     # Carried over from the Arch install (amdgpu display core debug mask)
     "amdgpu.dcdebugmask=0x40000"
