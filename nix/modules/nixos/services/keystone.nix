@@ -19,6 +19,7 @@ let
   pgSocketGroup = "keystone-pg";
   pgStateDir = "/var/lib/keystone-postgresql";
   pgData = "${pgStateDir}/data";
+  stateDir = "/var/lib/keystone";
   pgAdminPasswordFile = "${pgStateDir}/admin-password";
 
   pgHba = pkgs.writeText "keystone-pg_hba.conf" ''
@@ -87,7 +88,7 @@ let
   '';
 
   keystoneConfig = lib.recursiveUpdate {
-    state_dir = "/var/lib/keystone";
+    state_dir = stateDir;
     log_level = "INFO";
     controller = {
       host = svcConfig.controllerAddress;
@@ -163,7 +164,39 @@ in
         inherit svcConfig pkgs config;
       }).config
       {
+        # Static users: postgres (and initdb) look up their own uid, and the
+        # confinement only binds /etc/passwd, where DynamicUser ones aren't
         users.groups.${pgSocketGroup} = { };
+        users.groups.keystone-postgresql = { };
+        users.groups.keystone = { };
+        users.users.keystone-postgresql = {
+          isSystemUser = true;
+          group = "keystone-postgresql";
+          extraGroups = [ pgSocketGroup ];
+        };
+        users.users.keystone = {
+          isSystemUser = true;
+          group = "keystone";
+          extraGroups = [ pgSocketGroup ];
+        };
+
+        environment.persistence."/nix/persist/keystone" = {
+          hideMounts = true;
+          directories = [
+            {
+              directory = pgStateDir;
+              user = "keystone-postgresql";
+              group = "keystone-postgresql";
+              mode = "u=rwx,g=,o=";
+            }
+            {
+              directory = stateDir;
+              user = "keystone";
+              group = "keystone";
+              mode = "u=rwx,g=,o=";
+            }
+          ];
+        };
 
         systemd.services.keystone-postgresql = {
           confinement.packages = [
@@ -175,9 +208,10 @@ in
           ];
 
           serviceConfig = {
-            DynamicUser = true;
             User = "keystone-postgresql";
-            SupplementaryGroups = [ pgSocketGroup ];
+            Group = "keystone-postgresql";
+            # Confinement maps only our own uid/gid otherwise, hiding keystone-pg
+            PrivateUsers = false;
             StateDirectory = "keystone-postgresql";
             StateDirectoryMode = "0700";
             RuntimeDirectory = "keystone-postgresql";
@@ -231,14 +265,15 @@ in
 
           environment = {
             KEYSTONE_CONFIG = "${configFile}";
-            KEYSTONE_STATE_DIR = "/var/lib/keystone";
-            HOME = "/var/lib/keystone";
+            KEYSTONE_STATE_DIR = stateDir;
+            HOME = stateDir;
           };
 
           serviceConfig = {
-            DynamicUser = true;
             User = "keystone";
-            SupplementaryGroups = [ pgSocketGroup ];
+            Group = "keystone";
+            # Confinement maps only our own uid/gid otherwise, hiding keystone-pg
+            PrivateUsers = false;
             StateDirectory = "keystone";
             StateDirectoryMode = "0700";
             BindReadOnlyPaths = [ pgSocketDir ];
