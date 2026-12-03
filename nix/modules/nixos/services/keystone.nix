@@ -100,7 +100,7 @@ let
       sync_postgres_password = true;
       postgres_admin_url = "postgresql:///postgres?host=${pgSocketDir}&user=keystone";
     };
-    aiport.enabled = false;
+    aiport.enabled = true;
     vision = {
       provider = "openai-compatible";
       base_url = svcConfig.vision.baseUrl;
