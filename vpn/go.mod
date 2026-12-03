@@ -4,7 +4,7 @@ go 1.26.0
 
 require (
 	fyne.io/systray v1.12.2
-	github.com/coreos/go-oidc/v3 v3.21.0
+	github.com/coreos/go-oidc/v3 v3.22.0
 	github.com/go-routeros/routeros/v3 v3.0.1
 	github.com/godbus/dbus/v5 v5.2.4
 	github.com/quic-go/quic-go v0.66.0
