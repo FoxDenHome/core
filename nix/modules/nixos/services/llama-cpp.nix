@@ -20,7 +20,8 @@ in
     model = lib.mkOption {
       type = lib.types.str;
       description = "HuggingFace model reference (repo:quant) for llama-server to download and serve";
-      default = "unsloth/Qwen3-30B-A3B-Instruct-2507-GGUF:Q4_K_M";
+      # Vision-capable (Keystone sends it camera frames); --hf-repo also fetches the repo's mmproj
+      default = "unsloth/Qwen3-VL-30B-A3B-Instruct-GGUF:Q4_K_M";
     };
     contextSize = lib.mkOption {
       type = lib.types.int;
