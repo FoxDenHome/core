@@ -14,6 +14,7 @@ from configure.util import (
     MTikRouter,
     format_mtik_bool,
     format_weird_mtik_ip,
+    load_blocked_networks,
     load_plan,
     mtik_path,
     parse_mtik_bool,
@@ -387,7 +388,10 @@ def _add_bridge(basics: MTikBasics, vlans: list[dict[str, Any]]) -> None:
 
 
 def make_internal_basics(
-    plan: dict[str, Any], router: MTikRouter, snmp_community: str
+    plan: dict[str, Any],
+    router: MTikRouter,
+    snmp_community: str,
+    blocked: dict[str, list[str]] | None = None,
 ) -> MTikBasics:
     name = router.name
     cfg = plan["routers"][name]
@@ -712,17 +716,26 @@ def make_internal_basics(
     )
 
     # Address lists, before the routing config referencing them
+    # firewall.py drops new connections from the blocked lists
+    blocked_rows = [
+        {"list": list_name, "address": format_weird_mtik_ip(net)}
+        for list_name, nets in (blocked or {}).items()
+        for net in nets
+    ]
+    blocked_names = tuple((blocked or {}).keys())
     basics.table(
         "/ip/firewall/address-list",
         ("list", "address"),
-        [{"list": "local-ip", "address": ip} for ip in local_ips if "." in ip],
-        prune=_in_lists("local-ip"),
+        [{"list": "local-ip", "address": ip} for ip in local_ips if "." in ip]
+        + [row for row in blocked_rows if "." in row["address"]],
+        prune=_in_lists("local-ip", *blocked_names),
     )
     basics.table(
         "/ipv6/firewall/address-list",
         ("list", "address"),
-        [{"list": "local-ip", "address": ip} for ip in local_ips if "." not in ip],
-        prune=_in_lists("local-ip", "bgp6-redfox", "ipv6-dhcp-ranges"),
+        [{"list": "local-ip", "address": ip} for ip in local_ips if "." not in ip]
+        + [row for row in blocked_rows if "." not in row["address"]],
+        prune=_in_lists("local-ip", "bgp6-redfox", "ipv6-dhcp-ranges", *blocked_names),
     )
 
     # Routing
@@ -882,6 +895,7 @@ def load_snmp_community() -> str:
 def refresh_basics() -> None:
     plan = load_plan()
     snmp_community = load_snmp_community()
+    blocked = load_blocked_networks()
     for router in ROUTERS:
-        basics = make_internal_basics(plan, router, snmp_community)
+        basics = make_internal_basics(plan, router, snmp_community, blocked)
         refresh_basics_router(basics, router)

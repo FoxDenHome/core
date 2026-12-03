@@ -7,6 +7,7 @@ from typing import Any
 from uuid import uuid4
 
 from routeros_api import RouterOsApiPool
+from yaml import safe_load as yaml_safe_load
 
 MTIK_DIR = realpath(dirname(__file__) + "/../")
 NIX_DIR = realpath(dirname(__file__) + "/../../nix/")
@@ -33,6 +34,34 @@ def load_plan() -> dict[str, Any]:
     )
     with open(result, "r") as file:
         return json_load(file)
+
+
+# Networks dropped on the way in, keyed by address list name, from Anubis' crawler lists
+BLOCKED_ANUBIS_LISTS = {"alibaba-cloud": "data/crawlers/alibaba-cloud.yaml"}
+
+
+def load_blocked_networks() -> dict[str, list[str]]:
+    """The networks of BLOCKED_ANUBIS_LISTS, read from the Anubis release nix runs."""
+    src = (
+        check_output(
+            ["nix", "build", f"{NIX_DIR}#anubisSrc", "--no-link", "--print-out-paths"]
+        )
+        .strip()
+        .decode("utf-8")
+    )
+    blocked: dict[str, list[str]] = {}
+    for name, path in BLOCKED_ANUBIS_LISTS.items():
+        with open(join(src, path), "r") as file:
+            rules = yaml_safe_load(file)
+        networks = {
+            ip_network(net, strict=False).compressed
+            for rule in rules
+            for net in rule.get("remote_addresses", [])
+        }
+        if not networks:
+            raise ValueError(f"No networks in Anubis' {path}")
+        blocked[name] = sorted(networks)
+    return blocked
 
 
 def get_ipv4_netname(ip: str, vlans: list[dict[str, Any]]) -> str:
@@ -251,10 +280,9 @@ def is_ipv6(addr: str) -> bool:
 
 def format_weird_mtik_ip(addr: str) -> str:
     # They want /128 for IPv6 but no CIDR for single-host IPv4
-    if is_ipv6(addr) and "/" not in addr:
-        return addr + "/128"
-    else:
-        return addr.removesuffix("/32")
+    if is_ipv6(addr):
+        return addr if "/" in addr else addr + "/128"
+    return addr.removesuffix("/32")
 
 
 def format_mtik_duration(seconds: int) -> str:

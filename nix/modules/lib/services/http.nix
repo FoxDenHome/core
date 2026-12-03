@@ -393,6 +393,11 @@ in
           });
           default = null;
         };
+        extraBots = nixpkgs.lib.mkOption {
+          type = listOf attrs;
+          description = "Bot rules evaluated after Anubis' default ones";
+          default = [ ];
+        };
         thresholds = nixpkgs.lib.mkOption {
           type = nullOr (listOf attrs);
           description = "Replaces Anubis' weight thresholds (and their challenge difficulties), keeping its default bot rules";
@@ -871,6 +876,7 @@ in
                 WEBMASTER_EMAIL = "webmaster@foxden.network";
                 REDIRECT_DOMAINS = builtins.concatStringsSep "," hostMatchers;
               };
+              policy.extraBots = svcConfig.anubis.extraBots;
               policy.settings =
                 let
                   botPolicy =

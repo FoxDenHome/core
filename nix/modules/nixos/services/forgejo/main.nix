@@ -91,7 +91,7 @@ in
         extraConfig =
           { defaultTarget, ... }:
           ''
-            location ~ ^/(?!(?:user|login|api|admin|explore|org|notifications|assets|avatars|repo-avatars|attachments|-|\.well-known|\.within\.website)/)[^/]+/[^/]+/(?:(?:archive|blame|commit|commits|compare|src|wiki|activity|rss/branch)/|issues|pulls|graph) {
+            location ~ ^/(?!(?:user|login|api|admin|explore|org|notifications|assets|avatars|repo-avatars|attachments|-|\.well-known|\.within\.website)/)[^/]+/[^/]+/(?:(?:archive|blame|commit|commits|compare|src|wiki|activity|rss/branch)/|issues|pulls|graph|actions(?!/workflows/[^/]+/badge\.svg)) {
               auth_request /.foxden/forgejo-signed-in;
               ${pkgs.foxden-http-errors.passthru.nginxErrorPages (
                 lib.filter (code: code != "401") (lib.attrNames pkgs.foxden-http-errors.passthru.httpStateMap)
@@ -144,6 +144,16 @@ in
           bypassRoutes = [
             "~ ^/[^/]+/[^/]+/(info/refs|git-upload-pack|git-receive-pack|info/lfs/)"
             "/api/"
+          ];
+          # The residential-proxy botnet that solves the PoW once per IP claims browsers from late
+          # 2023 (~80% of its solves were Chrome/118-120 or Firefox/120-121), which no one
+          # browses with anymore. Firefox ESR 128 and newer still pass.
+          extraBots = [
+            {
+              name = "outdated-browser";
+              user_agent_regex = "Chrome/(\\d{1,2}|1[01]\\d|12\\d)\\.|Firefox/(\\d{1,2}|1[01]\\d|12[0-7])\\.";
+              action = "DENY";
+            }
           ];
           # Anubis' default thresholds, one notch harder. Plain browsers land in moderate-suspicion,
           # whose stock difficulty 2 the 11/19 botnet solved for ~260k IPs.

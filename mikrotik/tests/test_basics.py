@@ -252,6 +252,22 @@ class TestMakeInternalBasics(unittest.TestCase):
             ("bridge,trunk", ""),
         )
 
+    def test_blocked_address_lists(self) -> None:
+        blocked = {"blocked-test": ["192.0.2.0/24", "198.51.100.7/32", "2001:db8::/32"]}
+        basics = make_internal_basics(PLAN, mtik_router("router"), "community", blocked)
+        v4 = [
+            row["address"]
+            for row in rows(basics, "/ip/firewall/address-list")
+            if row["list"] == "blocked-test"
+        ]
+        v6 = [
+            row["address"]
+            for row in rows(basics, "/ipv6/firewall/address-list")
+            if row["list"] == "blocked-test"
+        ]
+        self.assertEqual(v4, ["192.0.2.0/24", "198.51.100.7"])
+        self.assertEqual(v6, ["2001:db8::/32"])
+
     def test_backup_serves_its_pools(self) -> None:
         basics = make_internal_basics(PLAN, mtik_router("router-backup"), "community")
         servers = {row["name"]: row for row in rows(basics, "/ip/dhcp-server")}

@@ -203,6 +203,9 @@ in
     ) firewall;
   };
 
+  # Anubis' data (bot rules, crawler IP lists) for the routers to block the same networks
+  anubisSrc = nixpkgs.legacyPackages.x86_64-linux.anubis.src;
+
   foxDenLib = foxDenLib;
   self = self;
 }

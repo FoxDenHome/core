@@ -5,6 +5,7 @@ from subprocess import check_output
 from typing import Any
 
 from configure.util import (
+    BLOCKED_ANUBIS_LISTS,
     CONTAINER_IPV4_NET,
     NIX_DIR,
     ROUTERS,
@@ -132,6 +133,23 @@ DEFAULT_RULES_HEAD: list[MTikFirewallRule] = [
             "comment": "related, established",
             "connection-state": "established,related",
         },
+    ),
+    # Nothing here serves clients on these networks (see BLOCKED_ANUBIS_LISTS),
+    # so drop their new connections to foxIngress and every other port forward
+    *(
+        MTikFirewallRule(
+            families=["ip", "ipv6"],
+            table="filter",
+            attribs={
+                "action": "drop",
+                "chain": "forward",
+                "comment": f"blocked {list_name}",
+                "connection-state": "new",
+                "in-interface-list": "zone-wan",
+                "src-address-list": list_name,
+            },
+        )
+        for list_name in BLOCKED_ANUBIS_LISTS
     ),
     MTikFirewallRule(
         families=["ip"],
