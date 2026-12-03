@@ -76,11 +76,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796079774,
-        "narHash": "sha256-r4l3nl3GgBpxLebQjt+9Y/OMM8Q39XxpzT1exAaXu9w=",
+        "lastModified": 1796248883,
+        "narHash": "sha256-uEVADHw9B2TBfBnryjHMLqnVmoyVAS/SXQjfZGd44Ok=",
         "owner": "Doridian",
         "repo": "DarkSignsOnline",
-        "rev": "9b7b1e338442cac3792fc3ffce80dd632302bbeb",
+        "rev": "0bd51b92fd441817f068967e209f6f3a28261bdd",
         "type": "github"
       },
       "original": {
@@ -146,11 +146,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796077160,
-        "narHash": "sha256-iK+Axg8jsPfBhKyCeMaE+YNL986jtkhvH/kTDnJd+ps=",
+        "lastModified": 1796248214,
+        "narHash": "sha256-3hnxtA27bjCSdgDWqp6VSQv0La5Vp9O0uXtf3qiNOT8=",
         "ref": "refs/heads/main",
-        "rev": "02d76e07e0e19ed9ce7b629806977a6409430752",
-        "revCount": 875,
+        "rev": "f4481fe23e3bdca70be58cca3e04dd51efcbd1d4",
+        "revCount": 876,
         "type": "git",
         "url": "https://git.foxden.network/FoxDen/fadumper"
       },
@@ -181,11 +181,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1793576659,
-        "narHash": "sha256-V1h85lUaJBQoHFrB2vpXZOE0Ju1MYSnIpsehoVZYlDo=",
+        "lastModified": 1796169493,
+        "narHash": "sha256-Ljl9I/IJyDOIfWQtXod8f81JnDgc4HoveQrobekrtX4=",
         "owner": "hercules-ci",
         "repo": "flake-parts",
-        "rev": "ea2630b7470978622c7689a1ff75d2b389175399",
+        "rev": "63bf28d1422cb81de4e64a29cb4c7b92ca5d97fc",
         "type": "github"
       },
       "original": {
@@ -224,11 +224,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796014963,
-        "narHash": "sha256-ohBKb1xlc9WTfKEqav7YLQ7ABty7BIJ9SWgufFg1oX8=",
+        "lastModified": 1796248210,
+        "narHash": "sha256-GUBHoj9dySsmIIUd70UP3YDvsr4MAtroQAbwN12pL9A=",
         "ref": "refs/heads/main",
-        "rev": "fba9f5e650d2ded9c13a0f923369674157ae6a3d",
-        "revCount": 122,
+        "rev": "d43d33c936541ff2da3dccf221accd97b4892418",
+        "revCount": 123,
         "type": "git",
         "url": "https://git.foxden.network/FoxDen/foxCast"
       },
@@ -248,11 +248,11 @@
         "nixpkgs-acme": "nixpkgs-acme"
       },
       "locked": {
-        "lastModified": 1796251370,
-        "narHash": "sha256-fkdAyVTfgZIB/qpS83Qpd+VZwqzqEZfjI7SDO52OiRk=",
+        "lastModified": 1796263565,
+        "narHash": "sha256-QFwfGlhxwSvRNHoi4ezZTLo0FpEJUb0jEBA4vwfdeEU=",
         "ref": "refs/heads/main",
-        "rev": "2e1e1d4eabf7a72e93d36dc733fe879c07ee0ac7",
-        "revCount": 4298,
+        "rev": "8bd3fe8652c3585324dff077849fc75518d17b2e",
+        "revCount": 4299,
         "type": "git",
         "url": "https://git.foxden.network/foxCaves/foxCaves"
       },
@@ -368,11 +368,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796066311,
-        "narHash": "sha256-eJpMNE/0ncEv/deNrr8wxhF4E/LZqHeDFDOkumUoR8c=",
+        "lastModified": 1796230872,
+        "narHash": "sha256-9a7gXi6n3D0sDrTLAxe7nPuGnORAJLEUD5RdYAnQaIs=",
         "owner": "nix-community",
         "repo": "home-manager",
-        "rev": "84b10ba48b25ae0e8a87867684e5f025f550db58",
+        "rev": "143473a3f5ea6e53c3b3160ea2fa1bf0d57c2440",
         "type": "github"
       },
       "original": {
@@ -509,11 +509,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1795994508,
-        "narHash": "sha256-Ba7RuETHu0lGb29CDkVfl48AgOmc1T4XukyYZhsM63Q=",
+        "lastModified": 1796222259,
+        "narHash": "sha256-RSruHcAbQRgHemTtvEZA18XRn2sk4aFa7SwTJaT0C/c=",
         "owner": "xddxdd",
         "repo": "nix-cachyos-kernel",
-        "rev": "dedfae9f61481793ba3c9bdee5bedcf5ca40402f",
+        "rev": "c456a529bb2c3af6540257dbb1e56228dd5bdaeb",
         "type": "github"
       },
       "original": {
@@ -525,11 +525,11 @@
     },
     "nixpkgs": {
       "locked": {
-        "lastModified": 1795911899,
-        "narHash": "sha256-OKvZpNQnLc24N/vuklyiHDYmFT4ZQRb5b3Rovh1/Hkg=",
+        "lastModified": 1796087880,
+        "narHash": "sha256-P2MPChVGraSc3Lt8RCUpTwu07reSinLxqmVV/rzq2io=",
         "owner": "NixOS",
         "repo": "nixpkgs",
-        "rev": "e713fda5ec9fad59317d86214b1ee646a11896ea",
+        "rev": "c555305170f8bdcc9d420912c04cdf3d6d61d08c",
         "type": "github"
       },
       "original": {
@@ -795,11 +795,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796077116,
-        "narHash": "sha256-/HEptzc4c3L4+rAJ6471OE+vFmASQcpKcq4ExVqhCfY=",
+        "lastModified": 1796248181,
+        "narHash": "sha256-b5gbfAG7a0RF5eiY30gOGBPW7KuOwNti02VwxIKOKWo=",
         "ref": "refs/heads/main",
-        "rev": "f017f31f3ecd2f8aa66f8fcef35392ae664487bb",
-        "revCount": 28,
+        "rev": "f71d21e5678616eca5a6b38c6402c190ea731daf",
+        "revCount": 32,
         "type": "git",
         "url": "https://git.foxden.network/FoxDen/SheetFox"
       },
