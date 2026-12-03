@@ -1,5 +1,5 @@
 diff --git a/src/keystone/aiport.py b/src/keystone/aiport.py
-index 185e809..43909a4 100644
+index 185e809..e9a4cd8 100644
 --- a/src/keystone/aiport.py
 +++ b/src/keystone/aiport.py
 @@ -76,6 +76,25 @@ from .tls import (
@@ -28,7 +28,31 @@ index 185e809..43909a4 100644
  LOG = logging.getLogger(__name__)
  
  
-@@ -1114,6 +1133,13 @@ class AiPortService:
+@@ -117,6 +136,8 @@ class PairedCameraState:
+     vaapi_active: bool = False
+     package_state: PackageCameraState | None = None
+     packages_detected: int = 0
++    # FoxDen: set for non-AI UniFi cameras paired via UiStreamControl (ip, port, uri)
++    ui_source: dict[str, Any] | None = None
+ 
+ 
+ # Native Protect face scans run at most this often per camera while a person is visible.
+@@ -1097,6 +1118,14 @@ class AiPortService:
+                         "streamUrl": cam.stream_url,
+                         "type": "onvif",
+                     }
++                    if cam.ui_source is None
++                    else {
++                        "deviceID": cam.device_id,
++                        "points": 3,
++                        "streamUrl": cam.stream_url,
++                        "type": "ui",
++                        **cam.ui_source,
++                    }
+                     for cam in self._cameras.values()
+                 ]
+             }
+@@ -1114,6 +1143,25 @@ class AiPortService:
              async with self._cameras_lock:
                  return await self._handle_onvif_stream_control(payload)
  
@@ -36,13 +60,25 @@ index 185e809..43909a4 100644
 +            # FoxDen: Protect's pairing call for non-AI UniFi cameras. Log what it sends and
 +            # try the ONVIF path, which only needs deviceID, streaming and streamUrl.
 +            LOG.debug("AI Port UiStreamControl payload: %s", _redact_for_log(payload))
++            # Protect sends its own RTSP restream as ip/port/uri instead of a streamUrl
++            ui_source = {k: payload[k] for k in ("ip", "port", "uri") if payload.get(k)}
++            if not payload.get("streamUrl") and len(ui_source) == 3:
++                payload = {
++                    **payload,
++                    "streamUrl": f"rtsp://{ui_source['ip']}:{ui_source['port']}/{ui_source['uri']}",
++                }
 +            async with self._cameras_lock:
-+                return await self._handle_onvif_stream_control(payload)
++                reply = await self._handle_onvif_stream_control(payload)
++                dev_id = str(payload.get("deviceID") or "").strip().upper()
++                cam = self._cameras.get(dev_id)
++                if cam is not None and len(ui_source) == 3:
++                    cam.ui_source = ui_source
++                return reply
 +
          if fn == "ChangeVideoSettings":
              async with self._cameras_lock:
                  return await self._handle_change_video_settings(payload)
-@@ -1200,7 +1226,7 @@ class AiPortService:
+@@ -1200,7 +1248,7 @@ class AiPortService:
          }:
              return payload
  
