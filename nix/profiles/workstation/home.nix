@@ -25,7 +25,24 @@
           audacity
           chromium
           # Vencord built in; its settings stay in ~/.config/Vencord
-          (discord.override { withVencord = true; })
+          (
+            let
+              vencordDiscord = discord.override { withVencord = true; };
+            in
+            # Discord 1.0.171 dropped the legacy module updater: with no updater it
+            # only finds its modules via build_info.json's localModulesRoot, which
+            # nixpkgs doesn't set ("Cannot find module 'discord_desktop_core'")
+            vencordDiscord.override {
+              unwrappedDiscord = vencordDiscord.unwrappedDiscord.overrideAttrs (old: {
+                postInstall = (old.postInstall or "") + ''
+                  info=$out/opt/Discord/resources/build_info.json
+                  ${lib.getExe pkgs.jq} --arg root "$out/opt/Discord/modules" \
+                    '. + {disableUpdater: true, localModulesRoot: $root}' "$info" > build_info.json
+                  install -m444 build_info.json "$info"
+                '';
+              });
+            }
+          )
           gajim
           gimp
           inkscape
