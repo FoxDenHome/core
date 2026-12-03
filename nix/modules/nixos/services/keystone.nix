@@ -119,7 +119,7 @@ let
     };
     web = {
       enabled = true;
-      bind_host = "127.0.0.1";
+      bind_host = "0.0.0.0";
       port = 8088;
     };
   } svcConfig.settings;
