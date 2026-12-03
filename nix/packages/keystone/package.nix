@@ -4,21 +4,17 @@ let
 in
 python3Packages.buildPythonApplication rec {
   pname = "keystone";
-  version = "0.1.1";
+  # Unreleased main: v0.1.1 plus AI Port pairing of UniFi cameras without smart
+  # detections (seeARMS/keystone#40)
+  version = "0.1.1-unstable-2026-12-03";
   pyproject = true;
 
   src = pkgs.fetchFromGitHub {
     owner = "seeARMS";
     repo = "keystone";
-    rev = "v${version}";
-    hash = "sha256-wwFCYpn/GD1B6EQWnWKKTE41wP14MT0jQr4p5l3SZl4=";
+    rev = "fa1f455ffbf00c9046c90f447a10b917f9260b20";
+    hash = "sha256-mf/izBc5UWBv1/cQgegCFW/z/ZAEsd1I+OMj7D8KU2U=";
   };
-
-  patches = [
-    # Logs (redacted) UiStreamControl and unhandled AI Port RPC payloads, and tries
-    # UiStreamControl (pairing a non-AI UniFi camera) through the ONVIF pairing path
-    ./uistreamcontrol.patch
-  ];
 
   build-system = [ python3Packages.setuptools ];
 
@@ -49,6 +45,13 @@ python3Packages.buildPythonApplication rec {
     pytestCheckHook
     pytest-asyncio
     pkgs.ffmpeg-headless
+  ];
+
+  # These test the Docker entrypoint and installer shell scripts (not packaged
+  # here), with a PATH that expects coreutils in /bin
+  disabledTestPaths = [
+    "tests/test_aio_entrypoint.py"
+    "tests/test_setup_scripts.py"
   ];
 
   pythonImportsCheck = [ "keystone" ];
