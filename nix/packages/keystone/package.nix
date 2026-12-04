@@ -53,6 +53,13 @@ python3Packages.buildPythonApplication rec {
     "tests/test_aio_entrypoint.py"
     "tests/test_setup_scripts.py"
   ];
+  # Same for these, which run the Docker Postgres entrypoints (they need bash
+  # and `python -m keystone` resolvable from the source tree)
+  disabledTests = [
+    "test_docker_trusted_peer_rules"
+    "test_postgres_entrypoint_passes_server_args_after_validation"
+    "test_docker_rejects_invalid_trusted_peers_before_writing"
+  ];
 
   pythonImportsCheck = [ "keystone" ];
 
