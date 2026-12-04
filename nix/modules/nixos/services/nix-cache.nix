@@ -64,6 +64,17 @@ in
       type = str;
       default = "nix-cache.foxden.network-1:d9rS/tOXkE+v/mwq14ZgtGJ/SI4G5Nl51aM3OpeDHFI=";
     };
+    ccacheDir = lib.mkOption {
+      type = str;
+      default = "/var/cache/ccache-nix";
+      readOnly = true;
+      description = ''
+        ccache directory the nix-cache host exposes to its build sandboxes.
+        Derivations built with ccache (the workstation kernel) use it when
+        present and compile normally elsewhere. Part of their derivation, so
+        it must not differ between hosts.
+      '';
+    };
   };
 
   options.foxDen.services.nix-cache =
@@ -163,6 +174,21 @@ in
               PrivateNetwork = lib.mkForce false;
             };
           };
+
+          # Compiler cache for the ccache-enabled derivations (the workstation
+          # kernel), so a point release only recompiles the files it changed.
+          # Every sandboxed build on this host can read and write it, so a
+          # malicious derivation could poison it; acceptable since this host
+          # only builds our own flake.
+          environment.persistence."/nix/persist/system".directories = [
+            {
+              directory = clientConfig.ccacheDir;
+              user = "root";
+              group = "nixbld";
+              mode = "u=rwx,g=rwx,o=";
+            }
+          ];
+          nix.settings.extra-sandbox-paths = [ clientConfig.ccacheDir ];
 
           users.users.nix-cache-build = {
             isSystemUser = true;

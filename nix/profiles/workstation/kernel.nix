@@ -1,6 +1,7 @@
 {
   config,
   lib,
+  pkgs,
   systemArch,
   nix-cachyos-kernel,
   ...
@@ -8,12 +9,35 @@
 let
   # Same as linux-cachyos-dori: the "cachyos" scheduler (BORE), tuned for zen4.
   cachyPackages = nix-cachyos-kernel.legacyPackages.${systemArch}.linuxPackages-cachyos-bore-zen4;
+
+  # Compiles through ccache when the build sandbox has the nix-cache host's
+  # ccache dir (see services/nix-cache.nix), and plainly anywhere else. The
+  # output doesn't depend on it, so the kernel stays one derivation for all.
+  # random_seed: cc-wrapper's -frandom-seed changes with every derivation.
+  ccacheDir = config.foxDen.nixCache.ccacheDir;
+  ccacheStdenv = pkgs.ccacheStdenv.override {
+    inherit (pkgs) stdenv;
+    extraConfig = ''
+      if [ -d ${ccacheDir} ] && [ -w ${ccacheDir} ]; then
+        export CCACHE_DIR=${ccacheDir}
+        export CCACHE_UMASK=007
+        export CCACHE_COMPRESS=1
+        export CCACHE_MAXSIZE=30G
+        export CCACHE_SLOPPINESS=random_seed
+        export CCACHE_BASEDIR="$NIX_BUILD_TOP"
+        export CCACHE_NOHASHDIR=1
+      else
+        export CCACHE_DISABLE=1
+      fi
+    '';
+  };
 in
 {
   # One patched kernel for every workstation, so nix-cache builds it once.
   boot.kernelPackages = cachyPackages.extend (
     final: prev: {
       kernel = prev.kernel.override {
+        stdenv = ccacheStdenv;
         patches = [
           # min_brightness = 1 for the Framework 16 NE160QDM-NZ6 panel (capefox), so the
           # lowest step isn't off. Matched by DMI + panel ID, so a no-op elsewhere.
@@ -23,6 +47,12 @@ in
           ../../files/kernel/lockdown_hibernate.patch
         ];
         structuredExtraConfig = with lib.kernel; {
+          # zstd modules like CachyOS's defconfig, which nixpkgs' common config
+          # overrides with xz: far cheaper to compress (thousands of modules per
+          # build with autoModules) and to load.
+          MODULE_COMPRESS_XZ = lib.mkForce no;
+          MODULE_COMPRESS_ZSTD = yes;
+
           # Build-time decoder self-test (CachyOS defconfig turns it on). Its bzImage
           # step needs sources the -dev output drops, so rebuildImage below fails.
           X86_DECODER_SELFTEST = no;
