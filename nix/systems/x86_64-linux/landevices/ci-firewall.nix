@@ -10,7 +10,8 @@ let
   # What .forgejo/workflows/apply.yml reaches beyond the router that is the
   # runners' gateway: SSH and API of the routers (mikrotik/configure.py), and
   # the foxMail DKIM keys (dns/dns.py). Both routers are listed so it keeps
-  # working when the other one holds the VRRP gateway.
+  # working when the other one holds the VRRP gateway. Also the binary cache,
+  # which .forgejo/workflows/nix-cache.yml polls.
   targets = [
     {
       name = "router";
@@ -43,6 +44,16 @@ let
         "fd2c:f4cb:63be::a63:a02"
       ];
       ports = [ 9002 ];
+    }
+    # islandfox/nix-cache.nix
+    {
+      name = "nix-cache";
+      comment = "ci-nix-cache";
+      addresses = [
+        "10.2.11.48"
+        "fd2c:f4cb:63be:2::b30"
+      ];
+      ports = [ 80 ];
     }
     # The deploy jobs of FoxDen/ntpi and FoxDen/crossfox SSH in as abflash
     # to flash the image they just built

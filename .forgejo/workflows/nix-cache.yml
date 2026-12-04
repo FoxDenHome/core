@@ -1,0 +1,71 @@
+# Finishes once the binary cache (islandfox/nix-cache.nix) serves the toplevel
+# of every host it pre-builds at this commit, so a green run means those hosts
+# (the workstations) can be updated from the cache instead of building
+# locally. The cache starts building after deploy.yml updates islandfox; this
+# only watches, it triggers nothing.
+#
+# A toplevel is built last, so once its narinfo is served its whole closure
+# is in the cache. If the cache fails to build a host, this times out.
+name: Nix cache
+
+on:
+  workflow_dispatch:
+  # Same paths as deploy.yml, whose islandfox update starts the cache build
+  push:
+    paths:
+      - '.forgejo/workflows/nix-cache.yml'
+      - 'nix/**'
+      - 'packetfox/cmd/**'
+      - 'packetfox/go.mod'
+      - 'packetfox/go.sum'
+      - 'packetfox/internal/**'
+      - 'packetfox/vendor-hash.txt'
+      - 'vpn/cmd/**'
+      - 'vpn/go.mod'
+      - 'vpn/go.sum'
+      - 'vpn/internal/**'
+      - 'vpn/vendor-hash.txt'
+    branches:
+      - main
+
+# The cache moves on to the newest commit, so only wait for that one
+concurrency:
+  cancel-in-progress: true
+  group: nix-cache-${{ github.ref }}
+
+jobs:
+  wait:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 180
+    steps:
+      - name: Find the cached toplevels
+        id: eval
+        run: |
+          # The flake reference the cache builds from (foxDen.services.nix-cache.flake)
+          flake='git+https://git.foxden.network/FoxDen/core?dir=nix&rev=${{ github.sha }}'
+          # Its targets and URL come from islandfox's config, so they never go stale here
+          nix eval --raw "$flake#nixosConfigurations" --apply '
+            hosts:
+            let
+              config = hosts.islandfox.config;
+            in
+            builtins.concatStringsSep "\n" (
+              [ "url=${config.foxDen.nixCache.url}" ]
+              ++ map (
+                target: "${target}=${hosts.${target}.config.system.build.toplevel.outPath}"
+              ) config.foxDen.services.nix-cache.targets
+            )
+          ' > targets.txt
+          cat targets.txt
+      - name: Wait for the cache to serve them
+        run: |
+          url="$(sed -n 's/^url=//p' targets.txt)"
+          grep -v '^url=' targets.txt | while IFS='=' read -r target path; do
+            hash="$(basename "$path" | cut -c1-32)"
+            echo "Waiting for $target ($path)"
+            # Errors count as "not yet": the cache may be busy or not reachable yet
+            until curl -fsS --max-time 10 -o /dev/null "$url/$hash.narinfo" 2>/dev/null; do
+              sleep 30
+            done
+            echo "$target is cached"
+          done
