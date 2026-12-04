@@ -110,8 +110,15 @@ let
       max_concurrency = 1;
     };
     acceleration = {
-      # ONNX acceleration is OpenVINO only, which is Intel
-      provider = "cpu";
+      # Keystone picks which models may run on MIGraphX (AI Port detector, CLIP
+      # image encoder, face, plate detector, GFPGAN); the ones with varying
+      # input shapes (CLIP text encoder, plate OCR) stay on the CPU. It
+      # compiles each model on first load (minutes) and caches the result in
+      # <state_dir>/migraphx_cache. It retries on CPU if MIGraphX fails
+      provider = if config.foxDen.amdgpu.enable then "migraphx" else "cpu";
+      # Upstream measured FP16 at 2-3.5x FP32 on the 780M, with a cosine
+      # similarity of at least 0.99997 to the CPU output
+      migraphx_precision = "FP16";
       # Decode and downscale the AI Port camera streams on the iGPU. Keystone
       # falls back to the CPU per camera if VA-API fails
       ffmpeg_hwaccel = if config.foxDen.amdgpu.enable then "vaapi" else "none";
