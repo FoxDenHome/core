@@ -22,9 +22,31 @@ in
           # inside LUKS). Does nothing unless the param is set.
           ../../files/kernel/lockdown_hibernate.patch
         ];
-        # Build-time decoder self-test (CachyOS defconfig turns it on). Its bzImage
-        # step needs sources the -dev output drops, so rebuildImage below fails.
-        structuredExtraConfig.X86_DECODER_SELFTEST = lib.kernel.no;
+        structuredExtraConfig = with lib.kernel; {
+          # Build-time decoder self-test (CachyOS defconfig turns it on). Its bzImage
+          # step needs sources the -dev output drops, so rebuildImage below fails.
+          X86_DECODER_SELFTEST = no;
+
+          # Easy Anti-Cheat Linux v2, as in CachyOS's linux-cachyos-eac PKGBUILD.
+          # Lockdown in integrity mode no matter the cmdline.
+          LOCK_DOWN_KERNEL_FORCE_NONE = no;
+          LOCK_DOWN_KERNEL_FORCE_INTEGRITY = yes;
+          LOCK_DOWN_KERNEL_FORCE_CONFIDENTIALITY = no;
+          BPF_LSM = yes;
+          # Signed modules only, and only keys built into the image (the kmodigest
+          # certs below): no MOKs, and nothing added to the secondary keyring unless
+          # a built-in key signed it.
+          MODULE_SIG_FORCE = yes;
+          INTEGRITY_MACHINE_KEYRING = lib.mkForce no;
+          INTEGRITY_CA_MACHINE_KEYRING = lib.mkForce no;
+          INTEGRITY_CA_MACHINE_KEYRING_MAX = lib.mkForce no;
+          SECONDARY_TRUSTED_KEYRING_SIGNED_BY_BUILTIN = yes;
+          # ACPI tables from the (unsigned) initrd load before lockdown can stop them
+          ACPI_TABLE_UPGRADE = no;
+          # Would split IOMMU groups the hardware does not isolate
+          PCI_ACS_OVERRIDE = no;
+          # HIBERNATION stays: capefox hibernates via lockdown_hibernate (see above)
+        };
       };
     }
   );
@@ -48,7 +70,11 @@ in
 
   # Only modules with a cert in the image above load. Disables hibernation unless the
   # host also sets `lockdown_hibernate` (see the patch above).
-  boot.kernelParams = [ "lockdown=integrity" ];
+  boot.kernelParams = [
+    "lockdown=integrity"
+    # EAC Linux v2: kexec would leave the TPM measurements describing another kernel
+    "sysctl.kernel.kexec_load_disabled=1"
+  ];
 
   # Built into linux-cachyos-dori as an extra module
   hardware.cpu.amd.ryzen-smu.enable = true;
