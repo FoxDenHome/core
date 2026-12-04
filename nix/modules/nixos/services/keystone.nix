@@ -110,8 +110,11 @@ let
       max_concurrency = 1;
     };
     acceleration = {
+      # ONNX acceleration is OpenVINO only, which is Intel
       provider = "cpu";
-      ffmpeg_hwaccel = "none";
+      # Decode and downscale the AI Port camera streams on the iGPU. Keystone
+      # falls back to the CPU per camera if VA-API fails
+      ffmpeg_hwaccel = if config.foxDen.amdgpu.enable then "vaapi" else "none";
     };
     embeddings = {
       enabled = true;
@@ -161,6 +164,7 @@ in
       }).config
       (services.make {
         name = "keystone";
+        gpu = config.foxDen.amdgpu.enable;
         inherit svcConfig pkgs config;
       }).config
       {
