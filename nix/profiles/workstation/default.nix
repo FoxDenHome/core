@@ -212,6 +212,27 @@ in
     appimage = {
       enable = true;
       binfmt = true;
+      # Libraries the default FHS env lacks that some AppImages need; this set is what
+      # the DRIVECLUB PC port's bundled FFmpeg, libbluray, librsvg and libzmq link against.
+      package = pkgs.appimage-run.override {
+        extraPkgs =
+          pkgs: with pkgs; [
+            # Debian-built binaries want libbz2.so.1.0, but nixpkgs' libbz2 has SONAME
+            # libbz2.so.1, so the FHS env's ld.so.cache has no entry for that name
+            (runCommand "libbz2-debian-soname" { nativeBuildInputs = [ patchelf ]; } ''
+              mkdir -p $out/lib
+              install -m755 ${lib.getLib bzip2}/lib/libbz2.so.1.0.* $out/lib/libbz2-debian-soname.so.1.0
+              patchelf --set-soname libbz2.so.1.0 $out/lib/libbz2-debian-soname.so.1.0
+            '')
+            gnutls
+            libssh
+            libva
+            libwebp
+            libxml2
+            openjpeg
+            zstd
+          ];
+      };
     };
   };
 
