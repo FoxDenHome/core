@@ -57,7 +57,7 @@ in
           "aarch64-linux"
         ];
       };
-      kernelPackages = pkgs.linux_zen;
+      kernelPackages = pkgs.linuxPackages_zen;
       kernelParams = [
         "iommu=pt"
         "intel_iommu=on"
