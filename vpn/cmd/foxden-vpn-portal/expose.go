@@ -39,7 +39,7 @@ func (p *portal) exposeTicket(w http.ResponseWriter, r *http.Request) {
 	}
 	snap, err := p.readPrimary(r.Context())
 	if err != nil {
-		writeAPIJSON(w, http.StatusServiceUnavailable, apiError{"cannot reach the router"})
+		writeAPIJSON(w, http.StatusServiceUnavailable, apiError{"cannot reach the gateway"})
 		return
 	}
 	peer, err := activePeer(snap, tok.Key)
@@ -93,7 +93,7 @@ func (p *portal) exposeCheck(w http.ResponseWriter, r *http.Request) {
 	}
 	snap, err := p.readPrimary(r.Context())
 	if err != nil {
-		writeAPIJSON(w, http.StatusServiceUnavailable, apiError{"cannot reach the router"})
+		writeAPIJSON(w, http.StatusServiceUnavailable, apiError{"cannot reach the gateway"})
 		return
 	}
 	peer, err := activePeer(snap, key)

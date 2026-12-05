@@ -1,8 +1,8 @@
 // Package provision implements the client side of the FoxDen VPN provisioning
 // protocol.
 //
-// For every peer on the routers' wg-vpn interface, mikrotik/configure/vpn.py
-// publishes a blob at <base>/<hex(sha256(peer public key))>. The blob is a
+// For every peer of the gateway's wg-vpn server, foxden-vpn-portal publishes
+// a blob at <base>/<hex(sha256(peer public key))>. The blob is a
 // NaCl box (Curve25519/XSalsa20/Poly1305) from the wg-vpn server key to the
 // peer key, laid out as nonce(24) || ciphertext. WireGuard keys are plain
 // Curve25519 keys, so no extra key material is needed: only the peer can open

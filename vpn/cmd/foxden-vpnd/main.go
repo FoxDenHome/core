@@ -34,8 +34,8 @@ import (
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 )
 
-// Public key of the routers' wg-vpn interface (shared by router and
-// router-backup). It authenticates provisioning blobs.
+// Public key of the gateway's wg-vpn server (the key the MikroTik routers had
+// too). It authenticates provisioning blobs.
 const defaultServerKey = "h+EFbAdOxcqVG1+hglSUam1AaDb2ly80bxBunYGvhWU="
 
 func defaultStateDir() string {

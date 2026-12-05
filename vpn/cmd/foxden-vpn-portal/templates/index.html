@@ -26,7 +26,7 @@
     <h2>Your devices</h2>
     {{if .Devices}}
     <table>
-      <tr><th>Name</th><th>Addresses</th><th class="hide-sm">Last handshake</th><th></th></tr>
+      <tr><th>Name</th><th>Addresses</th><th></th></tr>
       {{range .Devices}}
       <tr>
         <td>
@@ -45,12 +45,11 @@
               <span class="tip" role="tooltip">Not checked yet. The portal syncs every few minutes.</span>
             </span>
             {{end}}
-            <span>{{.Name}}{{if .Disabled}} <span class="muted">(disabled)</span>{{end}}</span>
+            <span>{{.Name}}</span>
           </div>
           <code class="muted">{{.PublicKey}}</code>
         </td>
         <td>{{range .Addresses}}<code>{{.}}</code><br>{{end}}</td>
-        <td class="hide-sm">{{if .LastHandshake}}{{.LastHandshake}} ago{{else}}<span class="muted">never</span>{{end}}</td>
         <td>
           <form method="post" action="/devices/delete">
             <input type="hidden" name="csrf" value="{{$.CSRF}}">

@@ -70,17 +70,13 @@ func TestExposeTicket(t *testing.T) {
 		t.Fatalf("enroll purpose: %d", code)
 	}
 
-	// A disabled device is no longer active, and its tickets stop working.
-	for _, row := range h.primary.Tables["/interface/wireguard/peers"] {
-		if row["public-key"] == pub.String() {
-			row["disabled"] = "true"
-		}
-	}
+	// A removed device is no longer active, and its tickets stop working.
+	h.primary.List = nil
 	if code := h.postJSON("/api/expose/check", map[string]string{"public_key": pub.String()}, nil); code != http.StatusForbidden {
-		t.Fatalf("disabled device active: %d", code)
+		t.Fatalf("removed device active: %d", code)
 	}
 	if code := h.postJSON("/api/expose/check", map[string]string{"ticket": ticket.Ticket}, nil); code != http.StatusForbidden {
-		t.Fatalf("disabled device's ticket: %d", code)
+		t.Fatalf("removed device's ticket: %d", code)
 	}
 }
 

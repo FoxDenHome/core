@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"html/template"
 	"log"
-	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -23,7 +22,6 @@ import (
 	"github.com/FoxDenHome/core/vpn/internal/pkinit"
 	"github.com/FoxDenHome/core/vpn/internal/provision"
 	"github.com/FoxDenHome/core/vpn/internal/registry"
-	"github.com/FoxDenHome/core/vpn/internal/routeros"
 	"github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/oauth2"
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
@@ -42,17 +40,12 @@ var pages = template.Must(template.ParseFS(templateFS, "templates/*.html"))
 
 var userName = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,31}$`)
 
-// conn is a RouterOS API connection; an interface so tests can fake routers.
-type conn interface {
-	registry.API
-	Close() error
-}
-
-func dialRouter(ctx context.Context, r routeros.Router) (conn, error) { return r.Dial(ctx) }
-
 type portal struct {
-	cfg     Config
-	dial    func(context.Context, routeros.Router) (conn, error)
+	cfg Config
+	api registry.API // the UniFi console
+	// wgKey is the private key of the gateway's wg-vpn, which seals
+	// provisioning; UniFi never hands it out, so it comes from the secrets.
+	wgKey   wgtypes.Key
 	cookies *signer
 	dict    *fastly.Dictionary
 	ca      *pkinit.CA // nil: no Kerberos certificates
@@ -92,16 +85,16 @@ func (s peerStatus) OK() bool {
 	return true
 }
 
-// targetName shortens a router address to its host label, e.g. "router-backup".
-func targetName(r routeros.Router) string {
-	host := r.Address
-	if h, _, err := net.SplitHostPort(host); err == nil {
-		host = h
+// serverKey is the wg-vpn private key, once it is known to be the one the
+// gateway serves: provisioning sealed with another would not open.
+func (p *portal) serverKey(snap *registry.Snapshot) (wgtypes.Key, error) {
+	if p.wgKey == (wgtypes.Key{}) {
+		return wgtypes.Key{}, errors.New("WG_VPN_PRIVATE_KEY is not set")
 	}
-	if label, _, ok := strings.Cut(host, "."); ok && net.ParseIP(host) == nil {
-		return label
+	if got := p.wgKey.PublicKey().String(); got != snap.Server.PublicKey {
+		return wgtypes.Key{}, fmt.Errorf("WG_VPN_PRIVATE_KEY is for %s, but %s has %s", got, snap.Server.Name, snap.Server.PublicKey)
 	}
-	return host
+	return p.wgKey, nil
 }
 
 func (p *portal) setupOIDC(ctx context.Context) error {
@@ -252,11 +245,9 @@ func (p *portal) callback(w http.ResponseWriter, r *http.Request) {
 }
 
 type deviceView struct {
-	Name          string
-	PublicKey     string
-	Addresses     []string
-	LastHandshake string
-	Disabled      bool
+	Name      string
+	PublicKey string
+	Addresses []string
 	// Sync is nil while no reconcile has covered this device yet.
 	Sync    []targetStatus
 	SyncOK  bool
@@ -296,11 +287,11 @@ func (p *portal) index(w http.ResponseWriter, r *http.Request) {
 	snap, err := p.readPrimary(r.Context())
 	if err != nil {
 		log.Printf("reading devices: %v", err)
-		data["Error"] = "Cannot reach the router right now: " + err.Error()
+		data["Error"] = "Cannot reach the gateway right now: " + err.Error()
 	} else {
 		var devices []deviceView
 		for _, peer := range snap.OwnedBy(s.User) {
-			v := deviceView{Name: peer.Device(), PublicKey: peer.PublicKey, LastHandshake: peer.LastHandshake, Disabled: peer.Disabled}
+			v := deviceView{Name: peer.Device(), PublicKey: peer.PublicKey}
 			for _, a := range peer.Addresses {
 				v.Addresses = append(v.Addresses, a.Addr().String())
 			}
@@ -331,16 +322,16 @@ func (p *portal) upsertDevice(w http.ResponseWriter, r *http.Request, s *session
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	msg, err := p.change(r.Context(), func(ctx context.Context, c registry.API, snap *registry.Snapshot) (string, error) {
-		id, attrs, err := snap.Upsert(p.cfg.VPN, s.User, device, key)
+		peer, err := snap.Upsert(p.cfg.VPN, s.User, device, key)
 		if err != nil {
 			return "", err
 		}
-		if err := registry.Apply(ctx, c, id, attrs); err != nil {
+		if err := snap.Apply(ctx, c, peer); err != nil {
 			return "", err
 		}
-		if id == "" {
-			log.Printf("%s registered device %s (%s)", s.User, device, attrs["allowed-address"])
-			return fmt.Sprintf("Registered %s as %s.", device, attrs["allowed-address"]), nil
+		if peer.ID == "" {
+			log.Printf("%s registered device %s (%s)", s.User, device, registry.Describe(peer))
+			return fmt.Sprintf("Registered %s as %s.", device, registry.Describe(peer)), nil
 		}
 		log.Printf("%s replaced the key of device %s", s.User, device)
 		return fmt.Sprintf("Replaced the key of %s.", device), nil
@@ -362,7 +353,7 @@ func (p *portal) deleteDevice(w http.ResponseWriter, r *http.Request, s *session
 		if peer == nil || peer.Owner != s.User {
 			return "", errors.New("no such device")
 		}
-		if err := registry.Remove(ctx, c, peer.ID); err != nil {
+		if err := snap.Remove(ctx, c, peer.ID); err != nil {
 			return "", err
 		}
 		log.Printf("%s removed device %s", s.User, device)
@@ -375,36 +366,26 @@ func (p *portal) deleteDevice(w http.ResponseWriter, r *http.Request, s *session
 	redirectWith(w, r, "msg", msg)
 }
 
-// change applies fn to the primary router, then mirrors and publishes. Only
-// the primary write has to succeed; the reconcile loop repairs the rest.
+// change applies fn to the gateway, then publishes. Only the gateway write
+// has to succeed; the reconcile loop repairs the rest.
 func (p *portal) change(ctx context.Context, fn func(context.Context, registry.API, *registry.Snapshot) (string, error)) (string, error) {
-	c, err := p.dial(ctx, p.cfg.Routers[0])
+	snap, err := registry.Read(ctx, p.api, p.cfg.VPN)
 	if err != nil {
 		return "", err
 	}
-	defer c.Close()
-	snap, err := registry.Read(ctx, c, p.cfg.VPN)
+	msg, err := fn(ctx, p.api, snap)
 	if err != nil {
 		return "", err
 	}
-	msg, err := fn(ctx, c, snap)
-	if err != nil {
-		return "", err
-	}
-	if err := p.syncFrom(ctx, c); err != nil {
+	if err := p.sync(ctx); err != nil {
 		log.Printf("sync after change: %v", err)
-		msg += " (Some routers or the CDN could not be updated yet; this is retried automatically.)"
+		msg += " (The CDN could not be updated yet; this is retried automatically.)"
 	}
 	return msg, nil
 }
 
 func (p *portal) readPrimary(ctx context.Context) (*registry.Snapshot, error) {
-	c, err := p.dial(ctx, p.cfg.Routers[0])
-	if err != nil {
-		return nil, err
-	}
-	defer c.Close()
-	return registry.Read(ctx, c, p.cfg.VPN)
+	return registry.Read(ctx, p.api, p.cfg.VPN)
 }
 
 func (p *portal) reconcileLoop(ctx context.Context, interval time.Duration) {
@@ -412,11 +393,7 @@ func (p *portal) reconcileLoop(ctx context.Context, interval time.Duration) {
 	defer t.Stop()
 	for {
 		p.mu.Lock()
-		c, err := p.dial(ctx, p.cfg.Routers[0])
-		if err == nil {
-			err = p.syncFrom(ctx, c)
-			c.Close()
-		}
+		err := p.sync(ctx)
 		p.mu.Unlock()
 		if err != nil {
 			log.Printf("reconcile: %v", err)
@@ -429,55 +406,20 @@ func (p *portal) reconcileLoop(ctx context.Context, interval time.Duration) {
 	}
 }
 
-// syncFrom mirrors the primary's peers to the other routers and publishes
-// provisioning for all of them, recording the outcome per peer.
-func (p *portal) syncFrom(ctx context.Context, primary registry.API) error {
-	snap, err := registry.Read(ctx, primary, p.cfg.VPN)
+// sync publishes provisioning for the gateway's peers, recording the
+// outcome per peer.
+func (p *portal) sync(ctx context.Context) error {
+	snap, err := registry.Read(ctx, p.api, p.cfg.VPN)
 	if err != nil {
 		return err
 	}
-	results := map[string][]targetStatus{}
-	record := func(key string, target string, err error, okDetail string) {
-		ts := targetStatus{Target: target, OK: err == nil, Detail: okDetail}
-		if err != nil {
-			ts.Detail = err.Error()
-		}
-		results[key] = append(results[key], ts)
-	}
-	for _, peer := range snap.Peers {
-		record(peer.PublicKey, targetName(p.cfg.Routers[0]), nil, "source of truth")
-	}
-
 	var errs []error
-	for _, r := range p.cfg.Routers[1:] {
-		name := targetName(r)
-		var perPeer map[string]error
-		c, err := p.dial(ctx, r)
-		if err == nil {
-			perPeer, err = registry.Mirror(ctx, c, p.cfg.VPN, snap)
-			c.Close()
-		}
-		if err != nil {
-			errs = append(errs, fmt.Errorf("%s: %w", r.Address, err))
-		}
-		for _, peer := range snap.Peers {
-			perr, done := perPeer[peer.PublicKey]
-			switch {
-			case perr != nil:
-				errs = append(errs, fmt.Errorf("%s: %s: %w", r.Address, peer.Name, perr))
-				record(peer.PublicKey, name, perr, "")
-			case !done && err != nil:
-				record(peer.PublicKey, name, err, "")
-			default:
-				record(peer.PublicKey, name, nil, "in sync")
-			}
-		}
-	}
-
 	perPeer, err := p.publish(ctx, snap)
 	if err != nil {
 		errs = append(errs, err)
 	}
+	now := time.Now()
+	status := make(map[string]peerStatus, len(snap.Peers))
 	for _, peer := range snap.Peers {
 		ts, ok := perPeer[peer.PublicKey]
 		if !ok {
@@ -490,13 +432,9 @@ func (p *portal) syncFrom(ctx context.Context, primary registry.API) error {
 		if !ts.OK {
 			errs = append(errs, fmt.Errorf("fastly: %s: %s", peer.Name, ts.Detail))
 		}
-		results[peer.PublicKey] = append(results[peer.PublicKey], ts)
-	}
-
-	now := time.Now()
-	status := make(map[string]peerStatus, len(results))
-	for key, targets := range results {
-		status[key] = peerStatus{Targets: targets, At: now}
+		status[peer.PublicKey] = peerStatus{Targets: []targetStatus{
+			{Target: "gateway", OK: true, Detail: "source of truth"}, ts,
+		}, At: now}
 	}
 	p.statusMu.Lock()
 	p.status = status
@@ -517,9 +455,9 @@ func (p *portal) publish(ctx context.Context, snap *registry.Snapshot) (map[stri
 	if p.dict == nil {
 		return nil, errors.New("not configured (FASTLY_API_TOKEN is not set)")
 	}
-	serverKey, err := wgtypes.ParseKey(snap.Server["private-key"])
+	serverKey, err := p.serverKey(snap)
 	if err != nil {
-		return nil, fmt.Errorf("reading %s private key (does the API user have the sensitive policy?): %w", p.cfg.VPN.Interface, err)
+		return nil, err
 	}
 	items, err := p.dict.Items(ctx)
 	if err != nil {
@@ -536,7 +474,7 @@ func (p *portal) publish(ctx context.Context, snap *registry.Snapshot) (map[stri
 			continue
 		}
 		if cfg == nil {
-			results[peer.PublicKey] = targetStatus{OK: true, Detail: "nothing to publish (disabled or no address)"}
+			results[peer.PublicKey] = targetStatus{OK: true, Detail: "nothing to publish (no address)"}
 			continue
 		}
 		key := p.cfg.Fastly.KeyPrefix + provision.BlobName(pub)

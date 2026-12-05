@@ -1,6 +1,6 @@
 // foxden-vpn-portal lets users register and manage their own VPN devices.
 //
-// It is management only: the routers' wg-vpn peer table is the database and
+// It is management only: the gateway's wg-vpn peers are the database and
 // the CDN serves provisioning, so neither this portal nor Kanidm being down
 // affects existing devices. Only changes need them.
 package main
@@ -23,7 +23,8 @@ import (
 	"github.com/FoxDenHome/core/vpn/internal/fastly"
 	"github.com/FoxDenHome/core/vpn/internal/provision"
 	"github.com/FoxDenHome/core/vpn/internal/registry"
-	"github.com/FoxDenHome/core/vpn/internal/routeros"
+	"github.com/FoxDenHome/core/vpn/internal/unifi"
+	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 )
 
 type Config struct {
@@ -33,9 +34,9 @@ type Config struct {
 		Issuer   string `json:"issuer"`
 		ClientID string `json:"client_id"`
 	} `json:"oidc"`
-	// Routers[0] is the source of truth; the rest mirror it.
-	Routers []routeros.Router `json:"routers"`
-	Fastly  struct {
+	// UniFi is the console whose wg-vpn peers are the source of truth.
+	UniFi  unifi.Config `json:"unifi"`
+	Fastly struct {
 		ServiceID  string `json:"service_id"`
 		Dictionary string `json:"dictionary"`
 		KeyPrefix  string `json:"key_prefix"`
@@ -59,21 +60,19 @@ func defaultConfig() Config {
 	c.ReconcileInterval = "5m"
 	c.PKINIT.Realm = "FOXDEN.NETWORK"
 	c.PKINIT.Validity = "24h"
+	c.UniFi = unifi.Config{Host: "unifi.foxden.network", Username: "vpn-portal"}
 	c.VPN = registry.Settings{
-		Interface:        "wg-vpn",
+		Network:          "wg-vpn",
+		MTU:              1280,
 		Pool:             netip.MustParsePrefix("10.100.10.0/24"),
 		IPv6Base:         netip.MustParseAddr("fd2c:f4cb:63be::"),
 		Host:             "vpn.foxden.network",
 		DNSDomains:       []string{"foxden.network", "10.in-addr.arpa", "e.b.3.6.b.c.4.f.c.2.d.f.ip6.arpa"},
 		InternalPrefixes: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("fd2c:f4cb:63be::/48")},
-		// Networks (the router VLANs) come from the config, see vpn-portal.nix
+		// Networks (the gateway's VLANs) come from the config, see vpn-portal.nix
 		StaticNetworks: []provision.Network{{
 			Name:     "s2s",
 			Prefixes: []netip.Prefix{netip.MustParsePrefix("10.99.0.0/16"), netip.MustParsePrefix("fd2c:f4cb:63be::a63:0/112")},
-		}, {
-			// Every subnet the routers can hand a container (mikrotik/configure/util.py)
-			Name:     "containers",
-			Prefixes: []netip.Prefix{netip.MustParsePrefix("172.17.0.0/16"), netip.MustParsePrefix("fd2c:f4cb:63be::ac11:0/112")},
 		}},
 	}
 	return c
@@ -91,13 +90,19 @@ func main() {
 	if err := json.Unmarshal(b, &cfg); err != nil {
 		log.Fatalf("%s: %v", *configPath, err)
 	}
-	if len(cfg.Routers) == 0 {
-		log.Fatal("no routers configured")
-	}
 	// Secrets come from the environment (a sops EnvironmentFile).
-	password := os.Getenv("ROUTEROS_PASSWORD")
-	for i := range cfg.Routers {
-		cfg.Routers[i].Password = password
+	cfg.UniFi.Password = os.Getenv("UNIFI_PASSWORD")
+	api, err := unifi.New(cfg.UniFi)
+	if err != nil {
+		log.Fatalf("unifi: %v", err)
+	}
+	var wgKey wgtypes.Key
+	if s := os.Getenv("WG_VPN_PRIVATE_KEY"); s != "" {
+		if wgKey, err = wgtypes.ParseKey(s); err != nil {
+			log.Fatalf("WG_VPN_PRIVATE_KEY: %v", err)
+		}
+	} else {
+		log.Print("WG_VPN_PRIVATE_KEY not set: provisioning cannot be sealed")
 	}
 	interval, err := time.ParseDuration(cfg.ReconcileInterval)
 	if err != nil {
@@ -116,7 +121,8 @@ func main() {
 
 	p := &portal{
 		cfg:     cfg,
-		dial:    dialRouter,
+		api:     api,
+		wgKey:   wgKey,
 		cookies: &signer{key: sessionKey, secure: strings.HasPrefix(cfg.PublicURL, "https://")},
 	}
 	if token := os.Getenv("FASTLY_API_TOKEN"); token != "" {

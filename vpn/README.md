@@ -10,10 +10,10 @@ A WireGuard client manager for macOS and Linux, plus a small self-service portal
 ## How it fits together
 
 ```
- laptop                                   islandfox                         routers
-┌──────────────────────┐   Kanidm login  ┌───────────────────┐  RouterOS   ┌──────────────────┐
-│ tray ──unix socket── │ ──────────────▶ │ foxden-vpn-portal │ ──API:8728─▶│ router (primary) │
-│        foxden-vpnd   │                 └─────────┬─────────┘             │ router-backup    │
+ laptop                                   islandfox                         gateway
+┌──────────────────────┐   Kanidm login  ┌───────────────────┐  UniFi API  ┌──────────────────┐
+│ tray ──unix socket── │ ──────────────▶ │ foxden-vpn-portal │ ──HTTPS────▶│ UniFi console    │
+│        foxden-vpnd   │                 └─────────┬─────────┘             │ (unifi)          │
 │          │     ▲     │                           │ Fastly API            │  wg-vpn peers =  │
 │          │     │     │                           ▼                       │  the database    │
 │          │     └─────┼──── GET blob ───── cdn.foxden.network             └────────▲─────────┘
@@ -21,27 +21,27 @@ A WireGuard client manager for macOS and Linux, plus a small self-service portal
 └──────────────────────┘
 ```
 
-**The routers' `wg-vpn` peer table is the only database.** A portal-managed peer is named `<user>-<device>` and carries the comment `vpn-portal owner=<user>`. Its addresses are its `allowed-address`.
+**The gateway's `wg-vpn` peers are the only database.** These are the WireGuard users of the UniFi console's `wg-vpn` server. UniFi peers have no comment field, so a portal-managed peer carries its owner in its name, `<device>@<user>`. `@` appears in neither device names nor user names. Its addresses are the peer's interface addresses (`interface_ip`, `interface_ipv6`). The portal talks to the console like `unifi/` does: a local admin session against the APIs the Network web UI uses, never the cloud.
 
 **Provisioning goes through the CDN, not the portal.** For every peer, the portal publishes a blob to the `vpn_peers` Fastly dictionary at `https://cdn.foxden.network/vpn/peers/<sha256(pubkey)>`. The blob is a NaCl box from the `wg-vpn` server key to the device key; WireGuard keys are plain Curve25519 keys, so no extra key material is involved. It holds everything the client needs:
 
 - its addresses
 - the server key and port
 - DNS servers and domains
-- the per-VLAN prefixes and LAN resolvers, plus static networks such as `s2s` (the sites behind the routers' `wg-s2s` tunnel, 10.99.0.0/16) and `containers` (the routers' container subnets, 172.17.0.0/16)
+- the per-VLAN prefixes and LAN resolvers (each UniFi network's subnets and gateway addresses), plus static networks such as `s2s` (the sites behind the gateway's `wg-s2s` tunnel, 10.99.0.0/16)
 
-Only the device can open its blob, and only the holder of the `wg-vpn` key can have made it. The client pins that public key (`-server-key`).
+Only the device can open its blob, and only the holder of the `wg-vpn` key can have made it. The client pins that public key (`-server-key`). UniFi never hands out a server's private key, so the portal gets it from its secrets (`WG_VPN_PRIVATE_KEY`, the same key as `unifi/secrets/wireguard.yaml`). The portal checks it against the public key the console serves before sealing anything, so a stale key publishes nothing rather than blobs that won't open.
 
 ### What keeps working when things are down
 
 | Down | Effect |
 |---|---|
 | Kanidm | Nobody can register or change devices. Every existing device keeps connecting. |
-| islandfox / the portal | Same as above. Peers live on the routers, blobs live on Fastly, and clients also cache their blob locally. Changes made on the router directly sync to router-backup and the CDN once the portal is back. |
+| islandfox / the portal | Same as above. Peers live on the gateway, blobs live on Fastly, and clients also cache their blob locally. Changes made on the gateway directly reach the CDN once the portal is back. |
 | Fastly | Clients keep their cached configuration. Only never-provisioned devices are stuck. |
-| router | router-backup has the same `wg-vpn` key and a mirrored peer table. |
+| gateway | Nothing connects. The gateway is a single box: there is no backup to fail over to. |
 
-Only changes need Kanidm. As an admin breakglass, you can still add a peer on the router by hand.
+Only changes need Kanidm. As an admin breakglass, you can still add a peer in the UniFi UI (Settings → VPN → VPN Server → wg-vpn) by hand. `unifi/unifi.py` never touches `wg-vpn` peers.
 
 ## Client behaviour
 
@@ -55,7 +55,7 @@ Only changes need Kanidm. As an admin breakglass, you can still add a peer on th
   - that VLAN's own resolver (for example `10.2.0.1`) answers `vpn.foxden.network` with an internal address
 
   The query is bound to the physical interface and bypasses `/etc/hosts`, so a hotel that also uses `10.2.x.x` can't fool it. Detection reruns on every change of network attachment (polled every 2s) and every 30s.
-- **At home the tunnel stays up.** The other VLANs, such as the BMCs on mgmt, are only reachable through it, so they are limited to registered devices. The VLAN you are plugged into is reached directly and never tunneled; the tray marks it "you are here". The VPN subnet is not tunneled at home either: the router already routes it, and tunneling it would send replies to other VPN clients into the tunnel with a LAN source address, which the router drops. At home the tunnel always runs as split, even with Full Tunnel selected, and uses the internal endpoint the home resolver returned (`10.2.1.1`). That endpoint may lie in a tunneled VLAN, for example when you are on mgmt; the tunnel's own packets bypass the tunnel either way.
+- **At home the tunnel stays up.** The other VLANs, such as the BMCs on mgmt, are only reachable through it, so they are limited to registered devices. The VLAN you are plugged into is reached directly and never tunneled; the tray marks it "you are here". The VPN subnet is not tunneled at home either: the gateway already routes it, and tunneling it would send replies to other VPN clients into the tunnel with a LAN source address, which the gateway drops. At home the tunnel always runs as split, even with Full Tunnel selected, and uses the internal endpoint the home resolver returned (`10.2.0.1`). That endpoint may lie in a tunneled VLAN, for example when you are on mgmt; the tunnel's own packets bypass the tunnel either way.
 - **Endpoint tracking.** Away from home, `vpn.foxden.network` is re-resolved every 60s and on every network change. Internal answers are dropped: the tunnel's own split DNS returns those. If only internal answers come back, public resolvers are tried, and the last good endpoint is kept. IPv4 candidates come first. If a handshake fails for 20s while traffic is waiting, the client rotates to the next candidate and re-resolves.
 - **Split tunnel** is the default. It routes only the VPN subnet and the enabled VLANs, over IPv4 and IPv6 (ULA and public prefixes), and sets per-domain DNS: `foxden.network` plus the reverse zones. It is on demand: there is no keepalive, so WireGuard only handshakes when traffic needs it. After `-idle-timeout` (5m) without traffic, the session is dropped completely, and the next packet brings it back.
 - **Full tunnel** routes `0.0.0.0/0` and `::/0` and sends all DNS through the tunnel, with a 25s keepalive.
@@ -72,7 +72,7 @@ Only changes need Kanidm. As an admin breakglass, you can still add a peer on th
 `foxden-vpnd status` dumps the daemon state. `foxden-vpnd pubkey` prints the key.
 
 **Kerberos:** once registered, the tray keeps a Kerberos ticket for the device's owner (`user@FOXDEN.NETWORK`) in the desktop session's default credential cache, so SMB works without a password: Dolphin/gvfs `smb://nas.foxden.network` or `mount.cifs -o sec=krb5` on Linux, Finder's **Connect to Server** or `mount_smbfs` on macOS.
-- **How the ticket is obtained:** PKINIT. The tray has its own key in `~/.local/share/foxden-vpn/`. The daemon proves the device to the portal with its WireGuard key, using the same sealed challenge as enrollment, and the portal signs a 24h client certificate for the owner the router has on record. `kinit` then runs with that certificate.
+- **How the ticket is obtained:** PKINIT. The tray has its own key in `~/.local/share/foxden-vpn/`. The daemon proves the device to the portal with its WireGuard key, using the same sealed challenge as enrollment, and the portal signs a 24h client certificate for the owner the gateway has on record. `kinit` then runs with that certificate.
 - **Revocation:** removing or replacing a device in the portal stops new certificates, and the last one expires within a day.
 - **Renewal:** tickets renew every 18h, and "Get New Ticket" in the **Kerberos (SMB)** submenu renews immediately.
 - **Requirements:** `kinit` from krb5 on Linux. macOS uses its own Heimdal `/usr/bin/kinit` (never one from Homebrew or Nix, whose cache the SMB client would not read), with an RSA session key. The tray sets the per-user default `org.h5l.hx509 AllowHX509Validation`, because otherwise Apple's Heimdal checks the KDC's certificate only against the keychain's CAs and ignores the PKINIT CA it is given. The KDC is found through the `_kerberos` SRV records, so the device needs the VPN or the LAN.
@@ -108,7 +108,7 @@ foxden-vpnd expose -name demo http 8080  # ask for https://demo.tunnel.f0x.es
 
 - **http:** the edge terminates TLS with a `*.tunnel.f0x.es` certificate and passes the plain bytes on, so the port normally serves HTTP/1.1. Plain HTTP is redirected to HTTPS.
 - **tcp:** a random port in 30000-30199, passed through as is.
-- **How it connects:** the edge's control service is not reachable from the internet, so the VPN has to be up. The device's configuration says where it is: port 4443 on the edge's LAN addresses, reached through the tunnel like the rest of lan, or directly at home. The CLI connects over QUIC and carries every public connection as a stream of that one connection, so the routers never change per tunnel. Each line it prints is one incoming connection, with the client's real address.
+- **How it connects:** the edge's control service is not reachable from the internet, so the VPN has to be up. The device's configuration says where it is: port 4443 on the edge's LAN addresses, reached through the tunnel like the rest of lan, or directly at home. The CLI connects over QUIC and carries every public connection as a stream of that one connection, so the gateway never changes per tunnel. Each line it prints is one incoming connection, with the client's real address.
 - **Who may:** the CLI runs as you and connects the streams itself; the daemon only vouches for the device. It proves the device to the portal with the WireGuard key, as for Kerberos, and hands the CLI a ticket that is good for 2 minutes. The edge asks the portal whose ticket it is. Up to 10 tunnels per device.
 - **Lifetime:** a tunnel lasts as long as the CLI. If the connection drops, the CLI reconnects and gets the same name or port back: a closed tunnel's address stays reserved for its device for 10 minutes. Removing or disabling the device closes its tunnels within 5 minutes.
 - **From the tray:** **Expose Local Port** lists the ports listening on this machine, with the owning process where it is one of yours (`/proc` on Linux, `lsof` on macOS). Ports in the kernel's ephemeral range are left out, because they belong to helpers such as an IDE's. Clicking one, or **Other Target…** for any port or `host:port`, opens a form to choose HTTPS or TCP. For HTTPS you can give a name; for TCP, a public port picked from the edge's range. Either is random if left at its default. Well-known non-HTTP ports such as 22 start out as TCP. The form is a Kirigami window on Linux and an `NSAlert` on macOS. The address is copied to the clipboard once the tunnel is up. Each published port then gets its own menu item below, showing where it forwards to, its state, its connection counts and the last client, with **Copy Address**, **Open in Browser** and **Disconnect**. The tunnels run in the tray, so quitting it closes them. When the tray restarts into a new version, it hands them over and they come back under the same addresses.
@@ -140,17 +140,13 @@ Nix: `pkgs.foxden-vpn` (`nix/packages/foxden-vpn`) contains `foxden-vpnd` (daemo
 ## One-time server setup
 
 1. **Fastly:** `cdn/cdn.py apply`. This creates the `vpn_peers` dictionary and the VCL that serves it. `cdn/` only owns the dictionary; its items belong to the portal.
-2. **RouterOS user**, on both `router` and `router-backup`. The password must be the same on both. `sensitive` is needed to read the `wg-vpn` private key for sealing blobs, and `address` restricts logins to the portal host.
-
-   ```
-   /user group add name=vpn-portal policy=api,read,write,sensitive
-   /user add name=vpn-portal group=vpn-portal address=10.2.11.40/32,fd2c:f4cb:63be:2::b28/128 password=...
-   ```
+2. **UniFi user:** on the console (UniFi OS → Admins & Users), a local-access-only admin `vpn-portal` that may administer the Network app. It needs to read networks and to change the `wg-vpn` server's peers. The portal reaches the console at `unifi.foxden.network` (option `unifiHost`), and the system CAs verify its Let's Encrypt certificate.
 
 3. **Secrets:** add a `foxden-vpn-portal` entry to `nix/secrets/islandfox.yaml`, in EnvironmentFile format:
 
    ```
-   ROUTEROS_PASSWORD=...
+   UNIFI_PASSWORD=...     # the vpn-portal admin's
+   WG_VPN_PRIVATE_KEY=... # wg-vpn's private key, WG_VPN_PRIVATE_KEY in unifi/secrets/wireguard.yaml
    FASTLY_API_TOKEN=...   # a token with global scope on the cdn.foxden.network service
    SESSION_SECRET=...     # any long random string; if unset, sessions reset on restart
    ```
@@ -161,7 +157,7 @@ Nix: `pkgs.foxden-vpn` (`nix/packages/foxden-vpn`) contains `foxden-vpnd` (daemo
 
 `foxden-vpn-edge` runs on islandfox as host `tunnel` (`tunnel.f0x.es`, 10.2.11.43; `nix/modules/nixos/services/auth/vpn-edge.nix`).
 
-- **Routing:** foxIngress sends `tunnel.f0x.es` and `_.tunnel.f0x.es` (every name below it) to the edge's PROXY ports 81/444. The routers forward TCP 30000-30199 to it directly. `*.tunnel.f0x.es` is a CNAME to `tunnel.f0x.es`, whose address dyndns keeps current. On the LAN, the routers answer `tunnel.f0x.es` and every name below it with the edge's internal addresses (`match-subdomain`, `INTERNAL_SUBDOMAIN_HOSTS` in `mikrotik/configure/dns.py`), not the prefix-translated public IPv6 address.
+- **Routing:** foxIngress sends `tunnel.f0x.es` and `_.tunnel.f0x.es` (every name below it) to the edge's PROXY ports 81/444. The gateway forwards TCP 30000-30199 to it directly (port forwards from nix, `unifi/unifi.py`). `*.tunnel.f0x.es` is a CNAME to `tunnel.f0x.es`, whose address dyndns keeps current. On the LAN, the gateway answers `tunnel.f0x.es` with the edge's internal addresses. UniFi takes no wildcards, so the names below it resolve through public DNS (see `unifi/README.md`).
 - **Control service:** UDP port 4443 (QUIC) is neither forwarded nor behind foxIngress. VPN clients reach it like any LAN host. The portal puts its location into every device's configuration, along with the TCP port range, which the tray offers in its form.
 - **Certificate:** the wildcard needs DNS-01. `_acme-challenge.tunnel.f0x.es` is a CNAME into the ClouDNS zone `tunnel-f0x-es.acme.foxden.network`, and lego's `cloudns` provider writes the challenge there as an API sub-user that may only edit that zone. The edge picks up renewals by itself.
 
@@ -170,19 +166,19 @@ To set it up:
 1. `dns/dns.py apply --only cloudns`, which creates the CNAME, the ACME zone and the wildcard CNAME `*.tunnel.f0x.es` → `tunnel.f0x.es`.
 2. `dns/acme-subusers.sh`, which makes the API sub-user for `tunnel-f0x-es.acme.foxden.network` and writes it into the `foxden-vpn-edge-acme` entry of `nix/secrets/islandfox.yaml`.
 
-3. Run `mikrotik/configure.py`, which pushes the port forwards, foxIngress and dyndns. The dyndns script skips TXT records.
+3. Run `unifi/unifi.py apply`: its `portforwards` and `dns` sections cover the port forwards and the LAN name, `apps` covers foxIngress.
 4. Deploy islandfox.
 
 ### Existing peers
 
-Peers created by hand (`fennec`, `capefox`, …) have no owner, so no one sees them in the portal. They still get provisioning blobs. To hand one to a user, set `name=<user>-<device> comment="vpn-portal owner=<user>"` on the primary router; the portal mirrors it to the backup.
+Peers created by hand (`fennec`, `capefox`, …) have no owner, so no one sees them in the portal. They still get provisioning blobs. To hand one to a user, rename it to `<device>@<user>` in the UniFi UI.
 
 New devices get the first free address in `10.100.10.0/24`. The IPv6 address embeds the IPv4 one: `10.100.10.4` becomes `fd2c:f4cb:63be::a64:a04`. Using an existing device name replaces that device's key and keeps its addresses, which is what a reinstalled laptop wants.
 
 ## Development
 
 ```sh
-make test   # unit tests, including the portal against fake routers and a fake Fastly API
+make test   # unit tests, including the portal against a fake UniFi console and a fake Fastly API
 ```
 
 The Linux tunnel code has been exercised end to end in unprivileged network namespaces (`unshare -rnm`), against a real WireGuard peer. That covered:
@@ -195,4 +191,4 @@ The Linux tunnel code has been exercised end to end in unprivileged network name
 
 The macOS code paths compile but have not been run on a Mac yet.
 
-Note: `mikrotik/foxden-wireguard.conf` predates this and pins an old server key. The current `wg-vpn` key is `h+EFbAdOxcqVG1+hglSUam1AaDb2ly80bxBunYGvhWU=`.
+The `wg-vpn` server key is `h+EFbAdOxcqVG1+hglSUam1AaDb2ly80bxBunYGvhWU=`.

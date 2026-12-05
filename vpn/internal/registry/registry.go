@@ -1,7 +1,8 @@
-// Package registry treats the routers' wg-vpn peer table as the database of
-// VPN devices: ownership lives in the peer comment, addresses in
-// allowed-address. Nothing else stores state, so the VPN keeps working with
-// the portal (or Kanidm) down.
+// Package registry treats the gateway's wg-vpn peers (WireGuard users of the
+// UniFi console) as the database of VPN devices: ownership lives in the peer
+// name (<device>@<owner>), addresses in the peer's interface addresses.
+// Nothing else stores state, so the VPN keeps working with the portal (or
+// Kanidm) down.
 package registry
 
 import (
@@ -12,29 +13,26 @@ import (
 	"net/netip"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/FoxDenHome/core/vpn/internal/provision"
-	"github.com/FoxDenHome/core/vpn/internal/routeros"
+	"github.com/FoxDenHome/core/vpn/internal/unifi"
 )
 
-const (
-	pathWireGuard = "/interface/wireguard"
-	pathPeers     = "/interface/wireguard/peers"
-	ownerPrefix   = "vpn-portal owner="
-)
-
-// API is the subset of a RouterOS connection the registry needs.
+// API is the subset of the UniFi client the registry needs.
 type API interface {
-	Print(ctx context.Context, path string, query routeros.Row) ([]routeros.Row, error)
-	Add(ctx context.Context, path string, attrs routeros.Row) error
-	Set(ctx context.Context, path, id string, attrs routeros.Row) error
-	Remove(ctx context.Context, path, id string) error
+	Networks(ctx context.Context) ([]unifi.Network, error)
+	Peers(ctx context.Context, networkID string) ([]unifi.Peer, error)
+	AddPeer(ctx context.Context, networkID string, p unifi.Peer) error
+	UpdatePeer(ctx context.Context, networkID string, p unifi.Peer) error
+	RemovePeer(ctx context.Context, networkID, id string) error
 }
 
 type Settings struct {
-	Interface string `json:"interface"`
+	// Network is the UniFi WireGuard server devices connect to.
+	Network string `json:"network"`
+	// MTU handed to devices (UniFi doesn't expose its tunnel MTU).
+	MTU int `json:"mtu"`
 	// Pool is where new devices get their IPv4 address; the IPv6 address
 	// embeds it under IPv6Base (10.100.10.4 -> fd2c:f4cb:63be::a64:a04).
 	Pool             netip.Prefix   `json:"pool"`
@@ -42,11 +40,11 @@ type Settings struct {
 	Host             string         `json:"host"`
 	DNSDomains       []string       `json:"dns_domains"`
 	InternalPrefixes []netip.Prefix `json:"internal_prefixes"`
-	// Networks are the VLAN names offered to clients, in display order. Each
-	// maps to interface vlan-<name>, with resolvers on vrrp-<name>-gateway(6).
+	// Networks are the UniFi networks (VLANs) offered to clients, in display
+	// order, with their gateway addresses as resolvers.
 	Networks []string `json:"networks"`
 	// StaticNetworks are offered after Networks with fixed prefixes, for
-	// what is not a router VLAN (e.g. sites behind the wg-s2s tunnel).
+	// what is not a gateway VLAN (e.g. sites behind the wg-s2s tunnel).
 	StaticNetworks []provision.Network `json:"static_networks"`
 	// SMB lists file servers; devices get the shares meant for their owner.
 	SMB []SMBServer `json:"smb"`
@@ -89,19 +87,26 @@ func (set Settings) sharesFor(owner string) []provision.Share {
 type Peer struct {
 	ID        string
 	Name      string
-	Owner     string
+	Owner     string // empty: not managed by the portal (added by hand)
 	PublicKey string
 	Addresses []netip.Prefix
-	Disabled  bool
-	// LastHandshake is RouterOS' "time since", e.g. "1m23s"; empty if never.
-	LastHandshake string
-	raw           routeros.Row
+	raw       unifi.Peer
+}
+
+// Server is the WireGuard server (UniFi network) devices connect to.
+type Server struct {
+	ID        string
+	Name      string
+	PublicKey string
+	Port      int
+	// Addresses are the gateway's on the tunnel, with the tunnel's prefix.
+	Addresses []netip.Prefix
 }
 
 type Snapshot struct {
-	Server routeros.Row
-	Peers  []Peer
-	addrs  map[string][]netip.Prefix
+	Server   Server
+	Peers    []Peer
+	networks map[string]unifi.Network
 }
 
 var deviceName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,30}$`)
@@ -113,27 +118,30 @@ func ValidPublicKey(s string) bool {
 	return err == nil && len(b) == 32
 }
 
-// PeerName is the RouterOS peer name for a user's device.
-func PeerName(owner, device string) string { return owner + "-" + device }
+// PeerName is the gateway's peer name for a user's device. "@" is in neither
+// device nor user names, so the owner can be read back from it.
+func PeerName(owner, device string) string { return device + "@" + owner }
 
 // Device is the user-facing device name of a peer owned via the portal.
-func (p Peer) Device() string { return strings.TrimPrefix(p.Name, p.Owner+"-") }
-
-func parseBool(s string) bool { return s == "true" || s == "yes" }
-
-func parsePeer(r routeros.Row) Peer {
-	p := Peer{
-		ID:            r[".id"],
-		Name:          r["name"],
-		PublicKey:     r["public-key"],
-		Disabled:      parseBool(r["disabled"]),
-		LastHandshake: r["last-handshake"],
-		raw:           r,
+func (p Peer) Device() string {
+	if d, ok := strings.CutSuffix(p.Name, "@"+p.Owner); ok && p.Owner != "" {
+		return d
 	}
-	if o, ok := strings.CutPrefix(r["comment"], ownerPrefix); ok {
-		p.Owner = o
+	return p.Name
+}
+
+func parsePeer(r unifi.Peer) Peer {
+	p := Peer{ID: r.ID, Name: r.Name, PublicKey: r.PublicKey, raw: r}
+	if i := strings.LastIndexByte(r.Name, '@'); i > 0 && ValidDeviceName(r.Name[:i]) {
+		p.Owner = r.Name[i+1:]
 	}
-	for _, a := range strings.Split(r["allowed-address"], ",") {
+	if a, err := netip.ParseAddr(r.InterfaceIP); err == nil {
+		p.Addresses = append(p.Addresses, netip.PrefixFrom(a, a.BitLen()))
+	}
+	if a, err := netip.ParseAddr(r.InterfaceIPv6); err == nil {
+		p.Addresses = append(p.Addresses, netip.PrefixFrom(a, a.BitLen()))
+	}
+	for _, a := range r.AllowedIPs {
 		if pfx, err := netip.ParsePrefix(strings.TrimSpace(a)); err == nil {
 			p.Addresses = append(p.Addresses, pfx)
 		}
@@ -141,38 +149,51 @@ func parsePeer(r routeros.Row) Peer {
 	return p
 }
 
+// subnets parses a network's gateway/prefix addresses.
+func subnets(n unifi.Network) []netip.Prefix {
+	all := []string{n.IPSubnet}
+	// A VLAN's ipv6_subnet only holds when its IPv6 is static (it may linger
+	// after switching to none); a WireGuard server's always does.
+	if n.VPNType != "" || n.IPv6InterfaceType == "static" {
+		all = append(all, n.IPv6Subnet)
+	}
+	var out []netip.Prefix
+	for _, s := range all {
+		if p, err := netip.ParsePrefix(s); err == nil {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 func Read(ctx context.Context, c API, s Settings) (*Snapshot, error) {
-	servers, err := c.Print(ctx, pathWireGuard, routeros.Row{"name": s.Interface})
+	networks, err := c.Networks(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if len(servers) != 1 {
-		return nil, fmt.Errorf("interface %s not found", s.Interface)
+	snap := &Snapshot{networks: map[string]unifi.Network{}}
+	var server *unifi.Network
+	for i, n := range networks {
+		if n.Name == s.Network && n.VPNType == "wireguard-server" {
+			server = &networks[i]
+		}
+		if n.Enabled {
+			snap.networks[n.Name] = n
+		}
 	}
-	peers, err := c.Print(ctx, pathPeers, routeros.Row{"interface": s.Interface})
+	if server == nil {
+		return nil, fmt.Errorf("WireGuard server %s not found", s.Network)
+	}
+	snap.Server = Server{
+		ID: server.ID, Name: server.Name, PublicKey: server.WireGuardPublicKey,
+		Port: server.LocalPort, Addresses: subnets(*server),
+	}
+	peers, err := c.Peers(ctx, server.ID)
 	if err != nil {
 		return nil, err
 	}
-	snap := &Snapshot{Server: servers[0], addrs: map[string][]netip.Prefix{}}
 	for _, r := range peers {
 		snap.Peers = append(snap.Peers, parsePeer(r))
-	}
-	for _, path := range []string{"/ip/address", "/ipv6/address"} {
-		rows, err := c.Print(ctx, path, nil)
-		if err != nil {
-			return nil, err
-		}
-		for _, r := range rows {
-			if parseBool(r["disabled"]) || parseBool(r["invalid"]) {
-				continue
-			}
-			p, err := netip.ParsePrefix(r["address"])
-			// Unresolved from-pool templates (e.g. ::2:0:0:0:1) live in ::/8.
-			if err != nil || p.Addr().IsLinkLocalUnicast() || netip.MustParsePrefix("::/8").Contains(p.Addr()) {
-				continue
-			}
-			snap.addrs[r["interface"]] = append(snap.addrs[r["interface"]], p)
-		}
 	}
 	return snap, nil
 }
@@ -263,9 +284,6 @@ func hosts(ps []netip.Prefix) []netip.Addr {
 
 // Config builds the provisioning handed to p, or nil if it gets none.
 func (s *Snapshot) Config(p Peer, set Settings) *provision.Config {
-	if p.Disabled {
-		return nil
-	}
 	var addrs []netip.Prefix
 	for _, a := range p.Addresses {
 		if a.IsSingleIP() {
@@ -275,19 +293,17 @@ func (s *Snapshot) Config(p Peer, set Settings) *provision.Config {
 	if len(addrs) == 0 {
 		return nil
 	}
-	port, _ := strconv.Atoi(s.Server["listen-port"])
-	mtu, _ := strconv.Atoi(s.Server["mtu"])
-	vpn := s.addrs[set.Interface]
+	vpn := s.Server.Addresses
 	cfg := &provision.Config{
 		Version:   provision.Version,
 		Name:      p.Name,
 		Addresses: addrs,
-		MTU:       mtu,
+		MTU:       set.MTU,
 		Server: provision.Server{
-			PublicKey:    s.Server["public-key"],
-			PresharedKey: p.raw["preshared-key"],
+			PublicKey:    s.Server.PublicKey,
+			PresharedKey: p.raw.PresharedKey,
 			Host:         set.Host,
-			Port:         uint16(port),
+			Port:         uint16(s.Server.Port),
 		},
 		DNS:              provision.DNS{Servers: hosts(vpn), Domains: set.DNSDomains},
 		Shares:           set.sharesFor(p.Owner),
@@ -297,12 +313,15 @@ func (s *Snapshot) Config(p Peer, set Settings) *provision.Config {
 		InternalPrefixes: set.InternalPrefixes,
 	}
 	for _, name := range set.Networks {
-		prefixes := collapse(s.addrs["vlan-"+name])
-		if len(prefixes) == 0 {
+		n, ok := s.networks[name]
+		if !ok {
 			continue
 		}
-		dns := append(hosts(s.addrs["vrrp-"+name+"-gateway"]), hosts(s.addrs["vrrp-"+name+"-gateway6"])...)
-		cfg.Networks = append(cfg.Networks, provision.Network{Name: name, Prefixes: prefixes, DNS: dns})
+		gw := subnets(n)
+		if len(gw) == 0 {
+			continue
+		}
+		cfg.Networks = append(cfg.Networks, provision.Network{Name: name, Prefixes: collapse(gw), DNS: hosts(gw)})
 	}
 	cfg.Networks = append(cfg.Networks, set.StaticNetworks...)
 	return cfg
@@ -310,147 +329,78 @@ func (s *Snapshot) Config(p Peer, set Settings) *provision.Config {
 
 // Upsert registers key as owner's device, replacing the key of an existing
 // device of the same name (keeping its addresses) or allocating new ones.
-// It returns the attributes to write; the caller applies them everywhere.
-func (s *Snapshot) Upsert(set Settings, owner, device, key string) (id string, attrs routeros.Row, err error) {
+// It returns the peer to write (no ID: a new one).
+func (s *Snapshot) Upsert(set Settings, owner, device, key string) (unifi.Peer, error) {
 	if !ValidDeviceName(device) {
-		return "", nil, errors.New("device names are 1-31 lowercase letters, digits and dashes")
+		return unifi.Peer{}, errors.New("device names are 1-31 lowercase letters, digits and dashes")
 	}
 	if !ValidPublicKey(key) {
-		return "", nil, errors.New("that is not a WireGuard public key")
+		return unifi.Peer{}, errors.New("that is not a WireGuard public key")
 	}
 	name := PeerName(owner, device)
 	if other := s.ByKey(key); other != nil && other.Name != name {
 		if other.Owner == owner {
-			return "", nil, fmt.Errorf("this key is already registered as your device %q", other.Device())
+			return unifi.Peer{}, fmt.Errorf("this key is already registered as your device %q", other.Device())
 		}
-		return "", nil, errors.New("this key is already registered to someone else")
+		return unifi.Peer{}, errors.New("this key is already registered to someone else")
 	}
 	if existing := s.ByName(name); existing != nil {
 		if existing.Owner != owner {
-			return "", nil, fmt.Errorf("peer name %q is taken", name)
+			return unifi.Peer{}, fmt.Errorf("peer name %q is taken", name)
 		}
-		return existing.ID, routeros.Row{"public-key": key, "disabled": "false"}, nil
+		p := existing.raw
+		p.PublicKey = key
+		return p, nil
 	}
 	v4, v6, err := s.NextAddresses(set)
 	if err != nil {
-		return "", nil, err
+		return unifi.Peer{}, err
 	}
-	return "", routeros.Row{
-		"interface":       set.Interface,
-		"name":            name,
-		"comment":         ownerPrefix + owner,
-		"public-key":      key,
-		"allowed-address": v4.String() + "," + v6.String(),
-		"responder":       "true",
+	return unifi.Peer{
+		Name:          name,
+		PublicKey:     key,
+		InterfaceIP:   v4.Addr().String(),
+		InterfaceIPv6: v6.Addr().String(),
+		AllowedIPs:    []string{},
 	}, nil
 }
 
 // Enroll is Upsert for a device that proved it holds key. If the key is on
 // another of the owner's devices, it moves there: that entry is removed
 // (removeID), which is how a misclicked registration is fixed. The caller
-// removes first, then applies, since RouterOS refuses duplicate keys.
-func (s *Snapshot) Enroll(set Settings, owner, device, key string) (removeID, id string, attrs routeros.Row, err error) {
+// removes first, then applies, since keys must be unique.
+func (s *Snapshot) Enroll(set Settings, owner, device, key string) (removeID string, peer unifi.Peer, err error) {
 	name := PeerName(owner, device)
 	other := s.ByKey(key)
 	if other == nil || other.Name == name {
-		id, attrs, err = s.Upsert(set, owner, device, key)
-		return "", id, attrs, err
+		peer, err = s.Upsert(set, owner, device, key)
+		return "", peer, err
 	}
 	if other.Owner != owner {
-		return "", "", nil, errors.New("this key is already registered to someone else")
+		return "", unifi.Peer{}, errors.New("this key is already registered to someone else")
 	}
 	rest := *s
 	rest.Peers = slices.DeleteFunc(slices.Clone(s.Peers), func(p Peer) bool { return p.ID == other.ID })
-	id, attrs, err = rest.Upsert(set, owner, device, key)
+	peer, err = rest.Upsert(set, owner, device, key)
 	if err != nil {
-		return "", "", nil, err
+		return "", unifi.Peer{}, err
 	}
-	return other.ID, id, attrs, nil
+	return other.ID, peer, nil
 }
 
-// SyncFields are mirrored from the primary router to the others.
-var SyncFields = []string{"name", "comment", "public-key", "preshared-key", "allowed-address", "responder", "disabled"}
-
-// Mirror makes c's peers on the interface match primary. Rows are matched by
-// name first (unique in RouterOS, and stable when a device's key is replaced),
-// then by public key (stable when a peer is renamed). Strays are removed
-// before anything is added so names and keys are free again.
-//
-// It returns the outcome for each primary peer, keyed by public key, plus any
-// error not tied to one of them.
-func Mirror(ctx context.Context, c API, set Settings, primary *Snapshot) (map[string]error, error) {
-	rows, err := c.Print(ctx, pathPeers, routeros.Row{"interface": set.Interface})
-	if err != nil {
-		return nil, err
+// Apply writes peer to the server: an update if it has an ID, else an add.
+func (s *Snapshot) Apply(ctx context.Context, c API, peer unifi.Peer) error {
+	if peer.ID == "" {
+		return c.AddPeer(ctx, s.Server.ID, peer)
 	}
-	byName, byKey := map[string]routeros.Row{}, map[string]routeros.Row{}
-	for _, r := range rows {
-		byName[r["name"]] = r
-		byKey[r["public-key"]] = r
-	}
-	matched := map[string]bool{}
-	type update struct {
-		key  string
-		cur  routeros.Row // nil: add
-		want routeros.Row
-	}
-	var updates []update
-	for _, p := range primary.Peers {
-		cur := byName[p.Name]
-		if cur == nil || matched[cur[".id"]] {
-			cur = byKey[p.PublicKey]
-		}
-		if cur != nil && matched[cur[".id"]] {
-			cur = nil
-		}
-		if cur != nil {
-			matched[cur[".id"]] = true
-		}
-		// Fields the primary lacks are cleared, unless the backup lacks them too
-		// (older RouterOS may not know e.g. responder).
-		want := routeros.Row{}
-		for _, f := range SyncFields {
-			v, inPrimary := p.raw[f]
-			if _, inCur := cur[f]; inPrimary || inCur {
-				want[f] = v
-			}
-		}
-		updates = append(updates, update{p.PublicKey, cur, want})
-	}
-
-	var errs []error
-	for _, r := range rows {
-		if !matched[r[".id"]] {
-			if err := c.Remove(ctx, pathPeers, r[".id"]); err != nil {
-				errs = append(errs, fmt.Errorf("removing stray peer %s: %w", r["name"], err))
-			}
-		}
-	}
-	results := map[string]error{}
-	for _, u := range updates {
-		if u.cur != nil {
-			results[u.key] = nil
-			if slices.ContainsFunc(SyncFields, func(f string) bool { return u.cur[f] != u.want[f] }) {
-				results[u.key] = c.Set(ctx, pathPeers, u.cur[".id"], u.want)
-			}
-		}
-	}
-	for _, u := range updates {
-		if u.cur == nil {
-			u.want["interface"] = set.Interface
-			results[u.key] = c.Add(ctx, pathPeers, u.want)
-		}
-	}
-	return results, errors.Join(errs...)
+	return c.UpdatePeer(ctx, s.Server.ID, peer)
 }
 
-func Apply(ctx context.Context, c API, id string, attrs routeros.Row) error {
-	if id == "" {
-		return c.Add(ctx, pathPeers, attrs)
-	}
-	return c.Set(ctx, pathPeers, id, attrs)
+func (s *Snapshot) Remove(ctx context.Context, c API, id string) error {
+	return c.RemovePeer(ctx, s.Server.ID, id)
 }
 
-func Remove(ctx context.Context, c API, id string) error {
-	return c.Remove(ctx, pathPeers, id)
+// Describe lists a peer's addresses, for messages.
+func Describe(peer unifi.Peer) string {
+	return strings.Join(slices.DeleteFunc([]string{peer.InterfaceIP, peer.InterfaceIPv6}, func(s string) bool { return s == "" }), ", ")
 }

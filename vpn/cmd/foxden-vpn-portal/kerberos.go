@@ -26,7 +26,7 @@ import (
 // certificate for its owner, so the owner's desktop session can get Kerberos
 // tickets (for SMB) without a password. The device proves it holds its
 // WireGuard key with the same sealed challenge as enrollment; ownership comes
-// from the router's peer table, so removing a device stops new certificates.
+// from the gateway's peer table, so removing a device stops new certificates.
 
 const pkinitChallengeTTL = 2 * time.Minute
 
@@ -93,12 +93,13 @@ func (p *portal) deviceChallenge(w http.ResponseWriter, r *http.Request) {
 	}
 	snap, err := p.readPrimary(r.Context())
 	if err != nil {
-		writeAPIJSON(w, http.StatusServiceUnavailable, apiError{"cannot reach the router"})
+		writeAPIJSON(w, http.StatusServiceUnavailable, apiError{"cannot reach the gateway"})
 		return
 	}
-	serverKey, err := wgtypes.ParseKey(snap.Server["private-key"])
+	serverKey, err := p.serverKey(snap)
 	if err != nil {
-		writeAPIJSON(w, http.StatusInternalServerError, apiError{"cannot read the VPN server key"})
+		log.Print(err)
+		writeAPIJSON(w, http.StatusInternalServerError, apiError{"cannot use the VPN server key"})
 		return
 	}
 	sealed, secret, err := provision.NewChallenge(serverKey, pub)
@@ -156,14 +157,12 @@ func pkinitKey(b64 string) (any, error) {
 	return pub, nil
 }
 
-// activePeer is the registered, enabled and owned peer holding key.
+// activePeer is the registered and owned peer holding key.
 func activePeer(snap *registry.Snapshot, key string) (*registry.Peer, error) {
 	peer := snap.ByKey(key)
 	switch {
 	case peer == nil:
 		return nil, errors.New("this device is not registered")
-	case peer.Disabled:
-		return nil, errors.New("this device is disabled")
 	case peer.Owner == "":
 		return nil, errors.New("this device has no owner; register it through the portal")
 	}
@@ -192,7 +191,7 @@ func (p *portal) kerberosCert(w http.ResponseWriter, r *http.Request) {
 	}
 	snap, err := p.readPrimary(r.Context())
 	if err != nil {
-		writeAPIJSON(w, http.StatusServiceUnavailable, apiError{"cannot reach the router"})
+		writeAPIJSON(w, http.StatusServiceUnavailable, apiError{"cannot reach the gateway"})
 		return
 	}
 	peer, err := activePeer(snap, tok.Key)

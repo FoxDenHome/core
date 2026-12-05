@@ -1,10 +1,8 @@
 package main
 
 import (
-	"context"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"html"
 	"io"
 	"net/http"
@@ -18,7 +16,6 @@ import (
 	"github.com/FoxDenHome/core/vpn/internal/fastly"
 	"github.com/FoxDenHome/core/vpn/internal/provision"
 	"github.com/FoxDenHome/core/vpn/internal/registry/registrytest"
-	"github.com/FoxDenHome/core/vpn/internal/routeros"
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 )
 
@@ -62,31 +59,23 @@ type harness struct {
 	t       *testing.T
 	p       *portal
 	srv     *httptest.Server
-	primary *registrytest.Router
-	backup  *registrytest.Router
+	primary *registrytest.Console
 	cdn     *fakeFastly
 }
 
 func newHarness(t *testing.T) *harness {
-	h := &harness{t: t, primary: registrytest.New(), backup: registrytest.New(), cdn: &fakeFastly{items: map[string]string{}}}
-	// Both routers share the wg-vpn key, like router and router-backup.
-	h.backup.Tables["/interface/wireguard"] = h.primary.Tables["/interface/wireguard"]
+	h := &harness{t: t, primary: registrytest.New(), cdn: &fakeFastly{items: map[string]string{}}}
 	fastlySrv := httptest.NewServer(h.cdn)
 	t.Cleanup(fastlySrv.Close)
 
 	cfg := defaultConfig()
-	cfg.Routers = []routeros.Router{{Address: "primary"}, {Address: "backup"}}
 	cfg.Fastly.ServiceID = "svc"
 	h.p = &portal{
 		cfg:     cfg,
 		cookies: &signer{key: []byte("test")},
 		dict:    &fastly.Dictionary{BaseURL: fastlySrv.URL, ServiceID: "svc", Name: "vpn_peers"},
-		dial: func(_ context.Context, r routeros.Router) (conn, error) {
-			if r.Address == "primary" {
-				return h.primary, nil
-			}
-			return h.backup, nil
-		},
+		api:     h.primary,
+		wgKey:   h.primary.ServerKey,
 	}
 	h.srv = httptest.NewServer(h.p.routes())
 	t.Cleanup(h.srv.Close)
@@ -133,18 +122,17 @@ func (h *harness) blobFor(priv wgtypes.Key) *provision.Config {
 		return nil
 	}
 	blob, _ := base64.StdEncoding.DecodeString(v)
-	server, _ := wgtypes.ParseKey(h.primary.Tables["/interface/wireguard"][0]["public-key"])
-	cfg, err := provision.Open(blob, priv, server)
+	cfg, err := provision.Open(blob, priv, h.primary.ServerKey.PublicKey())
 	if err != nil {
 		h.t.Fatalf("published blob does not open for its device: %v", err)
 	}
 	return cfg
 }
 
-func peerNames(r *registrytest.Router) []string {
+func peerNames(r *registrytest.Console) []string {
 	var out []string
-	for _, row := range r.Tables["/interface/wireguard/peers"] {
-		out = append(out, row["name"])
+	for _, p := range r.List {
+		out = append(out, p.Name)
 	}
 	return out
 }
@@ -155,15 +143,12 @@ func TestRegisterOverwriteDelete(t *testing.T) {
 	dev1, _ := wgtypes.GeneratePrivateKey()
 
 	resp := h.post(c, "/devices", url.Values{"csrf": {csrf}, "name": {"laptop"}, "pubkey": {dev1.PublicKey().String()}})
-	if msg, errMsg := flash(resp); errMsg != "" || !strings.Contains(msg, "10.100.10.1/32") || strings.Contains(msg, "could not be updated") {
+	if msg, errMsg := flash(resp); errMsg != "" || !strings.Contains(msg, "10.100.10.1, fd2c:f4cb:63be::a64:a01") || strings.Contains(msg, "could not be updated") {
 		t.Fatalf("register: msg=%q err=%q", msg, errMsg)
 	}
 	cfg := h.blobFor(dev1)
-	if cfg == nil || cfg.Name != "dori-laptop" || cfg.Addresses[0].String() != "10.100.10.1/32" {
+	if cfg == nil || cfg.Name != "laptop@dori" || cfg.Addresses[0].String() != "10.100.10.1/32" {
 		t.Fatalf("provisioning not published correctly: %+v", cfg)
-	}
-	if got := peerNames(h.backup); len(got) != 1 || got[0] != "dori-laptop" {
-		t.Fatalf("backup router not mirrored: %v", got)
 	}
 
 	// Reinstalled laptop: same name, new key, same address; old blob withdrawn.
@@ -175,8 +160,8 @@ func TestRegisterOverwriteDelete(t *testing.T) {
 	if h.blobFor(dev1) != nil {
 		t.Fatal("old key's provisioning is still published")
 	}
-	if rows := h.backup.Tables["/interface/wireguard/peers"]; len(rows) != 1 || rows[0]["public-key"] != dev2.PublicKey().String() {
-		t.Fatalf("backup router did not get the new key: %v", rows)
+	if rows := h.primary.List; len(rows) != 1 || rows[0].PublicKey != dev2.PublicKey().String() {
+		t.Fatalf("gateway did not get the new key: %v", rows)
 	}
 	if cfg := h.blobFor(dev2); cfg == nil || cfg.Addresses[0].String() != "10.100.10.1/32" {
 		t.Fatalf("overwrite did not keep the address: %+v", cfg)
@@ -197,7 +182,7 @@ func TestRegisterOverwriteDelete(t *testing.T) {
 	if _, errMsg := flash(resp); errMsg != "" {
 		t.Fatal(errMsg)
 	}
-	if len(peerNames(h.primary)) != 0 || len(peerNames(h.backup)) != 0 || h.blobFor(dev2) != nil {
+	if len(peerNames(h.primary)) != 0 || h.blobFor(dev2) != nil {
 		t.Fatal("delete did not propagate")
 	}
 }
@@ -221,7 +206,7 @@ func TestRequiresSessionAndCSRF(t *testing.T) {
 		t.Fatalf("forged csrf: %d", resp.StatusCode)
 	}
 	if len(peerNames(h.primary)) != 0 {
-		t.Fatal("rejected request still changed the router")
+		t.Fatal("rejected request still changed the gateway")
 	}
 }
 
@@ -249,14 +234,6 @@ func TestIndexPrefillsFromTray(t *testing.T) {
 	}
 }
 
-// failingRouter rejects every write, like a router-backup that is out of reach
-// for changes.
-type failingRouter struct{ *registrytest.Router }
-
-func (f failingRouter) Add(context.Context, string, routeros.Row) error {
-	return errors.New("failure: simulated")
-}
-
 func TestSyncStatus(t *testing.T) {
 	h := newHarness(t)
 	c, csrf := h.client("dori")
@@ -275,50 +252,52 @@ func TestSyncStatus(t *testing.T) {
 	for _, ts := range st.Targets {
 		names = append(names, ts.Target)
 	}
-	if strings.Join(names, ",") != "primary,backup,Fastly" {
+	if strings.Join(names, ",") != "gateway,Fastly" {
 		t.Fatalf("targets = %v", names)
 	}
 
-	// Backup refuses writes: only its entry turns bad, and the page says so.
-	backup := h.backup
-	h.p.dial = func(_ context.Context, r routeros.Router) (conn, error) {
-		if r.Address == "primary" {
-			return h.primary, nil
-		}
-		return failingRouter{backup}, nil
-	}
+	// The CDN refuses writes: the new device's Fastly entry turns bad, and
+	// the page says so.
+	h.p.dict.BaseURL = "http://127.0.0.1:1"
 	dev2, _ := wgtypes.GeneratePrivateKey()
-	h.post(c, "/devices", url.Values{"csrf": {csrf}, "name": {"phone"}, "pubkey": {dev2.PublicKey().String()}})
-	st, _ = h.p.peerStatus(dev2.PublicKey().String())
-	if st.OK() || st.Targets[0].OK != true || st.Targets[1].OK || !strings.Contains(st.Targets[1].Detail, "simulated") || !st.Targets[2].OK {
-		t.Fatalf("status with failing backup: %+v", st)
+	resp := h.post(c, "/devices", url.Values{"csrf": {csrf}, "name": {"phone"}, "pubkey": {dev2.PublicKey().String()}})
+	if msg, _ := flash(resp); !strings.Contains(msg, "could not be updated yet") {
+		t.Fatalf("register with the CDN down: %q", msg)
 	}
-	if st, _ := h.p.peerStatus(key); !st.OK() {
-		t.Fatalf("unaffected device turned bad: %+v", st)
+	st, _ = h.p.peerStatus(dev2.PublicKey().String())
+	if st.OK() || !st.Targets[0].OK || st.Targets[1].OK {
+		t.Fatalf("status with the CDN down: %+v", st)
 	}
 
-	resp, err := c.Get(h.srv.URL + "/")
+	resp2, err := c.Get(h.srv.URL + "/")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer resp.Body.Close()
-	body, _ := io.ReadAll(resp.Body)
+	defer resp2.Body.Close()
+	body, _ := io.ReadAll(resp2.Body)
 	page := html.UnescapeString(string(body))
-	if !strings.Contains(page, "Sync status: everything done") || !strings.Contains(page, "Sync status: something is wrong") ||
-		!strings.Contains(page, "failure: simulated") {
+	if !strings.Contains(page, "Sync status: something is wrong") || !strings.Contains(page, "source of truth") {
 		t.Fatal("status icons not rendered")
 	}
 }
 
-func TestTargetName(t *testing.T) {
-	for in, want := range map[string]string{
-		"router.foxden.network:8728":        "router",
-		"router-backup.foxden.network:8728": "router-backup",
-		"10.2.1.1:8728":                     "10.2.1.1",
-		"[fd2c:f4cb:63be:2::101]:8728":      "fd2c:f4cb:63be:2::101",
-	} {
-		if got := targetName(routeros.Router{Address: in}); got != want {
-			t.Errorf("targetName(%q) = %q, want %q", in, got, want)
-		}
+// Provisioning sealed with another key would not open on devices: nothing is
+// published, and nothing already published is withdrawn.
+func TestWrongServerKey(t *testing.T) {
+	h := newHarness(t)
+	h.cdn.items["/vpn/peers/keep"] = "x"
+	h.p.wgKey, _ = wgtypes.GeneratePrivateKey()
+	c, csrf := h.client("dori")
+	dev, _ := wgtypes.GeneratePrivateKey()
+	resp := h.post(c, "/devices", url.Values{"csrf": {csrf}, "name": {"laptop"}, "pubkey": {dev.PublicKey().String()}})
+	if msg, errMsg := flash(resp); errMsg != "" || !strings.Contains(msg, "could not be updated yet") {
+		t.Fatalf("register: msg=%q err=%q", msg, errMsg)
+	}
+	if len(h.cdn.items) != 1 || h.cdn.items["/vpn/peers/keep"] != "x" {
+		t.Fatalf("dictionary changed: %v", h.cdn.items)
+	}
+	st, _ := h.p.peerStatus(dev.PublicKey().String())
+	if st.OK() || !strings.Contains(st.Targets[1].Detail, "WG_VPN_PRIVATE_KEY is for") {
+		t.Fatalf("status: %+v", st)
 	}
 }

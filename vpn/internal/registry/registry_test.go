@@ -3,7 +3,6 @@ package registry
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/netip"
 	"slices"
@@ -12,18 +11,18 @@ import (
 
 	"github.com/FoxDenHome/core/vpn/internal/provision"
 	"github.com/FoxDenHome/core/vpn/internal/registry/registrytest"
-	"github.com/FoxDenHome/core/vpn/internal/routeros"
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 )
 
 func settings() Settings {
 	return Settings{
-		Interface:        "wg-vpn",
+		Network:          "wg-vpn",
+		MTU:              1280,
 		Pool:             netip.MustParsePrefix("10.100.10.0/24"),
 		IPv6Base:         netip.MustParseAddr("fd2c:f4cb:63be::"),
 		Host:             "vpn.foxden.network",
 		InternalPrefixes: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")},
-		Networks:         []string{"mgmt", "lan"},
+		Networks:         []string{"mgmt", "lan", "retro", "missing"},
 		StaticNetworks:   []provision.Network{{Name: "s2s", Prefixes: []netip.Prefix{netip.MustParsePrefix("10.99.0.0/16")}}},
 	}
 }
@@ -33,28 +32,25 @@ func key() string {
 	return k.PublicKey().String()
 }
 
-func adminPeer(f *registrytest.Router, name string, n int) {
-	f.Tables[pathPeers] = append(f.Tables[pathPeers], routeros.Row{
-		".id": fmt.Sprintf("*%d", n), "interface": "wg-vpn", "name": name, "public-key": key(),
-		"allowed-address": fmt.Sprintf("10.100.10.%d/32,fd2c:f4cb:63be::a64:a%02x/128", n, n),
-	})
+func adminPeer(f *registrytest.Console, name string, n int) {
+	f.AddPeerDirect(name, key(), fmt.Sprintf("10.100.10.%d", n), fmt.Sprintf("fd2c:f4cb:63be::a64:a%02x", n))
 }
 
-func upsert(t *testing.T, f *registrytest.Router, owner, device, k string) error {
+func upsert(t *testing.T, f *registrytest.Console, owner, device, k string) error {
 	t.Helper()
 	ctx := context.Background()
 	snap, err := Read(ctx, f, settings())
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, attrs, err := snap.Upsert(settings(), owner, device, k)
+	peer, err := snap.Upsert(settings(), owner, device, k)
 	if err != nil {
 		return err
 	}
-	return Apply(ctx, f, id, attrs)
+	return snap.Apply(ctx, f, peer)
 }
 
-func read(t *testing.T, f *registrytest.Router) *Snapshot {
+func read(t *testing.T, f *registrytest.Console) *Snapshot {
 	t.Helper()
 	snap, err := Read(context.Background(), f, settings())
 	if err != nil {
@@ -67,12 +63,12 @@ func TestUpsertAllocatesFirstFree(t *testing.T) {
 	f := registrytest.New()
 	adminPeer(f, "fennec", 1)
 	adminPeer(f, "capefox", 2)
-	adminPeer(f, "wizzy-laptop", 4)
+	adminPeer(f, "laptop@wizzy", 4)
 
 	if err := upsert(t, f, "dori", "laptop", key()); err != nil {
 		t.Fatal(err)
 	}
-	p := read(t, f).ByName("dori-laptop")
+	p := read(t, f).ByName("laptop@dori")
 	if p == nil || p.Owner != "dori" || p.Device() != "laptop" {
 		t.Fatalf("peer not registered: %+v", p)
 	}
@@ -87,13 +83,13 @@ func TestUpsertOverwritesOwnDevice(t *testing.T) {
 	if err := upsert(t, f, "dori", "laptop", key()); err != nil {
 		t.Fatal(err)
 	}
-	before := read(t, f).ByName("dori-laptop")
+	before := read(t, f).ByName("laptop@dori")
 	newKey := key()
 	if err := upsert(t, f, "dori", "laptop", newKey); err != nil {
 		t.Fatal(err)
 	}
 	snap := read(t, f)
-	after := snap.ByName("dori-laptop")
+	after := snap.ByName("laptop@dori")
 	if len(snap.Peers) != 1 || after.PublicKey != newKey || !slices.Equal(after.Addresses, before.Addresses) {
 		t.Fatalf("overwrite did not keep the device: %+v", snap.Peers)
 	}
@@ -128,14 +124,16 @@ func TestPoolExhaustion(t *testing.T) {
 	set.Pool = netip.MustParsePrefix("10.100.10.0/30") // .1 and .2 only
 	snap := read(t, f)
 	for _, dev := range []string{"a", "b"} {
-		id, attrs, err := snap.Upsert(set, "dori", dev, key())
+		peer, err := snap.Upsert(set, "dori", dev, key())
 		if err != nil {
 			t.Fatal(err)
 		}
-		_ = Apply(context.Background(), f, id, attrs)
+		if err := snap.Apply(context.Background(), f, peer); err != nil {
+			t.Fatal(err)
+		}
 		snap = read(t, f)
 	}
-	if _, _, err := snap.Upsert(set, "dori", "c", key()); err == nil {
+	if _, err := snap.Upsert(set, "dori", "c", key()); err == nil {
 		t.Fatal("pool should be exhausted")
 	}
 }
@@ -146,144 +144,45 @@ func TestConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	snap := read(t, f)
-	cfg := snap.Config(*snap.ByName("dori-laptop"), settings())
+	cfg := snap.Config(*snap.ByName("laptop@dori"), settings())
 	if cfg == nil {
 		t.Fatal("no config")
 	}
 	if err := cfg.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	if len(cfg.Networks) != 2 || cfg.Networks[0].Name != "lan" || cfg.Networks[1].Name != "s2s" { // mgmt is disabled on the router
+	// mgmt is disabled on the console, missing isn't there at all
+	var names []string
+	for _, n := range cfg.Networks {
+		names = append(names, n.Name)
+	}
+	if !slices.Equal(names, []string{"lan", "retro", "s2s"}) {
 		t.Fatalf("networks = %+v", cfg.Networks)
 	}
-	got := fmt.Sprint(cfg.Networks[0].Prefixes, cfg.Networks[0].DNS, cfg.VPNPrefixes, cfg.DNS.Servers)
-	want := "[10.2.0.0/16 2a0e:7d44:f069:a02::/64] [10.2.0.1] [10.100.0.0/16 fd2c:f4cb:63be::a64:0/112] [10.100.0.1 fd2c:f4cb:63be::a64:1]"
+	got := fmt.Sprint(cfg.Networks[0].Prefixes, cfg.Networks[0].DNS, cfg.Networks[1].Prefixes, cfg.VPNPrefixes, cfg.DNS.Servers)
+	want := "[10.2.0.0/16 fd2c:f4cb:63be:2::/64] [10.2.0.1 fd2c:f4cb:63be:2::1] [10.7.0.0/16] [10.100.0.0/20 fd2c:f4cb:63be::a64:0/112] [10.100.0.1 fd2c:f4cb:63be::a64:1]"
 	if got != want {
 		t.Fatalf("got  %s\nwant %s", got, want)
 	}
-}
-
-func TestMirror(t *testing.T) {
-	primary, backup := registrytest.New(), registrytest.New()
-	adminPeer(primary, "fennec", 1)
-	adminPeer(backup, "stray", 9)
-	if err := upsert(t, primary, "dori", "laptop", key()); err != nil {
-		t.Fatal(err)
-	}
-	snap := read(t, primary)
-	backup.Tables[pathPeers] = append(backup.Tables[pathPeers], routeros.Row{
-		".id": "*50", "interface": "wg-vpn", "name": "fennec-old", "public-key": snap.ByName("fennec").PublicKey, "comment": "stale",
-	})
-	backup.Tables[pathPeers] = append(backup.Tables[pathPeers], routeros.Row{
-		".id": "*51", "interface": "wg-s2s", "name": "icefox", "public-key": key(),
-	})
-
-	if err := mirror(context.Background(), backup, settings(), snap); err != nil {
-		t.Fatal(err)
-	}
-	var names []string
-	for _, r := range backup.Tables[pathPeers] {
-		names = append(names, r["name"])
-	}
-	slices.Sort(names)
-	if !slices.Equal(names, []string{"dori-laptop", "fennec", "icefox"}) {
-		t.Fatalf("backup peers = %v", names)
-	}
-	for _, r := range backup.Tables["/interface/wireguard/peers"] {
-		if r["name"] == "fennec" && r["comment"] != "" {
-			t.Fatalf("stale comment not cleared: %q", r["comment"])
-		}
-	}
-	before := len(backup.Ops)
-	if err := mirror(context.Background(), backup, settings(), snap); err != nil {
-		t.Fatal(err)
-	}
-	if len(backup.Ops) != before {
-		t.Fatalf("second mirror was not a no-op: %v", backup.Ops[before:])
+	if cfg.MTU != 1280 || cfg.Server.Port != 13231 || cfg.Server.PublicKey != f.ServerKey.PublicKey().String() {
+		t.Fatalf("server = %+v, mtu %d", cfg.Server, cfg.MTU)
 	}
 }
 
-// Replacing a device's key keeps its name, so the backup row must be updated in
-// place; adding it first collides with the old row's name.
-func TestMirrorKeyReplaced(t *testing.T) {
-	primary, backup := registrytest.New(), registrytest.New()
-	if err := upsert(t, primary, "dori", "fennec", key()); err != nil {
-		t.Fatal(err)
-	}
-	if err := mirror(context.Background(), backup, settings(), read(t, primary)); err != nil {
-		t.Fatal(err)
-	}
-	newKey := key()
-	if err := upsert(t, primary, "dori", "fennec", newKey); err != nil {
-		t.Fatal(err)
-	}
-	backup.Ops = nil
-	if err := mirror(context.Background(), backup, settings(), read(t, primary)); err != nil {
-		t.Fatal(err)
-	}
-	rows := backup.Tables["/interface/wireguard/peers"]
-	if len(rows) != 1 || rows[0]["public-key"] != newKey || !slices.Equal(backup.Ops, []string{"set"}) {
-		t.Fatalf("backup = %v, ops = %v", rows, backup.Ops)
-	}
-}
-
-// A key moving from one peer name to another must not trip over itself either.
-func TestMirrorKeySwap(t *testing.T) {
-	primary, backup := registrytest.New(), registrytest.New()
-	k1, k2 := key(), key()
-	for _, d := range []struct{ dev, k string }{{"a", k1}, {"b", k2}} {
-		if err := upsert(t, primary, "dori", d.dev, d.k); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := mirror(context.Background(), backup, settings(), read(t, primary)); err != nil {
-		t.Fatal(err)
-	}
-	// Remove "a" and give its key to a new device "c" on the primary.
-	snap := read(t, primary)
-	if err := Remove(context.Background(), primary, snap.ByName("dori-a").ID); err != nil {
-		t.Fatal(err)
-	}
-	if err := upsert(t, primary, "dori", "c", k1); err != nil {
-		t.Fatal(err)
-	}
-	if err := mirror(context.Background(), backup, settings(), read(t, primary)); err != nil {
-		t.Fatal(err)
-	}
-	var got []string
-	for _, r := range backup.Tables["/interface/wireguard/peers"] {
-		got = append(got, r["name"]+"="+r["public-key"])
-	}
-	slices.Sort(got)
-	want := []string{"dori-b=" + k2, "dori-c=" + k1}
-	if !slices.Equal(got, want) {
-		t.Fatalf("backup = %v, want %v", got, want)
-	}
-}
-
-// mirror is Mirror with all errors folded into one.
-func mirror(ctx context.Context, c API, set Settings, primary *Snapshot) error {
-	results, err := Mirror(ctx, c, set, primary)
-	errs := []error{err}
-	for _, e := range results {
-		errs = append(errs, e)
-	}
-	return errors.Join(errs...)
-}
-
-func enroll(t *testing.T, f *registrytest.Router, owner, device, k string) error {
+func enroll(t *testing.T, f *registrytest.Console, owner, device, k string) error {
 	t.Helper()
 	ctx := context.Background()
-	removeID, id, attrs, err := read(t, f).Enroll(settings(), owner, device, k)
+	snap := read(t, f)
+	removeID, peer, err := snap.Enroll(settings(), owner, device, k)
 	if err != nil {
 		return err
 	}
 	if removeID != "" {
-		if err := Remove(ctx, f, removeID); err != nil {
+		if err := snap.Remove(ctx, f, removeID); err != nil {
 			return err
 		}
 	}
-	return Apply(ctx, f, id, attrs)
+	return snap.Apply(ctx, f, peer)
 }
 
 func TestEnrollMovesOwnKey(t *testing.T) {
@@ -304,10 +203,10 @@ func TestEnrollMovesOwnKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	snap := read(t, f)
-	if snap.ByName("dori-desktop") == nil || snap.ByName("dori-desktop").PublicKey != desktop {
-		t.Fatalf("desktop: %+v", snap.ByName("dori-desktop"))
+	if snap.ByName("desktop@dori") == nil || snap.ByName("desktop@dori").PublicKey != desktop {
+		t.Fatalf("desktop: %+v", snap.ByName("desktop@dori"))
 	}
-	if snap.ByName("dori-laptop") != nil {
+	if snap.ByName("laptop@dori") != nil {
 		t.Fatal("the entry the key moved away from must be gone, not left with a stale key")
 	}
 
@@ -315,7 +214,7 @@ func TestEnrollMovesOwnKey(t *testing.T) {
 	if err := enroll(t, f, "dori", "pc", desktop); err != nil {
 		t.Fatal(err)
 	}
-	if read(t, f).ByName("dori-desktop") != nil || read(t, f).ByName("dori-pc") == nil {
+	if read(t, f).ByName("desktop@dori") != nil || read(t, f).ByName("pc@dori") == nil {
 		t.Fatal("key did not move to the new device")
 	}
 	if err := enroll(t, f, "wizzy", "laptop", desktop); err == nil || !strings.Contains(err.Error(), "someone else") {
@@ -342,7 +241,7 @@ func TestSharesPerOwner(t *testing.T) {
 		}
 		return
 	}
-	got := names(snap.ByName("doridian-fennec"))
+	got := names(snap.ByName("fennec@doridian"))
 	want := []string{"doridian@nas.foxden.network/nas-smb.foxden.network home=true", "share@nas.foxden.network/nas-smb.foxden.network home=false"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("owner's shares = %v", got)
@@ -366,7 +265,7 @@ func TestLauncher(t *testing.T) {
 		t.Fatal(err)
 	}
 	snap := read(t, f)
-	b, err := json.Marshal(snap.Config(*snap.ByName("doridian-fennec"), set))
+	b, err := json.Marshal(snap.Config(*snap.ByName("fennec@doridian"), set))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -383,5 +282,39 @@ func TestLauncher(t *testing.T) {
 	}
 	if h := l.Hosts[1]; h.SSH != "" || h.KVM != nil || h.Web == nil || !h.Web.Radius || h.Web.URL != "https://ups-rack.foxden.network/" {
 		t.Fatalf("ups-rack = %+v", h)
+	}
+}
+
+func TestOwnerFromName(t *testing.T) {
+	f := registrytest.New()
+	adminPeer(f, "fennec", 1)             // added by hand: no owner
+	adminPeer(f, "my-pc@dori.fox", 2)     // owners may have dots and dashes
+	adminPeer(f, "Not A Device@wizzy", 3) // not a portal device name
+	snap := read(t, f)
+	for name, want := range map[string][2]string{
+		"fennec":             {"", "fennec"},
+		"my-pc@dori.fox":     {"dori.fox", "my-pc"},
+		"Not A Device@wizzy": {"", "Not A Device@wizzy"},
+	} {
+		p := snap.ByName(name)
+		if p == nil || p.Owner != want[0] || p.Device() != want[1] {
+			t.Errorf("%s: %+v", name, p)
+		}
+	}
+}
+
+// Replacing a key keeps whatever else the console has on the peer.
+func TestUpsertKeepsPeer(t *testing.T) {
+	f := registrytest.New()
+	if err := upsert(t, f, "dori", "laptop", key()); err != nil {
+		t.Fatal(err)
+	}
+	f.List[0].PresharedKey = "psk"
+	newKey := key()
+	if err := upsert(t, f, "dori", "laptop", newKey); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.List) != 1 || f.List[0].PresharedKey != "psk" || f.List[0].PublicKey != newKey || f.Ops[len(f.Ops)-1] != "update" {
+		t.Fatalf("peers = %+v, ops = %v", f.List, f.Ops)
 	}
 }

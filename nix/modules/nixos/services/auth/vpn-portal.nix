@@ -25,17 +25,18 @@ let
       issuer = "https://auth.foxden.network/oauth2/openid/${svcConfig.oAuth.clientId}";
       client_id = svcConfig.oAuth.clientId;
     };
-    # The first router is the source of truth, the others mirror it
-    routers = map (address: {
-      inherit address;
+    # The gateway, whose wg-vpn peers are the source of truth: a local admin
+    # of the Network app (UNIFI_PASSWORD in the secrets)
+    unifi = {
+      host = svcConfig.unifiHost;
       username = "vpn-portal";
-    }) svcConfig.routers;
+    };
     fastly = {
       service_id = svcConfig.fastlyServiceId;
       dictionary = "vpn_peers";
     };
-    # The router VLANs offered to devices, in display order: every one with a
-    # gateway VIP, whose vrrp-<name>-gateway(6) addresses serve DNS.
+    # The VLANs offered to devices, in display order: every one the gateway
+    # routes (a UniFi network of that name), whose gateway addresses serve DNS.
     vpn.networks = map (vlan: vlan.name) (lib.filter (vlan: vlan.vips != [ ]) foxDenLib.routers.vlans);
     # Shares are handed to devices with their configuration.
     vpn.smb = kerberos.smbServers;
@@ -58,13 +59,10 @@ let
 in
 {
   options.foxDen.services.vpn-portal = {
-    routers = lib.mkOption {
-      type = lib.types.listOf lib.types.str;
-      default = [
-        "router.foxden.network:8728"
-        "router-backup.foxden.network:8728"
-      ];
-      description = "RouterOS API endpoints; the first one is authoritative";
+    unifiHost = lib.mkOption {
+      type = lib.types.str;
+      default = "unifi.foxden.network";
+      description = "UniFi console (the gateway) whose wg-vpn peers are the device registry";
     };
     fastlyServiceId = lib.mkOption {
       type = lib.types.str;
@@ -100,7 +98,8 @@ in
       {
         foxDen.services.vpn-portal.oAuth.overrideService = true;
 
-        # ROUTEROS_PASSWORD, FASTLY_API_TOKEN, SESSION_SECRET
+        # UNIFI_PASSWORD, WG_VPN_PRIVATE_KEY (UniFi never hands it out, see
+        # unifi/secrets/wireguard.yaml), FASTLY_API_TOKEN, SESSION_SECRET
         sops.secrets.foxden-vpn-portal = config.lib.foxDen.sops.mkIfAvailable { };
         sops.secrets.${pkinitCaKeySecret} = config.lib.foxDen.sops.mkIfAvailable { };
 

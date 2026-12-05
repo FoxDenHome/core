@@ -17,7 +17,6 @@ import (
 	"github.com/FoxDenHome/core/vpn/internal/daemon"
 	"github.com/FoxDenHome/core/vpn/internal/pkinit"
 	"github.com/FoxDenHome/core/vpn/internal/provision"
-	"github.com/FoxDenHome/core/vpn/internal/routeros"
 	"github.com/FoxDenHome/core/vpn/internal/tunnel"
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 )
@@ -124,10 +123,7 @@ func TestKerberosCertRejects(t *testing.T) {
 	}
 	// An admin-made peer has no owner to issue for.
 	admin, _ := wgtypes.GeneratePrivateKey()
-	h.primary.Tables["/interface/wireguard/peers"] = append(h.primary.Tables["/interface/wireguard/peers"], routeros.Row{
-		".id": "*99", "interface": "wg-vpn", "name": "fennec-old", "public-key": admin.PublicKey().String(),
-		"allowed-address": "10.100.10.99/32",
-	})
+	h.primary.AddPeerDirect("fennec-old", admin.PublicKey().String(), "10.100.10.99", "")
 	if code, _ := h.certFor(admin, admin); code != http.StatusForbidden {
 		t.Fatalf("unowned: %d", code)
 	}

@@ -22,8 +22,7 @@ import (
 const testCallback = "http://127.0.0.1:41234/callback"
 
 func (h *harness) serverPub() wgtypes.Key {
-	k, _ := wgtypes.ParseKey(h.primary.Tables["/interface/wireguard"][0]["public-key"])
-	return k
+	return h.primary.ServerKey.PublicKey()
 }
 
 // startEnroll submits the device picker and returns the loopback redirect.
@@ -83,7 +82,7 @@ func TestEnrollFlow(t *testing.T) {
 	}
 	redirect := h.startEnroll(c, csrf, dev.PublicKey(), "", "fennec")
 	if len(peerNames(h.primary)) != 0 {
-		t.Fatal("router changed before the device proved it holds the key")
+		t.Fatal("gateway changed before the device proved it holds the key")
 	}
 
 	resp, out := h.complete(redirect, dev)
@@ -92,11 +91,11 @@ func TestEnrollFlow(t *testing.T) {
 	}
 	blob, _ := base64.StdEncoding.DecodeString(out.Config)
 	cfg, err := provision.Open(blob, dev, h.serverPub())
-	if err != nil || cfg.Name != "dori-fennec" {
+	if err != nil || cfg.Name != "fennec@dori" {
 		t.Fatalf("returned config: %+v, %v", cfg, err)
 	}
-	if h.blobFor(dev) == nil || len(peerNames(h.backup)) != 1 {
-		t.Fatal("enrollment was not published and mirrored")
+	if h.blobFor(dev) == nil || len(peerNames(h.primary)) != 1 {
+		t.Fatal("enrollment was not registered and published")
 	}
 
 	// Regenerating the key replaces the device in place.
@@ -133,7 +132,7 @@ func TestEnrollRejects(t *testing.T) {
 		t.Fatalf("tampered token: %d", resp.StatusCode)
 	}
 	if len(peerNames(h.primary)) != 0 {
-		t.Fatal("a rejected enrollment changed the router")
+		t.Fatal("a rejected enrollment changed the gateway")
 	}
 
 	// Only loopback callbacks.
@@ -176,13 +175,13 @@ func TestEnrollWithRealDaemon(t *testing.T) {
 	if err := d.EnrollComplete(ctx, redirect.Query().Get("token"), redirect.Query().Get("challenge")); err != nil {
 		t.Fatal(err)
 	}
-	if st := d.Status(); !st.Provisioned || st.PeerName != "dori-fennec" {
+	if st := d.Status(); !st.Provisioned || st.PeerName != "fennec@dori" {
 		t.Fatalf("daemon after enrollment: %+v", st)
 	}
 
-	// Regenerate: the daemon switches to the new key, the router follows.
+	// Regenerate: the daemon switches to the new key, the gateway follows.
 	start, _ = d.EnrollStart(true)
-	if start.Replace != "dori-fennec" {
+	if start.Replace != "fennec@dori" {
 		t.Fatalf("regenerate should replace the device itself: %+v", start)
 	}
 	pub2, _ := wgtypes.ParseKey(start.PublicKey)
@@ -193,8 +192,8 @@ func TestEnrollWithRealDaemon(t *testing.T) {
 	if d.PublicKey() != pub2 {
 		t.Fatal("daemon did not switch to the new key")
 	}
-	rows := h.primary.Tables["/interface/wireguard/peers"]
-	if len(rows) != 1 || rows[0]["public-key"] != pub2.String() {
-		t.Fatalf("router: %v", rows)
+	rows := h.primary.List
+	if len(rows) != 1 || rows[0].PublicKey != pub2.String() {
+		t.Fatalf("gateway: %v", rows)
 	}
 }

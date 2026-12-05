@@ -28,7 +28,7 @@ import (
 //  2. POST /enroll changes nothing yet. It redirects to the callback with a
 //     signed token and a challenge sealed to the key.
 //  3. The daemon opens the challenge and calls POST /api/enroll/complete.
-//     Only then is the router changed, and the response carries the sealed
+//     Only then is the gateway changed, and the response carries the sealed
 //     provisioning so the device works before the CDN has it.
 //
 // A link with someone else's key therefore cannot register it: the redirect
@@ -149,7 +149,7 @@ func (p *portal) enrollPage(w http.ResponseWriter, r *http.Request) {
 	}
 	snap, err := p.readPrimary(r.Context())
 	if err != nil {
-		data["Error"] = "Cannot reach the router right now: " + err.Error()
+		data["Error"] = "Cannot reach the gateway right now: " + err.Error()
 	} else {
 		replace := q.Get("replace")
 		var devices []enrollDevice
@@ -197,12 +197,13 @@ func (p *portal) enrollSubmit(w http.ResponseWriter, r *http.Request, s *session
 	}
 	snap, err := p.readPrimary(r.Context())
 	if err != nil {
-		http.Error(w, "Cannot reach the router: "+err.Error(), http.StatusServiceUnavailable)
+		http.Error(w, "Cannot reach the gateway: "+err.Error(), http.StatusServiceUnavailable)
 		return
 	}
-	serverKey, err := wgtypes.ParseKey(snap.Server["private-key"])
+	serverKey, err := p.serverKey(snap)
 	if err != nil {
-		http.Error(w, "cannot read the VPN server key", http.StatusInternalServerError)
+		log.Print(err)
+		http.Error(w, "cannot use the VPN server key", http.StatusInternalServerError)
 		return
 	}
 	sealed, secret, err := provision.NewChallenge(serverKey, pub)
@@ -273,47 +274,42 @@ func (p *portal) enrollComplete(w http.ResponseWriter, r *http.Request) {
 
 // applyEnrollment registers the token's key and returns its sealed config.
 func (p *portal) applyEnrollment(ctx context.Context, tok *enrollToken) ([]byte, error) {
-	c, err := p.dial(ctx, p.cfg.Routers[0])
+	snap, err := registry.Read(ctx, p.api, p.cfg.VPN)
 	if err != nil {
 		return nil, err
 	}
-	defer c.Close()
-	snap, err := registry.Read(ctx, c, p.cfg.VPN)
+	serverKey, err := p.serverKey(snap)
 	if err != nil {
 		return nil, err
 	}
-	removeID, id, attrs, err := snap.Enroll(p.cfg.VPN, tok.User, tok.Device, tok.Key)
+	removeID, want, err := snap.Enroll(p.cfg.VPN, tok.User, tok.Device, tok.Key)
 	if err != nil {
 		return nil, err
 	}
 	if removeID != "" {
-		if err := registry.Remove(ctx, c, removeID); err != nil {
+		if err := snap.Remove(ctx, p.api, removeID); err != nil {
 			return nil, err
 		}
 	}
-	if err := registry.Apply(ctx, c, id, attrs); err != nil {
+	if err := snap.Apply(ctx, p.api, want); err != nil {
 		return nil, err
 	}
 	log.Printf("%s enrolled device %s", tok.User, tok.Device)
-	if err := p.syncFrom(ctx, c); err != nil {
+	if err := p.sync(ctx); err != nil {
 		log.Printf("sync after enrollment: %v", err) // the device gets its config below anyway
 	}
 
-	snap, err = registry.Read(ctx, c, p.cfg.VPN)
+	snap, err = registry.Read(ctx, p.api, p.cfg.VPN)
 	if err != nil {
 		return nil, err
 	}
 	peer := snap.ByKey(tok.Key)
 	if peer == nil {
-		return nil, errors.New("registered peer not found on the router")
+		return nil, errors.New("registered peer not found on the gateway")
 	}
 	cfg := snap.Config(*peer, p.cfg.VPN)
 	if cfg == nil {
 		return nil, fmt.Errorf("peer %s has no usable configuration", peer.Name)
-	}
-	serverKey, err := wgtypes.ParseKey(snap.Server["private-key"])
-	if err != nil {
-		return nil, err
 	}
 	pub, err := wgtypes.ParseKey(tok.Key)
 	if err != nil {
