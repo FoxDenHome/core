@@ -63,8 +63,8 @@ func init() {
 			Ports: []udmPortGroup{
 				// Odd ports on top, like the front panel
 				{Label: "RJ45", Ports: "1,3,5,7,2,4,6,8", Rows: 2},
-				// SFP+ 2 above SFP+ 1, the WAN port next to SFP+ 1
-				{Label: "WAN · SFP+", Ports: "-,11,9,10", Labels: "-,SFP+ 2,WAN,SFP+ 1", Rows: 2},
+				// SFP+ 1 above SFP+ 2, the WAN port next to SFP+ 2
+				{Label: "WAN · SFP+", Ports: "-,10,9,11", Labels: "-,SFP+ 1,WAN,SFP+ 2", Rows: 2},
 			},
 			Bays: 2,
 		}),
