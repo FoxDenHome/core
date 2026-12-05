@@ -20,6 +20,11 @@ Rules that only differ by destination port are merged into one policy. Each
 policy's name ends in a hash of its content, so a changed rule is a new policy
 and an unchanged one is never touched. Every user-defined policy nix doesn't
 know is deleted, in every zone pair: change the firewall in nix, not the UI.
+
+New connections from the internet out of the networks of blocklists.py are
+blocked External -> Internal, ahead of the policies the console derives from
+the port forwards. Those policies match a network list, which is created
+before them; until it exists their body names it with PENDING_GROUP.
 """
 
 import hashlib
@@ -28,8 +33,8 @@ from dataclasses import dataclass, replace
 from ipaddress import ip_interface, ip_network
 from typing import Any
 
-from . import sync, vpn, zones
-from .api import Client
+from . import blocklists, sync, vpn, zones
+from .api import ApiError, Client
 
 KIND = "firewall"
 ORDER_KIND = "firewall order"
@@ -47,6 +52,8 @@ PROTOCOLS = {
     BOTH: {"tcp", "udp", "gre", "esp"},
 }
 CGHMN = "100.64.0.0/10"
+# ip_group_id of a policy whose network list doesn't exist yet
+PENDING_GROUP = "pending:"
 NAME_LABEL_MAX = 40
 DESCRIPTION_MAX = 250
 
@@ -78,6 +85,8 @@ class Rule:
     destination_zone: str = zones.INTERNAL
     domains: tuple[str, ...] = ()
     connection_states: tuple[str, ...] = ()
+    # Network list (blocklists.py) the source matches, by name
+    source_group: str | None = None
 
 
 def _family(address: str) -> str:
@@ -157,7 +166,10 @@ def _ip(address: str) -> str:
 
 
 def _endpoint(
-    zone_id: str, address: str | None, ports: tuple[str, ...]
+    zone_id: str,
+    address: str | None,
+    ports: tuple[str, ...],
+    group_id: str | None = None,
 ) -> dict[str, Any]:
     out: dict[str, Any] = {
         "zone_id": zone_id,
@@ -170,6 +182,13 @@ def _endpoint(
             matching_target="IP",
             matching_target_type="SPECIFIC",
             ips=[_ip(address)],
+            match_opposite_ips=False,
+        )
+    if group_id is not None:
+        out.update(
+            matching_target="IP",
+            matching_target_type="OBJECT",
+            ip_group_id=group_id,
             match_opposite_ips=False,
         )
     if ports:
@@ -187,8 +206,11 @@ def _describe(rule: Rule) -> str:
     return label
 
 
-def policy_body(rule: Rule, zone_ids: dict[str, str]) -> dict[str, Any] | str:
-    """The policy for rule, or why there can't be one"""
+def policy_body(
+    rule: Rule, zone_ids: dict[str, str], group_ids: dict[str, str] | None = None
+) -> dict[str, Any] | str:
+    """The policy for rule, or why there can't be one. group_ids: network
+    list name => id, for the lists that exist."""
     if rule.protocol is not None:
         if rule.protocol not in PROTOCOLS[rule.family]:
             return f"protocol {rule.protocol} has no {rule.family} policy equivalent"
@@ -204,6 +226,8 @@ def policy_body(rule: Rule, zone_ids: dict[str, str]) -> dict[str, Any] | str:
         zone_ids[rule.source_zone],
         rule.source,
         (rule.srcport,) if rule.srcport is not None else (),
+        # By name for the hash, the id goes in below
+        PENDING_GROUP + rule.source_group if rule.source_group else None,
     )
     body: dict[str, Any] = {
         "enabled": True,
@@ -233,6 +257,8 @@ def policy_body(rule: Rule, zone_ids: dict[str, str]) -> dict[str, Any] | str:
         label += f" +{len(rule.comments) - 1}"
     body["name"] = f"{label[:NAME_LABEL_MAX]} {digest}"
     body["description"] = ", ".join(rule.comments)[:DESCRIPTION_MAX]
+    if rule.source_group and rule.source_group in (group_ids or {}):
+        source["ip_group_id"] = (group_ids or {})[rule.source_group]
     return body
 
 
@@ -261,6 +287,23 @@ EXTRA = [
         comments=("blocked domains",),
     ),
 ]
+
+
+def blocked_rules(names: list[str]) -> list[Rule]:
+    """External -> Internal blocks of the networks lists, new connections only
+    (replies to the LAN's own connections pass)"""
+    return [
+        Rule(
+            family=IPV4,
+            action="BLOCK",
+            source_zone=zones.EXTERNAL,
+            destination_zone=zones.INTERNAL,
+            source_group=name,
+            connection_states=("NEW",),
+            comments=(f"blocked {name}",),
+        )
+        for name in names
+    ]
 
 
 def managed_networks(routers_plan: dict[str, Any]) -> list[tuple[Any, str]]:
@@ -323,14 +366,16 @@ def desired_rules(
 
 
 def desired(
-    rules: list[Rule], zone_ids: dict[str, str]
+    rules: list[Rule],
+    zone_ids: dict[str, str],
+    group_ids: dict[str, str] | None = None,
 ) -> tuple[dict[str, dict[str, Any]], dict[tuple[str, str], list[str]], list[str]]:
     """name => body, the order of names per zone pair, and warnings"""
     bodies: dict[str, dict[str, Any]] = {}
     order: dict[tuple[str, str], list[str]] = {}
     warnings: list[str] = []
     for rule in rules:
-        body = policy_body(rule, zone_ids)
+        body = policy_body(rule, zone_ids, group_ids)
         if isinstance(body, str):
             label = rule.comments[0] if rule.comments else "rule"
             warnings.append(f"skipped {label}: {body}")
@@ -388,14 +433,23 @@ def current_order(
 
 
 def plan(
-    client: Client, raw_rules: list[dict[str, Any]], routers_plan: dict[str, Any]
+    client: Client,
+    raw_rules: list[dict[str, Any]],
+    routers_plan: dict[str, Any],
+    blocked: dict[str, list[str]] | None = None,
 ) -> tuple[sync.Plan, Context]:
+    """blocked: network list name => members (blocklists.load())"""
+    blocked = blocked or {}
     zone_ids = {
         key: zones.find(client, key)["_id"]
         for key in (zones.INTERNAL, zones.EXTERNAL, zones.VPN)
     }
     rules, warnings = desired_rules(raw_rules, routers_plan)
-    bodies, order, more = desired(rules, zone_ids)
+    rules += blocked_rules(list(blocked))
+    group_ids = {
+        name: g["_id"] for name, g in blocklists.live(client).items() if name in blocked
+    }
+    bodies, order, more = desired(rules, zone_ids, group_ids)
     result = sync.Plan(warnings=warnings + more)
 
     policies = [p for p in client.v2("GET", RESOURCE) or [] if not p.get("predefined")]
@@ -409,7 +463,9 @@ def plan(
             # Duplicates and strangers are deleted
             name = f"{name} [{policy['_id']}]"
         live[name] = (policy["_id"], policy)
-    result.changes = sync.reconcile(KIND, bodies, live, set(live))
+    result.changes = blocklists.plan(client, blocked) + sync.reconcile(
+        KIND, bodies, live, set(live)
+    )
 
     zone_names = {v: k for k, v in zone_ids.items()}
     pending = {c.key for c in result.changes if c.action == sync.CREATE}
@@ -430,7 +486,31 @@ def plan(
     return result, Context(order, zone_names)
 
 
+def sort_key(change: sync.Change) -> tuple[int, int]:
+    """Network lists first, new policies before deleting old ones (no gap),
+    the ordering last"""
+    kinds = {blocklists.KIND: 0, KIND: 1, ORDER_KIND: 2}
+    rank = {sync.CREATE: 0, sync.UPDATE: 1, sync.DELETE: 2}
+    return kinds[change.kind], rank[change.action]
+
+
+def _resolve_group(client: Client, body: dict[str, Any]) -> dict[str, Any]:
+    """body with a PENDING_GROUP network list swapped for its id, now that
+    the list exists"""
+    group = body["source"].get("ip_group_id", "")
+    if not group.startswith(PENDING_GROUP):
+        return body
+    name = group.removeprefix(PENDING_GROUP)
+    found = blocklists.live(client).get(name)
+    if found is None:
+        raise ApiError(f"network list {name} not found")
+    return {**body, "source": {**body["source"], "ip_group_id": found["_id"]}}
+
+
 def apply(client: Client, change: sync.Change, context: Context) -> None:
+    if change.kind == blocklists.KIND:
+        blocklists.apply(client, change)
+        return
     if change.kind == ORDER_KIND:
         assert change.body is not None
         pair = (change.body["source"], change.body["destination"])
@@ -455,10 +535,10 @@ def apply(client: Client, change: sync.Change, context: Context) -> None:
         return
     if change.action == sync.CREATE:
         assert change.body is not None
-        client.v2("POST", RESOURCE, change.body)
+        client.v2("POST", RESOURCE, _resolve_group(client, change.body))
     elif change.action == sync.UPDATE:
         assert change.body is not None and change.entity_id is not None
-        body = {**change.body, "_id": change.entity_id}
+        body = {**_resolve_group(client, change.body), "_id": change.entity_id}
         client.v2("PUT", f"{RESOURCE}/{change.entity_id}", body)
     else:
         assert change.entity_id is not None

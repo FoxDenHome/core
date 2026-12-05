@@ -19,6 +19,7 @@ python3 -m unittest                        # tests
 | `dns`          | `dns.json` (`internal`)           | static DNS (records, forwarders)       | v2          |
 | `portforwards` | `firewall.json.router` (`nat`)    | port forwards                          | classic     |
 | `firewall`     | `firewall.json.router` (`filter`) | firewall policies, Internal → Internal/VPN | v2      |
+| `firewall`     | `anubisSrc` (crawler lists)       | network lists, External → Internal blocks | classic, v2 |
 | `apps`         | `udmApps`                         | foxIngress, foxMail, dashboard on the console | SSH      |
 | `snmp`         | `unifi/secrets/dashboard.yaml`    | site SNMP v1/v2c community, every device's contact and location | classic |
 
@@ -127,6 +128,15 @@ from `http://mailer.foxden.network:9002/dkim.json`.
   Rules towards networks the gateway doesn't have (the routers' container
   subnets) are skipped with a warning. Every user-defined policy nix doesn't
   know is deleted, in every zone pair.
+- **Blocked networks.** Like the routers' `alibaba-cloud` address list: the
+  networks of Anubis' crawler lists (`blocklists.py`, read from the Anubis
+  release nix ships, `nix build .#anubisSrc`) become UniFi network lists, and
+  an External → Internal policy blocks new connections from each, ahead of
+  the console's port-forward allows (so foxIngress, git SSH and every other
+  forward). Outbound connections to them keep working. UniFi has no ASN
+  blocking, and Region Blocking (by country) doesn't fit a cloud spread over
+  every region. IPv4 only, as nothing at home is reachable over IPv6 from the
+  internet. Network lists not named in `blocklists.py` are left alone.
 - **DNS.** Same input and exclusions as `mikrotik/configure/dns.py`: ALIAS
   records flattened to the target's addresses, family zones left to public
   DNS, getflix and cghmn forwarders. UniFi's NS records are its forwarders

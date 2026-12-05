@@ -7,7 +7,8 @@ the MikroTik routers.
   reservations  DHCP reservations, named after nix (dhcp.json.router)
   dns           local DNS records and forwarders (dns.json, internal)
   portforwards  port forwards (firewall.json.router, nat)
-  firewall      firewall policies from the VLANs (firewall.json.router)
+  firewall      firewall policies from the VLANs (firewall.json.router), and
+                the blocked networks (Anubis' crawler lists) as network lists
   snmp          SNMP on every device: the site's v1/v2c community (the
                 dashboard's), and each device's contact and location
   apps          foxIngress, foxMail and the rack dashboard on the console
@@ -36,6 +37,7 @@ from typing import Any
 
 from unifisync import (
     apps,
+    blocklists,
     clients,
     dns,
     firewall,
@@ -102,11 +104,12 @@ def plan_section(
         p.changes.sort(key=apps.sort_key)
         return p, lambda c: apps.apply(c, apps_context)
     p, context = firewall.plan(
-        client, inputs.get("firewall.json.router"), inputs.get("routers.json")
+        client,
+        inputs.get("firewall.json.router"),
+        inputs.get("routers.json"),
+        blocklists.load(),
     )
-    # New policies before deleting old ones (no gap), the ordering last
-    rank = {sync.CREATE: 0, sync.UPDATE: 1, sync.DELETE: 2}
-    p.changes.sort(key=lambda c: (c.kind == firewall.ORDER_KIND, rank[c.action]))
+    p.changes.sort(key=firewall.sort_key)
     return p, lambda c: firewall.apply(client, c, context)
 
 
