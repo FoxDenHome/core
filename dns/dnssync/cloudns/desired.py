@@ -22,6 +22,8 @@ DKIM_TTL = 3600
 # Each foxMail publishes the DKIM keys of the domains it signs for
 DKIM_URLS = [
     "http://icefox.foxden.network:9002/dkim.json",
+    # On the UniFi console (unifi/unifi.py apps)
+    "http://mailer.foxden.network:9002/dkim.json",
 ]
 
 

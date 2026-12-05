@@ -163,7 +163,9 @@ The UI is generic over those group kinds, so a new module needs no frontend work
 
 `Dockerfile` builds a `FROM scratch` image (about 8 MB) that reads `/config/config.json`, like foxIngress. `.forgejo/workflows/dashboard.yml` tests it and, on `main`, pushes `git.foxden.network/foxden/dashboard:latest` for amd64 and arm64.
 
-It isn't deployed anywhere right now: it ran as a container on the MikroTik routers, which are gone. Run it with `/config/config.json` and its environment (`SNMP_COMMUNITY`, `UNIFI_USERNAME`, `UNIFI_PASSWORD`, and the `ACME_DNS_*` below for HTTPS).
+## Deployment
+
+It runs on the UniFi console (`status.foxden.network`, 10.2.2.3): nix builds it (`nix/packages/foxden-dashboard`, vendor hash in `vendor-hash.txt`) as a static arm64 binary, and `unifi/unifi.py apply --only apps` installs it with this `config.json` (`tls.cache_dir` pointed at its data directory) as a systemd unit. See `nix/modules/lib/udm.nix`. Its environment (`SNMP_COMMUNITY`, `UNIFI_USERNAME`, `UNIFI_PASSWORD`, `ACME_DNS_AUTH_ID`, `ACME_DNS_PASSWORD`) comes from `unifi/secrets/dashboard.yaml` (sops), and `ACME_DNS_ZONE` from nix. After changing Go dependencies, update `vendor-hash.txt`.
 
 ### HTTPS
 

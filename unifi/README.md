@@ -19,6 +19,7 @@ python3 -m unittest                        # tests
 | `dns`          | `dns.json` (`internal`)           | static DNS (records, forwarders)       | v2          |
 | `portforwards` | `firewall.json.router` (`nat`)    | port forwards                          | classic     |
 | `firewall`     | `firewall.json.router` (`filter`) | firewall policies, Internal → Internal/VPN | v2      |
+| `apps`         | `udmApps`                         | foxIngress, foxMail, dashboard on the console | SSH      |
 
 Sections run in that order, and each is planned again right before it's
 applied, so reservations and policies can land on networks created by the
@@ -52,6 +53,40 @@ account, and it refuses sessions. Deploys have to work with the internet down.
 Classic and v2 are undocumented; the endpoints and fields are the ones the
 Network web UI sends (go-unifi and the community Terraform provider use the
 same).
+
+## Apps on the console
+
+`apps` runs foxIngress, foxMail and the rack dashboard on the console itself,
+as the routers did with containers. Nothing is installed on UniFi OS for it:
+
+- nix (`nix/modules/lib/udm.nix`, flake output `udmApps`) builds each app as
+  a static arm64 binary, with its config from the same flake outputs as
+  before (`foxIngress.json.router`, `foxMail.json.router`,
+  `dashboard/config.json`) and a hardened systemd unit.
+- Each runs in a network namespace of its own, on a veth bridged into its
+  VLAN's bridge (`br2`), at the address its host in
+  `nix/systems/x86_64-linux/landevices/udm-apps.nix` has: foxIngress
+  10.2.2.1, foxMail 10.2.2.2 (`mailer`), the dashboard 10.2.2.3 (`status`).
+  So the other sections give them DNS, reservations, firewall policies and
+  the port forwards (80/443 → foxIngress) like any host. The console's own
+  addresses wouldn't do: UniFi OS listens on 443 there.
+  `nix/files/udm-netns.sh` sets the namespaces up; a timer puts a veth back
+  into its bridge when UniFi rebuilds bridges.
+- It goes over SSH as root (`UNIFI_SSH`, default `root@<UNIFI_HOST>`; add
+  your key in UniFi OS → Settings → Control Plane → Console → SSH Keys). The
+  bundle lands in `/data/foxden` (kept across firmware updates), the units in
+  `/etc/systemd/system`. An app is reinstalled and restarted when a file's
+  hash differs or its unit isn't enabled and running, so after a firmware
+  update `apply --only apps` brings the units back. App state lives in
+  `/data/foxden/data/<app>` (foxMail's DKIM keys, the dashboard's
+  certificate) and is kept when an app is removed.
+- Secrets: an app's sops file under `secrets/` (`dashboard.yaml`:
+  `SNMP_COMMUNITY`, `UNIFI_USERNAME`, `UNIFI_PASSWORD`, `ACME_DNS_AUTH_ID`,
+  `ACME_DNS_PASSWORD`) becomes `/data/foxden/secrets/<app>.env` (0600).
+
+foxMail sends through the SOCKS5 relay on icefox (port 25 is blocked at
+home) and signs with the DKIM selector `mailer`, which `dns/dns.py` reads
+from `http://mailer.foxden.network:9002/dkim.json`.
 
 ## How the MikroTik config maps
 
@@ -118,7 +153,6 @@ gone:
 - The VPN portal's peer management: it writes `wg-vpn` peers over the
   RouterOS API and needs a UniFi backend (the v2 peer endpoints).
 - The tunnels' MTU of 1280 (UniFi's default applies).
-- The containers (foxIngress, foxMail, dashboard): they have no home yet.
 - DynDNS: the console's own DDNS keeps `wan` up to date, set up by hand with
   the DynamicURL from `dns/dns.py dynamic-keys`.
 - Jumbo frames (a global switch setting), MSS clamping, SNMP, the NTP server,

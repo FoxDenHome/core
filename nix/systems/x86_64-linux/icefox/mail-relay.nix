@@ -2,13 +2,14 @@
 let
   # Outbound SMTP of foxMail at home: the home WAN can't send on port 25, so
   # it connects through this SOCKS5 proxy over wg-s2s and leaves from icefox,
-  # as icefox.foxden.network (which every zone's SPF allows). Unused while
-  # foxMail has no home after the MikroTik routers (it ran on them).
+  # as icefox.foxden.network (which every zone's SPF allows). foxMail runs on
+  # the UniFi console (landevices/udm-apps.nix).
   listenAddress = "10.99.2.2";
   listenPort = 1080;
-  # The gateway's wg-s2s addresses (10.99.1.1 on the UniFi console; the
-  # routers had 10.99.0.1 and 10.99.1.x)
+  # foxMail's own address, and the gateway's wg-s2s addresses in case the
+  # console masquerades into the tunnel
   routers = [
+    "10.2.2.2/32"
     "10.99.0.1/32"
     "10.99.1.0/24"
   ];

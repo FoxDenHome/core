@@ -25,8 +25,8 @@ scrape_configs:
 
   - job_name: foxingress
     static_configs:
-      - targets: ['icefox-foxingress.foxden.network:9001']
+      - targets: ['icefox-foxingress.foxden.network:9001', 'foxingress.foxden.network:9001']
 
   - job_name: foxmail
     static_configs:
-      - targets: ['icefox-foxmail.foxden.network:9002']
+      - targets: ['icefox-foxmail.foxden.network:9002', 'mailer.foxden.network:9002']

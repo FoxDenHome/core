@@ -203,6 +203,13 @@ in
     ) firewall;
   };
 
+  # The apps on the UniFi console, deployed by unifi/unifi.py (modules/lib/udm.nix)
+  udmApps = foxDenLib.udm.make {
+    inherit nixosConfigurations;
+    foxIngressCfg = foxIngress.router;
+    foxMailCfg = foxMail.router;
+  };
+
   # Anubis' data (bot rules, crawler IP lists) for the routers to block the same networks
   anubisSrc = nixpkgs.legacyPackages.x86_64-linux.anubis.src;
 

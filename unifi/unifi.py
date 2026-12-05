@@ -8,6 +8,8 @@ the MikroTik routers.
   dns           local DNS records and forwarders (dns.json, internal)
   portforwards  port forwards (firewall.json.router, nat)
   firewall      firewall policies from the VLANs (firewall.json.router)
+  apps          foxIngress, foxMail and the rack dashboard on the console
+                itself, over SSH (udmApps, nix/modules/lib/udm.nix)
 
 Stateless: it reads what's live each run, adds what's missing, fixes what
 differs and deletes what nix doesn't know (user-defined entities only, never
@@ -20,7 +22,8 @@ Needs UNIFI_HOST (the console, host[:port]), UNIFI_USERNAME/UNIFI_PASSWORD
 (a local admin, never a UI.com account: this has to work without internet),
 optionally UNIFI_CERT_SHA256 to pin its certificate, unifi/secrets/wireguard.yaml
 (sops) to create the WireGuard tunnels, and optionally UNIFI_SITE (default:
-default).
+default). apps needs SSH as root to the console (UNIFI_SSH, default
+root@<UNIFI_HOST>) and the sops files of unifi/secrets/ the apps name.
 """
 
 import argparse
@@ -28,10 +31,28 @@ import sys
 from collections.abc import Callable
 from typing import Any
 
-from unifisync import clients, dns, firewall, networks, nix, portforwards, sync, vpn
+from unifisync import (
+    apps,
+    clients,
+    dns,
+    firewall,
+    networks,
+    nix,
+    portforwards,
+    sync,
+    vpn,
+)
 from unifisync.api import Client
 
-SECTIONS = ["networks", "vpn", "reservations", "dns", "portforwards", "firewall"]
+SECTIONS = [
+    "networks",
+    "vpn",
+    "reservations",
+    "dns",
+    "portforwards",
+    "firewall",
+    "apps",
+]
 
 
 class Inputs:
@@ -68,6 +89,10 @@ def plan_section(
     if section == "portforwards":
         p = portforwards.plan(client, inputs.get("firewall.json.router"))
         return p, lambda c: portforwards.apply(client, c)
+    if section == "apps":
+        p, apps_context = apps.plan()
+        p.changes.sort(key=apps.sort_key)
+        return p, lambda c: apps.apply(c, apps_context)
     p, context = firewall.plan(
         client, inputs.get("firewall.json.router"), inputs.get("routers.json")
     )
