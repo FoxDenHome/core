@@ -10,7 +10,7 @@
     {
       fqdn = "_acme-challenge.router.foxden.network";
       type = "TXT";
-      value = "stR36_1GS3Mj5RLzEKx4lu95isNfitVK1XEZLEue7Uw";
+      value = "Q5mdvxU7310Noe4hW-hg47kFpb7wBkkYlPWv4khO4T4";
       horizon = "*";
     }
   ];
