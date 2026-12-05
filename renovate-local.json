@@ -23,13 +23,14 @@
       "enabled": false
     },
     {
-      "description": "One rule for both: executionMode branch only runs the tasks of the first upgrade in a branch, so a grouped vpn+packetfox bump must regenerate both hashes",
+      "description": "One rule for every Go module: executionMode branch only runs the tasks of the first upgrade in a branch, so a grouped bump across modules must regenerate every hash (auto-nix-hash is a no-op where nothing changed)",
       "matchManagers": ["gomod"],
-      "matchFileNames": ["vpn/**", "packetfox/**"],
+      "matchFileNames": ["vpn/**", "packetfox/**", "dashboard/**"],
       "postUpgradeTasks": {
         "commands": [
           "/repo/tools/auto-nix-hash vpn/vendor-hash.txt ./nix#nixosConfigurations.islandfox.pkgs.foxden-vpn.goModules",
-          "/repo/tools/auto-nix-hash packetfox/vendor-hash.txt ./nix#nixosConfigurations.islandfox.pkgs.packetfox.goModules"
+          "/repo/tools/auto-nix-hash packetfox/vendor-hash.txt ./nix#nixosConfigurations.islandfox.pkgs.packetfox.goModules",
+          "/repo/tools/auto-nix-hash dashboard/vendor-hash.txt ./nix#nixosConfigurations.islandfox.pkgs.foxden-dashboard.goModules"
         ],
         "executionMode": "branch"
       }

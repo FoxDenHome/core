@@ -17,6 +17,13 @@ on:
     paths:
       - '.forgejo/workflows/apply.yml'
       - 'cdn/**'
+      # The rack dashboard runs on the console (unifi.py apply --only apps)
+      - 'dashboard/cmd/**'
+      - 'dashboard/config.json'
+      - 'dashboard/go.mod'
+      - 'dashboard/go.sum'
+      - 'dashboard/internal/**'
+      - 'dashboard/vendor-hash.txt'
       - 'dns/**'
       - 'nix/**'
       - 'unifi/**'
