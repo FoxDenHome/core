@@ -80,7 +80,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": true,
-                        "expr": "rate(ifTable_ifInOctets{agent_host=\"router.foxden.network\",ifName=\"wan\"}[$__rate_interval])",
+                        "expr": "rate(ifXTable_ifHCInOctets{agent_host=\"unifi.foxden.network\",ifName=\"eth8\"}[$__rate_interval])",
                         "format": "time_series",
                         "interval": "5m",
                         "legendFormat": "WAN RX",
@@ -104,7 +104,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": true,
-                        "expr": "rate(ifTable_ifOutOctets{agent_host=\"router.foxden.network\",ifName=\"wan\"}[$__rate_interval])",
+                        "expr": "rate(ifXTable_ifHCOutOctets{agent_host=\"unifi.foxden.network\",ifName=\"eth8\"}[$__rate_interval])",
                         "format": "time_series",
                         "interval": "5m",
                         "legendFormat": "WAN TX",
@@ -223,7 +223,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": false,
-                        "expr": "increase(ifTable_ifInOctets{agent_host=\"router.foxden.network\",ifName=\"wan\"}[30d])",
+                        "expr": "increase(ifXTable_ifHCInOctets{agent_host=\"unifi.foxden.network\",ifName=\"eth8\"}[30d])",
                         "interval": "",
                         "legendFormat": "RX",
                         "range": true
@@ -246,7 +246,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": false,
-                        "expr": "increase(ifTable_ifOutOctets{agent_host=\"router.foxden.network\",ifName=\"wan\"}[30d])",
+                        "expr": "increase(ifXTable_ifHCOutOctets{agent_host=\"unifi.foxden.network\",ifName=\"eth8\"}[30d])",
                         "interval": "",
                         "legendFormat": "TX",
                         "range": true
@@ -341,9 +341,9 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": true,
-                        "expr": "avg by (routerboard_name) (mktxp_netwatch_info > 0)",
+                        "expr": "net_response_response_time{result=\"success\"} * 1000",
                         "interval": "",
-                        "legendFormat": "{{name}}",
+                        "legendFormat": "{{server}}",
                         "range": true
                       }
                     },
@@ -459,7 +459,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": true,
-                        "expr": "rate(ifTable_ifInErrors{agent_host=\"router.foxden.network\",ifName=\"wan\"}[$__rate_interval])",
+                        "expr": "rate(ifTable_ifInErrors{agent_host=\"unifi.foxden.network\",ifName=\"eth8\"}[$__rate_interval])",
                         "interval": "5m",
                         "legendFormat": "WAN RX Errors",
                         "range": true
@@ -482,7 +482,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": true,
-                        "expr": "rate(ifTable_ifOutErrors{agent_host=\"router.foxden.network\",ifName=\"wan\"}[$__rate_interval])",
+                        "expr": "rate(ifTable_ifOutErrors{agent_host=\"unifi.foxden.network\",ifName=\"eth8\"}[$__rate_interval])",
                         "interval": "5m",
                         "legendFormat": "WAN TX Errors",
                         "range": true
@@ -604,7 +604,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": true,
-                        "expr": "((mktxp_netwatch_status{routerboard_name=\"router\"} == bool 1) * 2) + on() ((mktxp_netwatch_status{routerboard_name=\"router-backup\"} == bool 1) * 1)",
+                        "expr": "max(net_response_result_code == bool 0)",
                         "interval": "",
                         "legendFormat": " ",
                         "range": true
@@ -652,31 +652,9 @@
                           "index": 0
                         },
                         "1": {
-                          "text": "Backup",
-                          "color": "orange",
-                          "index": 1
-                        },
-                        "2": {
-                          "text": "Primary",
-                          "color": "yellow",
-                          "index": 2
-                        },
-                        "3": {
-                          "text": "Both",
+                          "text": "Online",
                           "color": "green",
-                          "index": 3
-                        }
-                      }
-                    },
-                    {
-                      "type": "range",
-                      "options": {
-                        "from": 4,
-                        "to": 9999,
-                        "result": {
-                          "text": "Unknown",
-                          "color": "purple",
-                          "index": 4
+                          "index": 1
                         }
                       }
                     }
@@ -736,7 +714,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": true,
-                        "expr": "((mktxp_netwatch_status{routerboard_name=\"router\"} == bool 1) * 2) + on() ((mktxp_netwatch_status{routerboard_name=\"router-backup\"} == bool 1) * 1)",
+                        "expr": "max(net_response_result_code == bool 0)",
                         "format": "time_series",
                         "interval": "",
                         "legendFormat": "",
@@ -788,31 +766,9 @@
                           "index": 0
                         },
                         "1": {
-                          "text": "Backup",
-                          "color": "orange",
-                          "index": 1
-                        },
-                        "2": {
-                          "text": "Primary",
-                          "color": "yellow",
-                          "index": 2
-                        },
-                        "3": {
-                          "text": "Both",
+                          "text": "Online",
                           "color": "green",
-                          "index": 3
-                        }
-                      }
-                    },
-                    {
-                      "type": "range",
-                      "options": {
-                        "from": 4,
-                        "to": 9999,
-                        "result": {
-                          "text": "Unknown",
-                          "color": "purple",
-                          "index": 4
+                          "index": 1
                         }
                       }
                     }
@@ -860,37 +816,14 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": false,
-                        "expr": "mktxp_netwatch_status{routerboard_name=\"router\"} == 1",
+                        "expr": "max(net_response_result_code == bool 0)",
                         "instant": false,
                         "interval": "",
-                        "legendFormat": "Primary",
+                        "legendFormat": "Internet",
                         "range": true
                       }
                     },
                     "refId": "A",
-                    "hidden": false
-                  }
-                },
-                {
-                  "kind": "PanelQuery",
-                  "spec": {
-                    "query": {
-                      "kind": "DataQuery",
-                      "group": "prometheus",
-                      "version": "v0",
-                      "datasource": {
-                        "name": "prometheus"
-                      },
-                      "spec": {
-                        "editorMode": "code",
-                        "exemplar": true,
-                        "expr": "mktxp_netwatch_status{routerboard_name=\"router-backup\"} == 1",
-                        "interval": "",
-                        "legendFormat": "Backup",
-                        "range": true
-                      }
-                    },
-                    "refId": "B",
                     "hidden": false
                   }
                 }

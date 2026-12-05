@@ -73,7 +73,7 @@
                       "kind": "DataQuery",
                       "spec": {
                         "exemplar": true,
-                        "expr": "snmp_upsAdvOutputApparentPower",
+                        "expr": "snmp_upsOutputVA",
                         "interval": "",
                         "legendFormat": "{{hostname}}"
                       },
@@ -180,27 +180,6 @@
             "kind": "QueryGroup",
             "spec": {
               "queries": [
-                {
-                  "kind": "PanelQuery",
-                  "spec": {
-                    "hidden": false,
-                    "query": {
-                      "datasource": {
-                        "name": "prometheus"
-                      },
-                      "group": "prometheus",
-                      "kind": "DataQuery",
-                      "spec": {
-                        "exemplar": true,
-                        "expr": "snmp_upsHighPrecBatteryCapacity",
-                        "interval": "",
-                        "legendFormat": "{{hostname}}"
-                      },
-                      "version": "v0"
-                    },
-                    "refId": "B"
-                  }
-                },
                 {
                   "kind": "PanelQuery",
                   "spec": {
@@ -321,27 +300,6 @@
             "kind": "QueryGroup",
             "spec": {
               "queries": [
-                {
-                  "kind": "PanelQuery",
-                  "spec": {
-                    "hidden": false,
-                    "query": {
-                      "datasource": {
-                        "name": "prometheus"
-                      },
-                      "group": "prometheus",
-                      "kind": "DataQuery",
-                      "spec": {
-                        "exemplar": true,
-                        "expr": "snmp_upsAdvBatteryRunTimeRemaining / 100",
-                        "interval": "",
-                        "legendFormat": "{{hostname}}"
-                      },
-                      "version": "v0"
-                    },
-                    "refId": "A"
-                  }
-                },
                 {
                   "kind": "PanelQuery",
                   "spec": {
@@ -494,7 +452,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": true,
-                        "expr": "snmp_upsHighPrecOutputFrequency",
+                        "expr": "snmp_upsOutputFrequency",
                         "interval": "",
                         "legendFormat": "{{hostname}} [UPS] output",
                         "range": true
@@ -517,7 +475,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": true,
-                        "expr": "snmp_upsHighPrecInputFrequency",
+                        "expr": "snmp_upsInputFrequency",
                         "interval": "",
                         "legendFormat": "{{hostname}} [UPS] input",
                         "range": true
@@ -682,7 +640,7 @@
                       "kind": "DataQuery",
                       "spec": {
                         "exemplar": true,
-                        "expr": "snmp_upsAdvOutputActivePower",
+                        "expr": "snmp_upsOutputPower > 0",
                         "interval": "",
                         "legendFormat": "{{hostname}} [UPS]"
                       },
@@ -703,7 +661,7 @@
                       "kind": "DataQuery",
                       "spec": {
                         "exemplar": true,
-                        "expr": "snmp_upsOutputPercentLoad{hostname=\"ups-office\"} * (1000 / 100)",
+                        "expr": "snmp_upsOutputPercentLoad{hostname=\"ups-dori-office\"} * (1000 / 100)",
                         "interval": "",
                         "legendFormat": "{{hostname}} [UPS]"
                       },
@@ -725,7 +683,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": true,
-                        "expr": "homeassistant_sensor_power_w{friendly_name=~\"Hot phase (left|right) .*\"}",
+                        "expr": "homeassistant_sensor_power_w{friendly_name=~\".*Hot phase (left|right) .*\"}",
                         "interval": "",
                         "legendFormat": "{{friendly_name}} [Panel]",
                         "range": true
@@ -748,7 +706,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": true,
-                        "expr": "sum(homeassistant_sensor_power_w{friendly_name=~\"Hot phase (left|right) .*\"})",
+                        "expr": "sum(homeassistant_sensor_power_w{friendly_name=~\".*Hot phase (left|right) .*\"})",
                         "interval": "",
                         "legendFormat": "Hot phase both [Panel]",
                         "range": true
@@ -912,7 +870,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": true,
-                        "expr": "snmp_upsHighPrecOutputVoltage",
+                        "expr": "snmp_upsOutputVoltage",
                         "interval": "",
                         "legendFormat": "{{hostname}} [UPS] output",
                         "range": true
@@ -935,7 +893,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": true,
-                        "expr": "snmp_upsHighPrecInputLineVoltage",
+                        "expr": "snmp_upsInputVoltage",
                         "interval": "",
                         "legendFormat": "{{hostname}} [UPS] input",
                         "range": true
@@ -1079,7 +1037,7 @@
                       "kind": "DataQuery",
                       "spec": {
                         "exemplar": true,
-                        "expr": "snmp_upsHighPrecOutputCurrent",
+                        "expr": "snmp_upsOutputCurrent",
                         "interval": "",
                         "legendFormat": "{{hostname}}"
                       },
@@ -1199,128 +1157,6 @@
             "version": "13.0.2"
           }
         }
-      },
-      "panel-8": {
-        "kind": "Panel",
-        "spec": {
-          "data": {
-            "kind": "QueryGroup",
-            "spec": {
-              "queries": [
-                {
-                  "kind": "PanelQuery",
-                  "spec": {
-                    "hidden": false,
-                    "query": {
-                      "datasource": {
-                        "name": "prometheus"
-                      },
-                      "group": "prometheus",
-                      "kind": "DataQuery",
-                      "spec": {
-                        "exemplar": true,
-                        "expr": "snmp_upsHighPrecOutputEfficiency",
-                        "interval": "",
-                        "intervalFactor": 1,
-                        "legendFormat": "{{hostname}}"
-                      },
-                      "version": "v0"
-                    },
-                    "refId": "A"
-                  }
-                }
-              ],
-              "queryOptions": {},
-              "transformations": []
-            }
-          },
-          "description": "",
-          "id": 8,
-          "links": [],
-          "title": "Efficiency",
-          "vizConfig": {
-            "group": "timeseries",
-            "kind": "VizConfig",
-            "spec": {
-              "fieldConfig": {
-                "defaults": {
-                  "color": {
-                    "mode": "palette-classic"
-                  },
-                  "custom": {
-                    "axisBorderShow": false,
-                    "axisCenteredZero": false,
-                    "axisColorMode": "text",
-                    "axisLabel": "",
-                    "axisPlacement": "auto",
-                    "barAlignment": 0,
-                    "barWidthFactor": 0.6,
-                    "drawStyle": "line",
-                    "fillOpacity": 0,
-                    "gradientMode": "none",
-                    "hideFrom": {
-                      "legend": false,
-                      "tooltip": false,
-                      "viz": false
-                    },
-                    "insertNulls": false,
-                    "lineInterpolation": "linear",
-                    "lineWidth": 1,
-                    "pointSize": 5,
-                    "scaleDistribution": {
-                      "type": "linear"
-                    },
-                    "showPoints": "never",
-                    "showValues": false,
-                    "spanNulls": true,
-                    "stacking": {
-                      "group": "A",
-                      "mode": "none"
-                    },
-                    "thresholdsStyle": {
-                      "mode": "off"
-                    }
-                  },
-                  "max": 100,
-                  "min": 0,
-                  "thresholds": {
-                    "mode": "absolute",
-                    "steps": [
-                      {
-                        "color": "green",
-                        "value": 0
-                      },
-                      {
-                        "color": "red",
-                        "value": 80
-                      }
-                    ]
-                  },
-                  "unit": "percent"
-                },
-                "overrides": []
-              },
-              "options": {
-                "annotations": {
-                  "clustering": -1,
-                  "multiLane": false
-                },
-                "legend": {
-                  "calcs": [],
-                  "displayMode": "list",
-                  "placement": "bottom",
-                  "showLegend": true
-                },
-                "tooltip": {
-                  "hideZeros": false,
-                  "mode": "multi",
-                  "sort": "none"
-                }
-              }
-            },
-            "version": "13.0.2"
-          }
-        }
       }
     },
     "layout": {
@@ -1384,19 +1220,6 @@
             "spec": {
               "element": {
                 "kind": "ElementReference",
-                "name": "panel-8"
-              },
-              "height": 8,
-              "width": 12,
-              "x": 0,
-              "y": 16
-            }
-          },
-          {
-            "kind": "GridLayoutItem",
-            "spec": {
-              "element": {
-                "kind": "ElementReference",
                 "name": "panel-6"
               },
               "height": 8,
@@ -1415,7 +1238,7 @@
               "height": 8,
               "width": 12,
               "x": 0,
-              "y": 24
+              "y": 16
             }
           },
           {
@@ -1426,8 +1249,8 @@
                 "name": "panel-15"
               },
               "height": 8,
-              "width": 12,
-              "x": 12,
+              "width": 24,
+              "x": 0,
               "y": 24
             }
           }

@@ -81,7 +81,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": true,
-                        "expr": "avg_over_time(homeassistant_sensor_aqi_None{friendly_name!=\"AirNow AQI\"}[24h])",
+                        "expr": "avg_over_time(homeassistant_sensor_aqi_None{entity!~\"sensor\\\\.airnow_.*\"}[24h])",
                         "format": "time_series",
                         "interval": "1m",
                         "intervalFactor": 1,
@@ -106,7 +106,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": true,
-                        "expr": "homeassistant_sensor_unit_aqi{friendly_name=\"AirNow AQI\"}",
+                        "expr": "homeassistant_sensor_aqi_None{entity=~\"sensor\\\\.airnow_.*\"}",
                         "format": "time_series",
                         "interval": "1h",
                         "intervalFactor": 1,
@@ -240,32 +240,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": true,
-                        "expr": "homeassistant_sensor_unit_u0xb5g_per_mu0xb3",
-                        "format": "time_series",
-                        "interval": "1h",
-                        "intervalFactor": 1,
-                        "legendFormat": "{{friendly_name}}",
-                        "range": true
-                      }
-                    },
-                    "refId": "B",
-                    "hidden": false
-                  }
-                },
-                {
-                  "kind": "PanelQuery",
-                  "spec": {
-                    "query": {
-                      "kind": "DataQuery",
-                      "group": "prometheus",
-                      "version": "v0",
-                      "datasource": {
-                        "name": "prometheus"
-                      },
-                      "spec": {
-                        "editorMode": "code",
-                        "exemplar": true,
-                        "expr": "homeassistant_sensor_pm25_u0xb5g_per_mu0xb3 - 1",
+                        "expr": "homeassistant_sensor_pm25_u0xb5g_per_mu0xb3",
                         "format": "time_series",
                         "interval": "1m",
                         "intervalFactor": 1,
@@ -290,7 +265,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": true,
-                        "expr": "homeassistant_sensor_pm1_u0xb5g_per_mu0xb3 - 1",
+                        "expr": "homeassistant_sensor_pm1_u0xb5g_per_mu0xb3",
                         "format": "time_series",
                         "interval": "1m",
                         "intervalFactor": 1,
@@ -315,7 +290,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": true,
-                        "expr": "homeassistant_sensor_pm10_u0xb5g_per_mu0xb3 - 1",
+                        "expr": "homeassistant_sensor_pm10_u0xb5g_per_mu0xb3",
                         "format": "time_series",
                         "interval": "1m",
                         "intervalFactor": 1,
@@ -352,7 +327,7 @@
               },
               "fieldConfig": {
                 "defaults": {
-                  "unit": "conμgm3",
+                  "unit": "con\u03bcgm3",
                   "thresholds": {
                     "mode": "absolute",
                     "steps": [
