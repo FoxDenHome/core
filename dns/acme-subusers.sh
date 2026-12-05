@@ -24,13 +24,11 @@ fi
 # zone => where its credentials go:
 #   env:<sops file>:<key>  an EnvironmentFile for lego / devicecert
 #                          (CLOUDNS_SUB_AUTH_ID, CLOUDNS_AUTH_PASSWORD)
-#   dashboard:<sops file>  ACME_DNS_AUTH_ID, ACME_DNS_PASSWORD (configure/dashboard.py)
 # Zones not listed here (managed outside this repo) get a 0600 file to copy from.
 declare -A targets=(
 	[devicecerts-islandfox.acme.foxden.network]="env:../nix/secrets/islandfox.yaml:devicecerts-acme"
 	[tunnel-f0x-es.acme.foxden.network]="env:../nix/secrets/islandfox.yaml:foxden-vpn-edge-acme"
 	[bengalfox-ipmi-foxden-network.acme.foxden.network]="env:../nix/secrets/bengalfox.yaml:ipmiconfig-acme"
-	[status-foxden-network.acme.foxden.network]="dashboard:../mikrotik/secrets/dashboard.yaml"
 )
 
 api() {
@@ -64,7 +62,6 @@ current_id() {
 	IFS=: read -r kind file key <<< "${target}"
 	case "${kind}" in
 	env) sops_get "${file}" "${key}" | sed -n 's/^CLOUDNS_SUB_AUTH_ID=//p' ;;
-	dashboard) sops_get "${file}" ACME_DNS_AUTH_ID ;;
 	esac
 }
 
@@ -75,11 +72,6 @@ store() {
 	env)
 		sops_set "${file}" "${key}" "$(printf 'CLOUDNS_SUB_AUTH_ID=%s\nCLOUDNS_AUTH_PASSWORD=%s\n' "${id}" "${password}")"
 		echo "  -> ${file} ${key}"
-		;;
-	dashboard)
-		sops_set "${file}" ACME_DNS_AUTH_ID "${id}"
-		sops_set "${file}" ACME_DNS_PASSWORD "${password}"
-		echo "  -> ${file} ACME_DNS_AUTH_ID, ACME_DNS_PASSWORD"
 		;;
 	*)
 		local out="${XDG_RUNTIME_DIR:-/tmp}/acme-subuser-${zone%%.*}.env"

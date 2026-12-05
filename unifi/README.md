@@ -1,0 +1,125 @@
+# unifi
+
+Makes the UniFi gateway (a Dream Machine Pro Max) match nix. It replaced
+`mikrotik/configure.py` and the two MikroTik routers. Plain Python, stdlib only, stateless like `dns/` and
+`cdn/`: each run reads what's live, adds what's missing, fixes what differs
+and deletes what nix doesn't declare.
+
+```sh
+./unifi.py plan [--only S]                 # diff the console against nix
+./unifi.py apply [--only S] [--yes]        # APPLIES it (asks first)
+python3 -m unittest                        # tests
+```
+
+| Section        | From (flake output)               | To                                     | API         |
+| -------------- | --------------------------------- | -------------------------------------- | ----------- |
+| `networks`     | `routers.json`                    | networks (VLANs, DHCP scopes, IPv6)    | classic     |
+| `vpn`          | `routers.json` + `vpn.py`         | WireGuard tunnels, s2s peers, route    | classic, v2 |
+| `reservations` | `dhcp.json.router`                | client records with a fixed IP         | classic     |
+| `dns`          | `dns.json` (`internal`)           | static DNS (records, forwarders)       | v2          |
+| `portforwards` | `firewall.json.router` (`nat`)    | port forwards                          | classic     |
+| `firewall`     | `firewall.json.router` (`filter`) | firewall policies, Internal → Internal/VPN | v2      |
+
+Sections run in that order, and each is planned again right before it's
+applied, so reservations and policies can land on networks created by the
+same run. `apply` refuses to delete more than `--max-deletes` (default 20).
+
+## Setup
+
+Environment:
+
+| Variable                           | What                                                                                                                       |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `UNIFI_HOST`                       | the console, `host[:port]`: `unifi.foxden.network`, whose Let's Encrypt certificate the system CAs verify |
+| `UNIFI_CERT_SHA256`                | optional, pins a certificate instead (self-signed, or `UNIFI_HOST` an IP); breaks on renewal: `openssl s_client -connect $UNIFI_HOST </dev/null \| openssl x509 -noout -fingerprint -sha256` |
+| `UNIFI_SITE`                       | classic site name, default `default`                                                                                       |
+| `UNIFI_USERNAME`, `UNIFI_PASSWORD` | a local admin (UniFi OS → Admins, "Restrict to local access only"), with full Network access                              |
+
+The WireGuard keys are in `secrets/wireguard.yaml` (sops): `WG_VPN_PRIVATE_KEY`,
+`WG_S2S_PRIVATE_KEY`, `WG_CGHMN_PRIVATE_KEY` and `WG_CGHMN_PRESHARED_KEY`.
+They're the old routers' own, so no peer or VPN client needed new keys.
+
+Keys are only sent when a tunnel is created, never compared or re-sent. Until
+the file exists the tunnels aren't created (UniFi would generate keys no peer
+knows), and the rest of the run goes ahead.
+
+Everything is local. It logs in to the console itself (`/api/auth/login`)
+and uses the session with the APIs the Network web UI uses: the classic API
+(`/proxy/network/api/s/<site>`) and v2 (`/proxy/network/v2/api/site/<site>`).
+It never uses the official integration API (`/proxy/network/integration/v1`):
+that only takes API keys, which need the console signed in to a UI.com
+account, and it refuses sessions. Deploys have to work with the internet down.
+Classic and v2 are undocumented; the endpoints and fields are the ones the
+Network web UI sends (go-unifi and the community Terraform provider use the
+same).
+
+## How the MikroTik config maps
+
+- **Addressing.** The gateway takes each VLAN's VIP from `routers.nix`
+  (`10.<vlan>.0.1`, `fd2c:f4cb:63be:<vlan>::1`). The routers' own addresses
+  (`10.<vlan>.1.1`, `.1.2`, ...) don't exist on it: DNS and NTP servers the
+  plan points at them are handed out as the gateway, and the two routers'
+  DHCP pools become one range. VLAN 1 (`mgmt`) is the console's default
+  network. VLANs without IPv4 (`wolnet`) are unmanaged (layer 2 only).
+- **IPv6.** Static ULA per VLAN with SLAAC, which is what every host in nix is
+  addressed from. There's no public IPv6 (as on the routers), so clients have
+  no IPv6 internet. A delegated prefix from the ISP on top is the way back.
+- **Firewall.** The VLANs are in the Internal zone, like the MikroTik's
+  `zone-local`; the WireGuard servers are in the VPN zone. nix's forward rules
+  become Internal → Internal or Internal → VPN policies, by destination (rules
+  without one go in both). Each pair has ICMP allows at the top and, at the
+  bottom, an allow to cghmn (`100.64.0.0/10`) and a reject of new connections,
+  all placed before UniFi's built-in allow-all. VPN → Internal is left to
+  UniFi's default (allowed), as the routers accepted everything from `wg-vpn`.
+  Rules differing only by port merge into one policy. Each policy's name ends
+  in a hash of its content, so a changed rule is replaced rather than edited.
+  Rules towards networks the gateway doesn't have (the routers' container
+  subnets) are skipped with a warning. Every user-defined policy nix doesn't
+  know is deleted, in every zone pair.
+- **DNS.** Same input and exclusions as `mikrotik/configure/dns.py`: ALIAS
+  records flattened to the target's addresses, family zones left to public
+  DNS, getflix and cghmn forwarders. UniFi's NS records are its forwarders
+  (one per server), so nix's NS records are skipped. There's no NXDOMAIN, so the PlayStation domains the routers blackholed are blocked by
+  an Internal → External domain policy instead. The console refuses
+  wildcards ("Invalid Hostname"), so the one in nix (`*.tunnel.f0x.es`) is
+  skipped with a warning and resolves through public DNS.
+- **Reservations.** Keyed by MAC and named after nix. Reservations nix
+  doesn't declare are released (fixed IP off), but the client record stays.
+- **WireGuard.** `wg-vpn` and `wg-s2s` become WireGuard servers on the same
+  ports and addresses as on the routers, but in narrower subnets than the
+  `/16`s: UniFi takes nothing wider than a `/20`, and wants a peer's own
+  address inside the server's subnet and its allowed IPs outside it.
+  `10.100.0.0/20` holds the portal's pool `10.100.10.0/24`; `10.99.0.0/21`
+  (`::a63:0/117`) holds icefox (`10.99.2.2`) but not the `10.99.12.0/24`
+  behind it. `wg-cghmn` becomes a WireGuard client,
+  with `100.64.0.0/10` routed over it by a static route. icefox is the
+  `wg-s2s` peer, with the subnets behind it as its allowed IPs, which
+  UniFi routes. Its key and addresses are in `unifisync/vpn.py`: they were
+  set by hand on the routers. `wg-vpn`'s peers belong to the VPN portal and are
+  never touched. Every other WireGuard tunnel, `wg-s2s` peer and static route
+  is deleted.
+- **Port forwards.** On the WAN, with a TCP and UDP rule for the same target
+  merged into `tcp_udp`. UniFi allows forwarded traffic and loops it back for
+  LAN clients itself, so the hairpin rules have no counterpart.
+
+Only user-defined entities are ever deleted. Networks the console can't
+delete (the default one), WAN and VPN networks (the latter are `vpn`'s),
+predefined policies and policies the console derives from other config
+(`origin_type`, e.g. from port forwards) are left alone. Every static DNS
+record is nix's: client names the console resolves itself aren't static
+records.
+
+## Not carried over
+
+Nothing below is managed here, so it's either set up by hand once, moved or
+gone:
+
+- VRRP: there's one gateway now.
+- The VPN portal's peer management: it writes `wg-vpn` peers over the
+  RouterOS API and needs a UniFi backend (the v2 peer endpoints).
+- The tunnels' MTU of 1280 (UniFi's default applies).
+- The containers (foxIngress, foxMail, dashboard): they have no home yet.
+- DynDNS: the console's own DDNS keeps `wan` up to date, set up by hand with
+  the DynamicURL from `dns/dns.py dynamic-keys`.
+- Jumbo frames (a global switch setting), MSS clamping, SNMP, the NTP server,
+  e-mail settings.

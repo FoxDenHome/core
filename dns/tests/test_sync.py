@@ -44,7 +44,7 @@ def in_sync() -> list[LiveRecord]:
         # TTL picked by ClouDNS
         live("5", "NS", "", "ns1.example.net", 3600),
         live("6", "NS", "", "ns3.foxden.network", 86400),
-        # Value kept by the routers
+        # Value kept by the gateway's DDNS
         live("7", "A", "gw", "203.0.113.4", 300),
     ]
 
@@ -87,7 +87,7 @@ class TestPlanZone(unittest.TestCase):
             [(c.live.id if c.live else None, c.record) for c in by_kind[sync.MODIFY]],
             [
                 ("2", Record("MX", "", "mail.foxden.network", 3600, priority=10)),
-                # Modifying a dynamic record keeps the routers' value
+                # Modifying a dynamic record keeps the gateway's value
                 ("7", Record("A", "gw", "203.0.113.4", 300)),
             ],
         )

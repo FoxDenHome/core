@@ -1,7 +1,7 @@
 """TLS context for the API calls.
 
 Python builds that bring their own OpenSSL (uv's, which is what python3 is
-under `uv run` in mikrotik/) look for CAs where NixOS has none, so also load
+under `uv run`) look for CAs where NixOS has none, so also load
 the system bundle from wherever it is.
 """
 

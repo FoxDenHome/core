@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Makes the public DNS match nix.
 
-  cloudns  the public zones at ClouDNS (flake output dns.json, plus the
-           routers' DKIM keys)
+  cloudns  the public zones at ClouDNS (flake output dns.json, plus foxMail's
+           DKIM keys)
   ovh      the reverse DNS of the public IPs at OVH (flake output
            ipReverses.json)
 
@@ -12,7 +12,7 @@ deleted.
 
   ./dns.py [plan] [--only P]          show what apply would change
   ./dns.py apply [--only P] [--yes]   change it
-  ./dns.py dynamic-keys    JSON fqdn => DynamicURL key for the routers
+  ./dns.py dynamic-keys    JSON fqdn => DynamicURL key (the gateway's DDNS)
   ./dns.py acme-zones      JSON _acme-challenge.<name> => its ACME zone
 
 ClouDNS needs CLOUDNS_AUTH_ID and CLOUDNS_PASSWORD (the main API user), except
@@ -144,7 +144,7 @@ def main() -> int:
         default=20,
         help="refuse to apply if it deletes more records (default: %(default)s)",
     )
-    sub.add_parser("dynamic-keys", help="DynamicURL keys for the routers (JSON)")
+    sub.add_parser("dynamic-keys", help="DynamicURL keys for the gateway's DDNS (JSON)")
     sub.add_parser("acme-zones", help="ACME challenge => zone (JSON)")
     args = parser.parse_args()
     args.only = getattr(args, "only", None)

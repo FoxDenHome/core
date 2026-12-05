@@ -7,8 +7,7 @@ let
       foxDenLib.global.config.getAttrSet [ "foxDen" "hosts" "hosts" ] nixosConfigurations
     );
   fixedSshHosts = [
-    "router.foxden.network"
-    "router-backup.foxden.network"
+    "unifi.foxden.network"
   ];
 in
 {

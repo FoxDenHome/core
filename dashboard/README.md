@@ -1,6 +1,6 @@
 # foxden-dashboard
 
-A small rack dashboard: a wireframe view of the rack on the left, and details for the selected device on the right. Each device shows its live front panel: drive bays with SMART state, switch ports, PDU outlets with power, and UPS meters. It's a single static Go binary with the UI embedded, meant to run as a container on the routers.
+A small rack dashboard: a wireframe view of the rack on the left, and details for the selected device on the right. Each device shows its live front panel: drive bays with SMART state, switch ports, PDU outlets with power, and UPS meters. It's a single static Go binary with the UI embedded, meant to run as a container.
 
 It polls devices directly and has no Prometheus dependency, so it keeps working when the monitoring host is down:
 
@@ -163,19 +163,7 @@ The UI is generic over those group kinds, so a new module needs no frontend work
 
 `Dockerfile` builds a `FROM scratch` image (about 8 MB) that reads `/config/config.json`, like foxIngress. `.forgejo/workflows/dashboard.yml` tests it and, on `main`, pushes `git.foxden.network/foxden/dashboard:latest` for amd64 and arm64.
 
-`mikrotik/configure.py` runs it on `router` and `router-backup` at `172.17.2.2:8080`. It copies `config.json` to `/dashboard` on each router and passes the environment from `mikrotik/secrets/dashboard.yaml`, a sops file holding a flat map of variables:
-
-```sh
-sops mikrotik/secrets/dashboard.yaml   # from the repo root
-```
-
-```yaml
-SNMP_COMMUNITY: ...
-UNIFI_USERNAME: ...
-UNIFI_PASSWORD: ...
-```
-
-The values end up in a `/container/envs` list named `dashboard`. Changing them restarts the container on the next `configure.py` run.
+It isn't deployed anywhere right now: it ran as a container on the MikroTik routers, which are gone. Run it with `/config/config.json` and its environment (`SNMP_COMMUNITY`, `UNIFI_USERNAME`, `UNIFI_PASSWORD`, and the `ACME_DNS_*` below for HTTPS).
 
 ### HTTPS
 
@@ -190,6 +178,4 @@ With a `tls` block the dashboard also serves HTTPS, plus a redirect from plain H
 }
 ```
 
-The certificate comes from Let's Encrypt over DNS-01. `_acme-challenge.<domain>` is a CNAME to `_acme-challenge.<domain>.<dns_zone>`, in a ClouDNS zone of its own. The dashboard adds its challenge there through the ClouDNS API as a sub-user that may only edit that zone, waits until pns41-44 serve it, and deletes it afterwards. Each router adds its own value, so both can renew at the same time, whether or not they are the VRRP master. `configure.py` passes the zone from `dns/dns.py acme-zones` as `ACME_DNS_ZONE`. The sub-user (`ACME_DNS_AUTH_ID`, `ACME_DNS_PASSWORD`) is made by `dns/acme-subusers.sh` and lives in `mikrotik/secrets/dashboard.yaml`. While `dns_auth_id` is empty, HTTPS stays off, so the same config runs locally. The account key and certificate live in `/data` (`/dashboard-data` on the router) and are renewed 30 days before expiry.
-
-`status.foxden.network` is set up in `nix/systems/x86_64-linux/landevices/status.nix`. From outside, it is an ALIAS to `wan.foxden.network`, which `router` keeps up to date, and goes through `router`'s foxIngress (IPv4 only). Inside, the name resolves to the container addresses (`172.17.2.2`, `fd2c:f4cb:63be::ac11:202`), which the client's gateway routes to its own dashboard.
+The certificate comes from Let's Encrypt over DNS-01. `_acme-challenge.<domain>` is a CNAME to `_acme-challenge.<domain>.<dns_zone>`, in a ClouDNS zone of its own. The dashboard adds its challenge there through the ClouDNS API as a sub-user that may only edit that zone, waits until pns41-44 serve it, and deletes it afterwards. The zone comes from `dns/dns.py acme-zones`, and the sub-user (`ACME_DNS_AUTH_ID`, `ACME_DNS_PASSWORD`) from `dns/acme-subusers.sh`. While `dns_auth_id` is empty, HTTPS stays off, so the same config runs locally. The account key and certificate live in `/data` and are renewed 30 days before expiry.

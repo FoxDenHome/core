@@ -85,7 +85,7 @@ def plan_zone(zone: Zone, live: list[LiveRecord] | None) -> Plan:
 
     for dyn in zone.dynamic:
         want = dyn.record
-        # The value is the routers' to keep
+        # The value is the gateway's DDNS to keep
         have = take(Record.slot, want)
         if have is None:
             changes.append(Change(ADD, zone.name, record=want))
@@ -206,7 +206,7 @@ def dynamic_keys(
     zones: dict[str, Zone],
     live: dict[str, list[LiveRecord] | None],
 ) -> dict[str, str]:
-    """fqdn => DynamicURL key of its A record, for the routers.
+    """fqdn => DynamicURL key of its A record, for the gateway's DDNS.
     Records that don't exist yet are left out."""
     jobs: list[tuple[str, str, str]] = []  # fqdn, zone, record id
     for name, zone in zones.items():
@@ -219,8 +219,8 @@ def dynamic_keys(
     def fetch(job: tuple[str, str, str]) -> str:
         fqdn, zone, record_id = job
         url = client.dynamic_url(zone, record_id)
-        # https://ipv4.cloudns.net/api/dynamicURL/?q=<key>. The routers build
-        # the URL themselves.
+        # https://ipv4.cloudns.net/api/dynamicURL/?q=<key>, the URL to give
+        # the gateway's DDNS.
         match = re.search(r"[?&]q=([^&]+)", url)
         if match is None:
             raise ValueError(f"No key in the DynamicURL of {fqdn}")

@@ -19,19 +19,17 @@ ACME_DELEGATION_TTL = 3600
 APEX_NS_TTL = 86400
 
 DKIM_TTL = 3600
-# Each router publishes the DKIM keys of the domains it signs for
+# Each foxMail publishes the DKIM keys of the domains it signs for
 DKIM_URLS = [
-    "http://router.foxden.network:9002/dkim.json",
-    "http://router-backup.foxden.network:9002/dkim.json",
     "http://icefox.foxden.network:9002/dkim.json",
 ]
 
 
 @dataclass(frozen=True)
 class DynamicRecord:
-    """An A record the routers keep up to date through its DynamicURL"""
+    """An A record the gateway's DDNS keeps up to date through its DynamicURL"""
 
-    record: Record  # value is a placeholder until the routers update it
+    record: Record  # value is a placeholder until the gateway updates it
     fqdn: str
 
 
@@ -54,7 +52,7 @@ def load_dns_json() -> dict[str, Any]:
 
 
 def load_dkim() -> dict[str, str]:
-    """<selector>._domainkey.<zone> => TXT value. Fails if any router does,
+    """<selector>._domainkey.<zone> => TXT value. Fails if any foxMail does,
     as its records would otherwise be deleted."""
     keys: dict[str, str] = {}
     for url in DKIM_URLS:

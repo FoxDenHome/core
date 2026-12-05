@@ -66,34 +66,6 @@ in
           horizon = "internal";
         }
         {
-          fqdn = "1.1.${vlan}.${ipv4Root}";
-          type = "PTR";
-          ttl = 3600;
-          value = "router.foxden.network.";
-          horizon = "internal";
-        }
-        {
-          fqdn = "1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.${vlan}.0.0.0.${ipv6Root}";
-          type = "PTR";
-          ttl = 3600;
-          value = "router.foxden.network.";
-          horizon = "internal";
-        }
-        {
-          fqdn = "2.1.${vlan}.${ipv4Root}";
-          type = "PTR";
-          ttl = 3600;
-          value = "router-backup.foxden.network.";
-          horizon = "internal";
-        }
-        {
-          fqdn = "2.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.${vlan}.0.0.0.${ipv6Root}";
-          type = "PTR";
-          ttl = 3600;
-          value = "router-backup.foxden.network.";
-          horizon = "internal";
-        }
-        {
           fqdn = "123.1.${vlan}.${ipv4Root}";
           type = "PTR";
           ttl = 3600;

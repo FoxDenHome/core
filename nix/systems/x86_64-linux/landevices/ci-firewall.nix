@@ -7,41 +7,15 @@ let
     "fd2c:f4cb:63be:6::b00/120"
   ];
 
-  # What .forgejo/workflows/apply.yml reaches beyond the router that is the
-  # runners' gateway: SSH and API of the routers (mikrotik/configure.py), and
-  # the foxMail DKIM keys (dns/dns.py). Both routers are listed so it keeps
-  # working when the other one holds the VRRP gateway. Also the binary cache,
-  # which .forgejo/workflows/nix-cache.yml polls.
+  # What .forgejo/workflows/apply.yml reaches beyond the runners' VLAN: the
+  # foxMail DKIM keys (dns/dns.py). Also the binary cache, which
+  # .forgejo/workflows/nix-cache.yml polls.
   targets = [
-    {
-      name = "router";
-      addresses = [
-        "10.2.1.1"
-        "fd2c:f4cb:63be:2::101"
-      ];
-      ports = [
-        22
-        8728
-        9002
-      ];
-    }
-    {
-      name = "router-backup";
-      addresses = [
-        "10.2.1.2"
-        "fd2c:f4cb:63be:2::102"
-      ];
-      ports = [
-        22
-        8728
-        9002
-      ];
-    }
     {
       name = "icefox";
       addresses = [
-        "10.99.10.2"
-        "fd2c:f4cb:63be::a63:a02"
+        "10.99.2.2"
+        "fd2c:f4cb:63be::a63:202"
       ];
       ports = [ 9002 ];
     }

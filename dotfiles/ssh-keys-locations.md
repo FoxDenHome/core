@@ -4,7 +4,5 @@ TPM:
 - https://codeberg.org/user/settings/keys
 
 Legacy (either RSA or ed25519 only):
-- router.foxden.network -> Users
-- router-backup.foxden.network -> Users
 - unifi.foxden.network ssh
 - nvr.foxden.network ssh

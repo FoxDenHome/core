@@ -1,13 +1,13 @@
 { lib, ... }:
 let
-  # Outbound SMTP of the routers' foxMail containers (mikrotik/configure/foxmail.py):
-  # the home WAN can't send on port 25, so they connect through this SOCKS5
-  # proxy over wg-s2s and leave from icefox, as icefox.foxden.network (which
-  # every zone's SPF allows).
-  listenAddress = "10.99.10.2";
+  # Outbound SMTP of foxMail at home: the home WAN can't send on port 25, so
+  # it connects through this SOCKS5 proxy over wg-s2s and leaves from icefox,
+  # as icefox.foxden.network (which every zone's SPF allows). Unused while
+  # foxMail has no home after the MikroTik routers (it ran on them).
+  listenAddress = "10.99.2.2";
   listenPort = 1080;
-  # The routers' wg-s2s addresses (own ones and the primary's 10.99.0.1), the
-  # containers are masqueraded behind them
+  # The gateway's wg-s2s addresses (10.99.1.1 on the UniFi console; the
+  # routers had 10.99.0.1 and 10.99.1.x)
   routers = [
     "10.99.0.1/32"
     "10.99.1.0/24"
