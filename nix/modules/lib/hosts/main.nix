@@ -162,7 +162,7 @@ in
                 default = 3600;
               };
               # Publicly reachable through the home WAN: an external CNAME
-              # of the primary FQDN to wan.foxden.network (an ALIAS at a zone
+              # of the primary FQDN to router.foxden.network (an ALIAS at a zone
               # apex)
               dynDns = lib.mkOption {
                 type = bool;
@@ -393,9 +393,9 @@ in
       );
 
       # Public names of interfaces reachable through the home WAN. The
-      # gateway's DDNS keeps only wan.foxden.network up to date, the rest
+      # gateway's DDNS keeps only router.foxden.network up to date, the rest
       # follow it. A CNAME, not an ALIAS: ClouDNS caches what an ALIAS resolves
-      # to and never refreshes it when wan changes (not even on re-adding the
+      # to and never refreshes it when router changes (not even on re-adding the
       # record), while resolvers follow a CNAME within its TTL. foxDenLib.global.dns
       # turns it into an ALIAS at a zone apex, where a CNAME can't be. No AAAA:
       # there is no public IPv6 at home.
@@ -405,7 +405,7 @@ in
           inherit fqdn;
           type = "CNAME";
           ttl = iface.dns.dynDnsTtl;
-          value = "wan.foxden.network.";
+          value = "router.foxden.network.";
           horizon = "external";
         }
       );

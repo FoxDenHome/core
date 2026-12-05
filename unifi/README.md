@@ -179,7 +179,7 @@ gone:
 - `wg-vpn` peers: foxden-vpn-portal manages them on the console itself
   (`vpn/internal/registry`), so they are never touched here.
 - The tunnels' MTU of 1280 (UniFi's default applies).
-- DynDNS: the console's own DDNS keeps `wan` up to date, set up by hand with
+- DynDNS: the console's own DDNS keeps `router` up to date, set up by hand with
   the DynamicURL from `dns/dns.py dynamic-keys`.
 - Jumbo frames (a global switch setting), MSS clamping, the NTP server,
   e-mail settings.
