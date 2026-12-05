@@ -115,9 +115,10 @@
           # Nix language server and formatter (VS Code's Nix IDE is set up for both)
           nixd
           nixfmt
-          # Both wrappers ship cc/c++/ld; gcc's win
-          (lib.hiPrio gcc)
-          clang
+          # Both wrappers ship cc/c++/ld; gcc's win. Multilib, so -m32 builds link
+          # (Fuse64's i386 port host)
+          (lib.hiPrio gcc_multi)
+          clang_multi
           clang-tools
           gdb
           gnumake

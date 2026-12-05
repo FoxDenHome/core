@@ -41,6 +41,14 @@
         flake-parts.follows = "flake-parts";
       };
     };
+    # devkitPro toolchains (devkitARM for 3DS homebrew), from dkp's Docker images
+    devkitNix = {
+      url = "github:bandithedoge/devkitNix";
+      inputs = {
+        nixpkgs.follows = "nixpkgs";
+        flake-utils.follows = "flake-utils";
+      };
+    };
 
     # Helpers
     systems.url = "github:nix-systems/default";

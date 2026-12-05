@@ -11,6 +11,7 @@ in
 {
   imports = [
     ./apple.nix
+    ./dev.nix
     ./home.nix
     ./keepass.nix
     ./kernel.nix

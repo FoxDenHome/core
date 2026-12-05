@@ -89,6 +89,29 @@
         "type": "github"
       }
     },
+    "devkitNix": {
+      "inputs": {
+        "flake-utils": [
+          "flake-utils"
+        ],
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1774111408,
+        "narHash": "sha256-eOKab4WYpdI+vsugJCwSSOKIpD/p4WkHRyHPhctWJbY=",
+        "owner": "bandithedoge",
+        "repo": "devkitNix",
+        "rev": "91653112a6b31870abf4394a3f7a6cd7d5d22fd9",
+        "type": "github"
+      },
+      "original": {
+        "owner": "bandithedoge",
+        "repo": "devkitNix",
+        "type": "github"
+      }
+    },
     "dream2nix": {
       "inputs": {
         "nixpkgs": [
@@ -730,6 +753,7 @@
         "backupmgr": "backupmgr",
         "build-gradle-application": "build-gradle-application",
         "darksignsonline": "darksignsonline",
+        "devkitNix": "devkitNix",
         "e621dumper": "e621dumper",
         "fadumper": "fadumper",
         "flake-compat": "flake-compat",
