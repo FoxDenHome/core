@@ -13,6 +13,11 @@
         services = {
           syncthing.enable = true;
           ssh-tpm-agent.enable = true;
+          # A plain agent ($XDG_RUNTIME_DIR/ssh-agent) for keys the TPM can't
+          # hold: KeePassXC adds its keys here (keepass.nix), for hosts that only
+          # take RSA or ed25519 (dotfiles/user/ssh.config). ssh-tpm-agent stays
+          # SSH_AUTH_SOCK and falls back to this one (-A), so either works.
+          ssh-agent.enable = true;
         };
 
         # The ssh-tpm-agent module only sets SSH_TPM_AUTH_SOCK; make it the agent

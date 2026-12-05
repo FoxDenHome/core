@@ -21,6 +21,9 @@ let
       pkgs.keepassxc
     ];
     text = ''
+      # KeePassXC adds its SSH keys to the agent in SSH_AUTH_SOCK: the plain
+      # ssh-agent (home.nix), as ssh-tpm-agent only holds TPM keys
+      export SSH_AUTH_SOCK="$XDG_RUNTIME_DIR/ssh-agent"
       if pw=$(clevis decrypt <"${cred}"); then
         exec keepassxc --pw-stdin "${db}" <<<"$pw"
       fi
