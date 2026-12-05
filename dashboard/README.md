@@ -107,7 +107,7 @@ Switch modules take `groups`, and `ports` lists interface names (`ifName`) with 
 The UniFi switches' SNMP agents don't report per-port PoE, so a switch module reads it from the controller when given a `unifi` block (same fields and credentials as the PDU). The controller's port N is the Nth port across all `groups`:
 
 ```json
-"options": { "unifi": { "controller": "https://unifi.foxden.network", "mac": "74:fa:29:8a:c2:c3" } }
+"options": { "unifi": { "controller": "https://router.foxden.network", "mac": "74:fa:29:8a:c2:c3" } }
 ```
 
 ### Power feeds

@@ -78,7 +78,7 @@ class Context:
 def ssh_target() -> str:
     if environ.get("UNIFI_SSH"):
         return environ["UNIFI_SSH"]
-    host = environ.get("UNIFI_HOST", "unifi.foxden.network")
+    host = environ.get("UNIFI_HOST", "router.foxden.network")
     if host.startswith("["):
         host = host[1 : host.index("]")]
     elif host.count(":") == 1:

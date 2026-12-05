@@ -80,7 +80,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": true,
-                        "expr": "rate(ifXTable_ifHCInOctets{agent_host=\"unifi.foxden.network\",ifName=\"eth8\"}[$__rate_interval])",
+                        "expr": "rate(ifXTable_ifHCInOctets{agent_host=\"router.foxden.network\",ifName=\"eth8\"}[$__rate_interval])",
                         "format": "time_series",
                         "interval": "5m",
                         "legendFormat": "WAN RX",
@@ -104,7 +104,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": true,
-                        "expr": "rate(ifXTable_ifHCOutOctets{agent_host=\"unifi.foxden.network\",ifName=\"eth8\"}[$__rate_interval])",
+                        "expr": "rate(ifXTable_ifHCOutOctets{agent_host=\"router.foxden.network\",ifName=\"eth8\"}[$__rate_interval])",
                         "format": "time_series",
                         "interval": "5m",
                         "legendFormat": "WAN TX",
@@ -223,7 +223,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": false,
-                        "expr": "increase(ifXTable_ifHCInOctets{agent_host=\"unifi.foxden.network\",ifName=\"eth8\"}[30d])",
+                        "expr": "increase(ifXTable_ifHCInOctets{agent_host=\"router.foxden.network\",ifName=\"eth8\"}[30d])",
                         "interval": "",
                         "legendFormat": "RX",
                         "range": true
@@ -246,7 +246,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": false,
-                        "expr": "increase(ifXTable_ifHCOutOctets{agent_host=\"unifi.foxden.network\",ifName=\"eth8\"}[30d])",
+                        "expr": "increase(ifXTable_ifHCOutOctets{agent_host=\"router.foxden.network\",ifName=\"eth8\"}[30d])",
                         "interval": "",
                         "legendFormat": "TX",
                         "range": true
@@ -459,7 +459,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": true,
-                        "expr": "rate(ifTable_ifInErrors{agent_host=\"unifi.foxden.network\",ifName=\"eth8\"}[$__rate_interval])",
+                        "expr": "rate(ifTable_ifInErrors{agent_host=\"router.foxden.network\",ifName=\"eth8\"}[$__rate_interval])",
                         "interval": "5m",
                         "legendFormat": "WAN RX Errors",
                         "range": true
@@ -482,7 +482,7 @@
                       "spec": {
                         "editorMode": "code",
                         "exemplar": true,
-                        "expr": "rate(ifTable_ifOutErrors{agent_host=\"unifi.foxden.network\",ifName=\"eth8\"}[$__rate_interval])",
+                        "expr": "rate(ifTable_ifOutErrors{agent_host=\"router.foxden.network\",ifName=\"eth8\"}[$__rate_interval])",
                         "interval": "5m",
                         "legendFormat": "WAN TX Errors",
                         "range": true

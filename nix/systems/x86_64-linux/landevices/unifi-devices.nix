@@ -8,9 +8,9 @@
       horizon = "*";
     }
     {
-      fqdn = "_acme-challenge.unifi.foxden.network";
+      fqdn = "_acme-challenge.router.foxden.network";
       type = "TXT";
-      value = "F0u1XW2UDg8X7deghuHwGRztjpP0IG4-svcWj6kECP8";
+      value = "stR36_1GS3Mj5RLzEKx4lu95isNfitVK1XEZLEue7Uw";
       horizon = "*";
     }
   ];

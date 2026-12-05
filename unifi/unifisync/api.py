@@ -13,8 +13,8 @@ Never the official integration API (/proxy/network/integration/v1): it only
 takes API keys, never a session, and API keys need the console signed in to
 a UI.com account. This has to work with the internet down.
 
-The console has a Let's Encrypt certificate for unifi.foxden.network, so
-with UNIFI_HOST=unifi.foxden.network the system CAs verify it. UNIFI_CERT_SHA256
+The console has a Let's Encrypt certificate for router.foxden.network, so
+with UNIFI_HOST=router.foxden.network the system CAs verify it. UNIFI_CERT_SHA256
 pins a certificate instead (the SHA-256 of the DER certificate, as
 `openssl x509 -fingerprint -sha256` prints it), for a self-signed one or an
 IP: it breaks on every renewal.

@@ -31,13 +31,13 @@ let
         else
           null;
     };
-  # Not foxDen hosts; unifi is also in ssh.nix.
+  # Not foxDen hosts; router (the UniFi console) is also in ssh.nix.
   fixedHosts = [
     {
-      name = "unifi";
-      ssh = "unifi.foxden.network";
+      name = "router";
+      ssh = "router.foxden.network";
       web = {
-        url = "https://unifi.foxden.network";
+        url = "https://router.foxden.network";
         radius = false;
       };
     }

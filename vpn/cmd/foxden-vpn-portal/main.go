@@ -60,7 +60,7 @@ func defaultConfig() Config {
 	c.ReconcileInterval = "5m"
 	c.PKINIT.Realm = "FOXDEN.NETWORK"
 	c.PKINIT.Validity = "24h"
-	c.UniFi = unifi.Config{Host: "unifi.foxden.network", Username: "vpn-portal"}
+	c.UniFi = unifi.Config{Host: "router.foxden.network", Username: "vpn-portal"}
 	c.VPN = registry.Settings{
 		Network:          "wg-vpn",
 		MTU:              1280,

@@ -106,7 +106,7 @@
       "address": "switch-rack.foxden.network",
       "options": {
         "unifi": {
-          "controller": "https://unifi.foxden.network",
+          "controller": "https://router.foxden.network",
           "mac": "74:fa:29:8a:c2:c3"
         }
       },
@@ -136,11 +136,11 @@
       ]
     },
     {
-      "id": "unifi",
-      "name": "unifi",
+      "id": "router",
+      "name": "router",
       "module": "unifi-dream-machine-pro-max",
       "u": 8,
-      "address": "unifi.foxden.network"
+      "address": "router.foxden.network"
     },
     {
       "id": "pdu-rack",
@@ -148,7 +148,7 @@
       "u": 5,
       "address": "pdu-rack.foxden.network",
       "options": {
-        "controller": "https://unifi.foxden.network",
+        "controller": "https://router.foxden.network",
         "mac": "70:a7:41:f8:13:09"
       }
     },

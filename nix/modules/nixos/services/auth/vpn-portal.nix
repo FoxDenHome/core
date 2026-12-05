@@ -61,7 +61,7 @@ in
   options.foxDen.services.vpn-portal = {
     unifiHost = lib.mkOption {
       type = lib.types.str;
-      default = "unifi.foxden.network";
+      default = "router.foxden.network";
       description = "UniFi console (the gateway) whose wg-vpn peers are the device registry";
     };
     fastlyServiceId = lib.mkOption {

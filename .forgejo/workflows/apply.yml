@@ -66,9 +66,9 @@ jobs:
           # the console at its address on the runners' VLAN (6). HostKeyAlias
           # keeps the known_hosts entry matching.
           cat > ~/.ssh/config <<EOF
-          Host unifi.foxden.network
+          Host router.foxden.network
             HostName 10.6.0.1
-            HostKeyAlias unifi.foxden.network
+            HostKeyAlias router.foxden.network
             AddressFamily inet
             User root
             IdentityFile ~/.ssh/foxden-ci
@@ -80,7 +80,7 @@ jobs:
       - name: UniFi gateway
         working-directory: unifi
         env:
-          UNIFI_HOST: unifi.foxden.network
+          UNIFI_HOST: router.foxden.network
           UNIFI_USERNAME: ${{ secrets.UNIFI_USERNAME }}
           UNIFI_PASSWORD: ${{ secrets.UNIFI_PASSWORD }}
           SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}

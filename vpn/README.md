@@ -140,7 +140,7 @@ Nix: `pkgs.foxden-vpn` (`nix/packages/foxden-vpn`) contains `foxden-vpnd` (daemo
 ## One-time server setup
 
 1. **Fastly:** `cdn/cdn.py apply`. This creates the `vpn_peers` dictionary and the VCL that serves it. `cdn/` only owns the dictionary; its items belong to the portal.
-2. **UniFi user:** on the console (UniFi OS → Admins & Users), a local-access-only admin `vpn-portal` that may administer the Network app. It needs to read networks and to change the `wg-vpn` server's peers. The portal reaches the console at `unifi.foxden.network` (option `unifiHost`), and the system CAs verify its Let's Encrypt certificate.
+2. **UniFi user:** on the console (UniFi OS → Admins & Users), a local-access-only admin `vpn-portal` that may administer the Network app. It needs to read networks and to change the `wg-vpn` server's peers. The portal reaches the console at `router.foxden.network` (option `unifiHost`), and the system CAs verify its Let's Encrypt certificate.
 
 3. **Secrets:** add a `foxden-vpn-portal` entry to `nix/secrets/islandfox.yaml`, in EnvironmentFile format:
 

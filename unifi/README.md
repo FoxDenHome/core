@@ -33,7 +33,7 @@ Environment:
 
 | Variable                           | What                                                                                                                       |
 | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `UNIFI_HOST`                       | the console, `host[:port]`: `unifi.foxden.network`, whose Let's Encrypt certificate the system CAs verify |
+| `UNIFI_HOST`                       | the console, `host[:port]`: `router.foxden.network`, whose Let's Encrypt certificate the system CAs verify |
 | `UNIFI_CERT_SHA256`                | optional, pins a certificate instead (self-signed, or `UNIFI_HOST` an IP); breaks on renewal: `openssl s_client -connect $UNIFI_HOST </dev/null \| openssl x509 -noout -fingerprint -sha256` |
 | `UNIFI_SITE`                       | classic site name, default `default`                                                                                       |
 | `UNIFI_USERNAME`, `UNIFI_PASSWORD` | a local admin (UniFi OS → Admins, "Restrict to local access only"), with full Network access                              |

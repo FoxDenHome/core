@@ -25,7 +25,7 @@ func TestReverseName(t *testing.T) {
 func TestInDomains(t *testing.T) {
 	domains := []string{"foxden.network", "10.in-addr.arpa"}
 	for name, want := range map[string]bool{
-		"unifi.foxden.network.": true,
+		"router.foxden.network.": true,
 		"foxden.network":        true,
 		"UNIFI.FoxDen.Network":  true,
 		"evilfoxden.network":    false,
@@ -60,7 +60,7 @@ func TestQueryPTR(t *testing.T) {
 			if q.Questions[0].Type == dnsmessage.TypePTR && q.Questions[0].Name.String() == "1.0.2.10.in-addr.arpa." {
 				res.Answers = []dnsmessage.Resource{{
 					Header: dnsmessage.ResourceHeader{Name: q.Questions[0].Name, Type: dnsmessage.TypePTR, Class: dnsmessage.ClassINET},
-					Body:   &dnsmessage.PTRResource{PTR: dnsmessage.MustNewName("unifi.foxden.network.")},
+					Body:   &dnsmessage.PTRResource{PTR: dnsmessage.MustNewName("router.foxden.network.")},
 				}}
 			}
 			b, _ := res.Pack()
@@ -69,7 +69,7 @@ func TestQueryPTR(t *testing.T) {
 	}()
 	server := netip.MustParseAddrPort(pc.LocalAddr().String())
 	ctx := context.Background()
-	if got := queryPTR(ctx, server, "", netip.MustParseAddr("10.2.0.1"), time.Second); !slices.Equal(got, []string{"unifi.foxden.network"}) {
+	if got := queryPTR(ctx, server, "", netip.MustParseAddr("10.2.0.1"), time.Second); !slices.Equal(got, []string{"router.foxden.network"}) {
 		t.Fatalf("PTR 10.2.0.1 = %v", got)
 	}
 	if got := queryPTR(ctx, server, "", netip.MustParseAddr("10.2.0.2"), time.Second); got != nil {

@@ -23,7 +23,7 @@ import (
 )
 
 type Config struct {
-	// Host is the console, host[:port], e.g. unifi.foxden.network.
+	// Host is the console, host[:port], e.g. router.foxden.network.
 	Host     string `json:"host"`
 	Username string `json:"username"`
 	Password string `json:"-"`

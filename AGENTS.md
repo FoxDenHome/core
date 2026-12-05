@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Monorepo controlling the FoxDen homelab. Four independent subprojects, all driven by one source of truth: the NixOS flake in `nix/`.
 
 - `nix/` — NixOS configs for all Linux hosts (bengalfox, islandfox, icefox, …), plus flake outputs (`dns`, `dhcp`, `firewall`, `foxIngress`, `foxMail`, `ipReverses`, …) that the other subprojects consume.
-- `unifi/` — Stateless reconciler (plain Python, stdlib only) for the UniFi gateway (Dream Machine Pro Max, `unifi`), which replaced the MikroTik routers (`router`/`router-backup`). It talks only to the console itself (local admin session, never the API-key integration API, which needs the cloud). It makes the console's networks, WireGuard tunnels, DHCP reservations, local DNS, port forwards and firewall policies match `routers.json`, `dhcp.json.router`, `dns.json` and `firewall.json.router`. See `unifi/README.md` for how the MikroTik config maps and what doesn't carry over. `apply.yml` applies it on merge, after DNS and the CDN.
+- `unifi/` — Stateless reconciler (plain Python, stdlib only) for the UniFi gateway (Dream Machine Pro Max, `router`), which replaced the MikroTik routers (`router`/`router-backup`). It talks only to the console itself (local admin session, never the API-key integration API, which needs the cloud). It makes the console's networks, WireGuard tunnels, DHCP reservations, local DNS, port forwards and firewall policies match `routers.json`, `dhcp.json.router`, `dns.json` and `firewall.json.router`. See `unifi/README.md` for how the MikroTik config maps and what doesn't carry over. `apply.yml` applies it on merge, after DNS and the CDN.
 - `dns/` — Stateless reconciler (plain Python, stdlib only) for public DNS. It makes the zones at ClouDNS match the flake output `dns.json` plus foxMail's DKIM keys, and the reverse DNS of the public IPs at OVH match `ipReverses.json` (its `ovh` part). It also prints the DynamicURL keys for the gateway's DDNS (`dynamic-keys`) and the ACME zones (`acme-zones`).
 - `cdn/` — Stateless reconciler (plain Python, stdlib only) for the Fastly CDN service (`cdn.foxden.network`, `foxden.network`, `www.foxden.network`): VCL, the `static/` files it serves, domains and TLS subscription.
 - `vpn/` — Go WireGuard client daemon/tray (`foxden-vpnd`), self-service portal and expose edge. See `vpn/README.md` for the design. Packaged into nix as `nix/packages/foxden-vpn`.
@@ -30,7 +30,7 @@ nix build .#dns.json --no-link --print-out-paths   # inspect a generated output 
 ./dns.py apply [--only cloudns|ovh]                # APPLIES it (asks first; ClouDNS before OVH)
 python3 -m unittest                                # tests
 
-# UniFi (run from unifi/; needs UNIFI_HOST=unifi.foxden.network, UNIFI_USERNAME, UNIFI_PASSWORD (local admin); UNIFI_CERT_SHA256 optional)
+# UniFi (run from unifi/; needs UNIFI_HOST=router.foxden.network, UNIFI_USERNAME, UNIFI_PASSWORD (local admin); UNIFI_CERT_SHA256 optional)
 ./unifi.py plan [--only networks|vpn|reservations|dns|portforwards|firewall|snmp|apps]   # diff the console against nix (apps: over SSH as root)
 ./unifi.py apply [--only …]                        # APPLIES it (asks first)
 python3 -m unittest                                # tests

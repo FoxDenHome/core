@@ -231,7 +231,7 @@ class TestHelpers(unittest.TestCase):
 
     def test_ssh_target(self) -> None:
         for host, want in (
-            ("unifi.foxden.network", "root@unifi.foxden.network"),
+            ("router.foxden.network", "root@router.foxden.network"),
             ("10.2.0.1:443", "root@10.2.0.1"),
             ("[fd2c::1]:443", "root@fd2c::1"),
         ):
