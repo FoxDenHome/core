@@ -90,15 +90,14 @@ type home struct {
 	// Networks are the FoxDen networks we are directly attached to (at home
 	// only). Their traffic stays off the tunnel.
 	Networks []string
-	// Endpoints are the internal addresses of the VPN endpoint, as the home
-	// resolver gave them (at home only).
-	Endpoints []netip.Addr
 }
 
 // detectLocation decides whether we are on a FoxDen LAN. We only count as home
 // if we hold an address in one of the FoxDen networks *and* that network's own
-// resolver gives the internal answer for the VPN endpoint, so a random hotel
-// that happens to use the same RFC1918 range does not fool us.
+// resolver names itself under one of our DNS domains (a PTR lookup of its
+// address), so a random hotel that happens to use the same RFC1918 range does
+// not fool us. The endpoint can't tell: the gateway only listens on its WAN
+// address, so the VPN host resolves to that everywhere.
 func detectLocation(ctx context.Context, prov *provision.Config, addrs []localAddr) home {
 	if len(addrs) == 0 {
 		return home{Location: api.LocationOffline}
@@ -107,6 +106,7 @@ func detectLocation(ctx context.Context, prov *provision.Config, addrs []localAd
 		return home{Location: api.LocationUnknown}
 	}
 	h := home{Location: api.LocationWAN}
+	confirmed := false
 	for _, n := range prov.Networks {
 		for _, a := range addrs {
 			if !slices.ContainsFunc(n.Prefixes, func(p netip.Prefix) bool { return p.Contains(a.addr) }) {
@@ -115,45 +115,44 @@ func detectLocation(ctx context.Context, prov *provision.Config, addrs []localAd
 			if !slices.Contains(h.Networks, n.Name) {
 				h.Networks = append(h.Networks, n.Name)
 			}
-			if len(h.Endpoints) > 0 {
-				continue // already confirmed
-			}
 			for _, dns := range n.DNS {
+				if confirmed {
+					break
+				}
 				if dns.Is4() != a.addr.Is4() {
 					continue
 				}
-				server := netip.AddrPortFrom(dns, 53)
-				for _, ip := range queryDNS(ctx, server, a.iface, prov.Server.Host, 1500*time.Millisecond) {
-					if prov.IsInternal(ip) && !slices.Contains(h.Endpoints, ip) {
-						h.Endpoints = append(h.Endpoints, ip)
-					}
-				}
-				if len(h.Endpoints) > 0 {
-					break
-				}
+				names := queryPTR(ctx, netip.AddrPortFrom(dns, 53), a.iface, dns, 1500*time.Millisecond)
+				confirmed = slices.ContainsFunc(names, func(name string) bool { return inDomains(name, prov.DNS.Domains) })
 			}
 		}
 	}
-	if len(h.Endpoints) == 0 {
+	if !confirmed {
 		// Not home: overlapping addresses elsewhere say nothing about VLANs.
 		return home{Location: api.LocationWAN}
 	}
 	h.Location = api.LocationLAN
-	slices.SortStableFunc(h.Endpoints, func(a, b netip.Addr) int { // IPv4 first
-		switch {
-		case a.Is4() == b.Is4():
-			return 0
-		case a.Is4():
-			return -1
-		default:
-			return 1
-		}
-	})
 	return h
 }
 
+// inDomains says whether name is under one of the (forward) domains.
+func inDomains(name string, domains []string) bool {
+	name = strings.ToLower(strings.TrimSuffix(name, "."))
+	for _, d := range domains {
+		d = strings.ToLower(strings.TrimSuffix(d, "."))
+		if strings.HasSuffix(d, ".arpa") {
+			continue
+		}
+		if name == d || strings.HasSuffix(name, "."+d) {
+			return true
+		}
+	}
+	return false
+}
+
 // resolveEndpoint returns the public endpoint candidates, best first. Internal
-// answers are dropped: we only dial the endpoint when away from home.
+// answers are dropped: the gateway only listens on its public address, at
+// home too.
 func resolveEndpoint(ctx context.Context, prov *provision.Config, addrs []localAddr) []netip.AddrPort {
 	filter := func(ips []netip.Addr) []netip.Addr {
 		return slices.DeleteFunc(ips, func(ip netip.Addr) bool {

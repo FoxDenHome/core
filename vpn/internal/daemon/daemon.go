@@ -81,7 +81,6 @@ type Daemon struct {
 
 	location     string
 	homeNets     []string
-	homeEPs      []netip.Addr
 	fp           string
 	nextLocation time.Time
 
@@ -249,15 +248,15 @@ func (d *Daemon) tick(ctx context.Context) {
 		d.nextLocation = now.Add(locationInterval)
 		if location != d.location || !slices.Equal(h.Networks, d.homeNets) {
 			if location == api.LocationLAN {
-				log.Printf("location: lan, attached to %v (not tunneled), endpoint %v", h.Networks, h.Endpoints)
+				log.Printf("location: lan, attached to %v (not tunneled)", h.Networks)
 			} else {
 				log.Printf("location: %s", location)
 			}
 		}
-		if location != d.location || !slices.Equal(h.Endpoints, d.homeEPs) {
-			d.nextResolve = time.Time{} // the endpoint depends on where we are
+		if location != d.location {
+			d.nextResolve = time.Time{} // the address family we can use may differ
 		}
-		d.homeNets, d.homeEPs = h.Networks, h.Endpoints
+		d.homeNets = h.Networks
 	}
 	if netChanged {
 		d.fp = fp
@@ -276,14 +275,7 @@ func (d *Daemon) tick(ctx context.Context) {
 	var applyErr error
 	if want {
 		if force || now.After(d.nextResolve) {
-			var c []netip.AddrPort
-			if location == api.LocationLAN {
-				for _, ip := range d.homeEPs {
-					c = append(c, netip.AddrPortFrom(ip, prov.Server.Port))
-				}
-			} else {
-				c = resolveEndpoint(ctx, prov, addrs)
-			}
+			c := resolveEndpoint(ctx, prov, addrs)
 			if len(c) > 0 {
 				if !slices.Equal(c, d.candidates) {
 					log.Printf("endpoint candidates: %v", c)
