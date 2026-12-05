@@ -20,6 +20,7 @@ python3 -m unittest                        # tests
 | `portforwards` | `firewall.json.router` (`nat`)    | port forwards                          | classic     |
 | `firewall`     | `firewall.json.router` (`filter`) | firewall policies, Internal → Internal/VPN | v2      |
 | `firewall`     | `anubisSrc` (crawler lists)       | network lists, External → Internal blocks | classic, v2 |
+| `ddns`         | `dns.json` (`dynDns` A), `dns.py dynamic-keys` | dynamic DNS: a ClouDNS DynamicURL per record | classic |
 | `apps`         | `udmApps`                         | foxIngress, foxMail, dashboard on the console | SSH      |
 | `snmp`         | `unifi/secrets/dashboard.yaml`    | site SNMP v1/v2c community, every device's contact and location | classic |
 
@@ -159,6 +160,12 @@ from `http://mailer.foxden.network:9002/dkim.json`.
   set by hand on the routers. `wg-vpn`'s peers belong to the VPN portal and are
   never touched. Every other WireGuard tunnel, `wg-s2s` peer and static route
   is deleted.
+- **DynDNS.** The console's own DDNS keeps each dynamic A record of the public
+  zones at the WAN address, as a `custom` service calling the record's
+  ClouDNS DynamicURL. The keys come from `dns/dns.py dynamic-keys`: give
+  `UNIFI_DDNS_KEYS` a file with its output, or the ClouDNS credentials
+  (`CLOUDNS_AUTH_ID`, `CLOUDNS_PASSWORD`) to run it. Without either the
+  section is skipped. Every other DDNS entry is deleted.
 - **Port forwards.** On the WAN, with a TCP and UDP rule for the same target
   merged into `tcp_udp`. UniFi allows forwarded traffic and loops it back for
   LAN clients itself, so the hairpin rules have no counterpart.
@@ -179,7 +186,5 @@ gone:
 - `wg-vpn` peers: foxden-vpn-portal manages them on the console itself
   (`vpn/internal/registry`), so they are never touched here.
 - The tunnels' MTU of 1280 (UniFi's default applies).
-- DynDNS: the console's own DDNS keeps `router` up to date, set up by hand with
-  the DynamicURL from `dns/dns.py dynamic-keys`.
 - Jumbo frames (a global switch setting), MSS clamping, the NTP server,
   e-mail settings.

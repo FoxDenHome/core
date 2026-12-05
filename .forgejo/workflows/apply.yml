@@ -83,5 +83,8 @@ jobs:
           UNIFI_HOST: router.foxden.network
           UNIFI_USERNAME: ${{ secrets.UNIFI_USERNAME }}
           UNIFI_PASSWORD: ${{ secrets.UNIFI_PASSWORD }}
+          # For the DDNS section's DynamicURL keys (dns.py dynamic-keys)
+          CLOUDNS_AUTH_ID: ${{ secrets.CLOUDNS_AUTH_ID }}
+          CLOUDNS_PASSWORD: ${{ secrets.CLOUDNS_PASSWORD }}
           SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
         run: ./unifi.py apply --yes

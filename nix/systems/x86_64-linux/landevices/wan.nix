@@ -2,8 +2,8 @@
 {
   config.foxDen.dns.records = [
     # The only dynamic record: the UniFi gateway's DDNS keeps router pointed at
-    # its WAN address (set up by hand on the console, with the DynamicURL from
-    # `dns/dns.py dynamic-keys`). Everything else that is reachable from
+    # its WAN address (configured by `unifi/unifi.py apply --only ddns`, with the
+    # DynamicURL from `dns/dns.py dynamic-keys`). Everything else that is reachable from
     # outside is a CNAME to router (see mkIfaceDynDns in foxDenLib.hosts).
     # Internally router is the console's LAN address (router-local-ip.nix).
     {

@@ -9,6 +9,8 @@ the MikroTik routers.
   portforwards  port forwards (firewall.json.router, nat)
   firewall      firewall policies from the VLANs (firewall.json.router), and
                 the blocked networks (Anubis' crawler lists) as network lists
+  ddns          the console's dynamic DNS: a ClouDNS DynamicURL per dynamic A
+                record (dns.json, dynDns)
   snmp          SNMP on every device: the site's v1/v2c community (the
                 dashboard's), and each device's contact and location
   apps          foxIngress, foxMail and the rack dashboard on the console
@@ -25,7 +27,9 @@ Needs UNIFI_HOST (the console, host[:port]), UNIFI_USERNAME/UNIFI_PASSWORD
 (a local admin, never a UI.com account: this has to work without internet),
 optionally UNIFI_CERT_SHA256 to pin its certificate, unifi/secrets/wireguard.yaml
 (sops) to create the WireGuard tunnels, unifi/secrets/dashboard.yaml for the
-SNMP community, and optionally UNIFI_SITE (default:
+SNMP community, for ddns UNIFI_DDNS_KEYS (a file holding the output of
+`dns/dns.py dynamic-keys`) or the ClouDNS credentials to run it, and
+optionally UNIFI_SITE (default:
 default). apps needs SSH as root to the console (UNIFI_SSH, default
 root@<UNIFI_HOST>) and the sops files of unifi/secrets/ the apps name.
 """
@@ -39,6 +43,7 @@ from unifisync import (
     apps,
     blocklists,
     clients,
+    ddns,
     dns,
     firewall,
     networks,
@@ -57,6 +62,7 @@ SECTIONS = [
     "dns",
     "portforwards",
     "firewall",
+    "ddns",
     "snmp",
     "apps",
 ]
@@ -96,6 +102,9 @@ def plan_section(
     if section == "portforwards":
         p = portforwards.plan(client, inputs.get("firewall.json.router"))
         return p, lambda c: portforwards.apply(client, c)
+    if section == "ddns":
+        p = ddns.plan(client, ddns.load_keys())
+        return p, lambda c: ddns.apply(client, c)
     if section == "snmp":
         p = snmp.plan(client, snmp.load_community())
         return p, lambda c: snmp.apply(client, c)

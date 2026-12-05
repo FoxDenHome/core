@@ -2,7 +2,7 @@
 
 This is the monorepo to control the FoxDen homelab pretty much in its entirety.
 
-The gateway, a UniFi Dream Machine Pro Max (`unifi`), is configured from nix by `unifi/unifi.py`: networks, WireGuard, DHCP reservations, local DNS, port forwards and firewall policies. Its admins, DDNS and the WireGuard keys are set up by hand (see `unifi/README.md`). The addressing plan (VLANs, gateway and DHCP ranges) lives in `nix/modules/lib/routers.nix`, written for the MikroTik routers it replaced.
+The gateway, a UniFi Dream Machine Pro Max (`unifi`), is configured from nix by `unifi/unifi.py`: networks, WireGuard, DHCP reservations, local DNS, port forwards, firewall policies and DDNS. Its admins and the WireGuard keys are set up by hand (see `unifi/README.md`). The addressing plan (VLANs, gateway and DHCP ranges) lives in `nix/modules/lib/routers.nix`, written for the MikroTik routers it replaced.
 
 ## Machines
 
