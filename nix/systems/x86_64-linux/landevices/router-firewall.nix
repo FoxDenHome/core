@@ -19,13 +19,6 @@ in
               destination = "10.99.0.0/16";
             }
           )
-          (
-            rule
-            // baseRule
-            // {
-              destination = "172.17.0.0/16";
-            }
-          )
         ]
       else
         [
@@ -34,13 +27,6 @@ in
             // baseRule
             // {
               destination = "fd2c:f4cb:63be::a00:0/104";
-            }
-          )
-          (
-            rule
-            // baseRule
-            // {
-              destination = "fd2c:f4cb:63be::ac00:0/104";
             }
           )
         ]

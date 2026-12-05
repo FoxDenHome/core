@@ -110,6 +110,22 @@ class FakeClient:
                     {**obj["data"], "_id": str(uuid.uuid4())}
                 )
             return []
+        if method == "POST" and endpoint.startswith("set/setting/"):
+            # Upserts the setting, like the console
+            settings = self.classic_store.setdefault("get/setting", [])
+            live = next((r for r in settings if r.get("key") == parts[-1]), None)
+            if live is None:
+                settings.append({**body, "_id": str(uuid.uuid4())})
+            else:
+                live.update(body)
+            return []
+        if method == "PUT" and parts[0] == "rest" and parts[1] == "device":
+            # Device PUTs take partial bodies; the devices live in stat/device
+            row = next(
+                r for r in self.classic_store["stat/device"] if r["_id"] == parts[-1]
+            )
+            row.update(body)
+            return []
         if method == "POST":
             self.classic_store.setdefault(endpoint, []).append(
                 {**body, "_id": str(uuid.uuid4())}

@@ -20,6 +20,7 @@ python3 -m unittest                        # tests
 | `portforwards` | `firewall.json.router` (`nat`)    | port forwards                          | classic     |
 | `firewall`     | `firewall.json.router` (`filter`) | firewall policies, Internal → Internal/VPN | v2      |
 | `apps`         | `udmApps`                         | foxIngress, foxMail, dashboard on the console | SSH      |
+| `snmp`         | `unifi/secrets/dashboard.yaml`    | site SNMP v1/v2c community, every device's contact and location | classic |
 
 Sections run in that order, and each is planned again right before it's
 applied, so reservations and policies can land on networks created by the
@@ -150,10 +151,10 @@ Nothing below is managed here, so it's either set up by hand once, moved or
 gone:
 
 - VRRP: there's one gateway now.
-- The VPN portal's peer management: it writes `wg-vpn` peers over the
-  RouterOS API and needs a UniFi backend (the v2 peer endpoints).
+- `wg-vpn` peers: foxden-vpn-portal manages them on the console itself
+  (`vpn/internal/registry`), so they are never touched here.
 - The tunnels' MTU of 1280 (UniFi's default applies).
 - DynDNS: the console's own DDNS keeps `wan` up to date, set up by hand with
   the DynamicURL from `dns/dns.py dynamic-keys`.
-- Jumbo frames (a global switch setting), MSS clamping, SNMP, the NTP server,
+- Jumbo frames (a global switch setting), MSS clamping, the NTP server,
   e-mail settings.

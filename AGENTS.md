@@ -31,7 +31,7 @@ nix build .#dns.json --no-link --print-out-paths   # inspect a generated output 
 python3 -m unittest                                # tests
 
 # UniFi (run from unifi/; needs UNIFI_HOST=unifi.foxden.network, UNIFI_USERNAME, UNIFI_PASSWORD (local admin); UNIFI_CERT_SHA256 optional)
-./unifi.py plan [--only networks|vpn|reservations|dns|portforwards|firewall|apps]   # diff the console against nix (apps: over SSH as root)
+./unifi.py plan [--only networks|vpn|reservations|dns|portforwards|firewall|snmp|apps]   # diff the console against nix (apps: over SSH as root)
 ./unifi.py apply [--only …]                        # APPLIES it (asks first)
 python3 -m unittest                                # tests
 

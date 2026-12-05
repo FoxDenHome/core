@@ -8,6 +8,8 @@ the MikroTik routers.
   dns           local DNS records and forwarders (dns.json, internal)
   portforwards  port forwards (firewall.json.router, nat)
   firewall      firewall policies from the VLANs (firewall.json.router)
+  snmp          SNMP on every device: the site's v1/v2c community (the
+                dashboard's), and each device's contact and location
   apps          foxIngress, foxMail and the rack dashboard on the console
                 itself, over SSH (udmApps, nix/modules/lib/udm.nix)
 
@@ -21,7 +23,8 @@ the console's own).
 Needs UNIFI_HOST (the console, host[:port]), UNIFI_USERNAME/UNIFI_PASSWORD
 (a local admin, never a UI.com account: this has to work without internet),
 optionally UNIFI_CERT_SHA256 to pin its certificate, unifi/secrets/wireguard.yaml
-(sops) to create the WireGuard tunnels, and optionally UNIFI_SITE (default:
+(sops) to create the WireGuard tunnels, unifi/secrets/dashboard.yaml for the
+SNMP community, and optionally UNIFI_SITE (default:
 default). apps needs SSH as root to the console (UNIFI_SSH, default
 root@<UNIFI_HOST>) and the sops files of unifi/secrets/ the apps name.
 """
@@ -39,6 +42,7 @@ from unifisync import (
     networks,
     nix,
     portforwards,
+    snmp,
     sync,
     vpn,
 )
@@ -51,6 +55,7 @@ SECTIONS = [
     "dns",
     "portforwards",
     "firewall",
+    "snmp",
     "apps",
 ]
 
@@ -89,6 +94,9 @@ def plan_section(
     if section == "portforwards":
         p = portforwards.plan(client, inputs.get("firewall.json.router"))
         return p, lambda c: portforwards.apply(client, c)
+    if section == "snmp":
+        p = snmp.plan(client, snmp.load_community())
+        return p, lambda c: snmp.apply(client, c)
     if section == "apps":
         p, apps_context = apps.plan()
         p.changes.sort(key=apps.sort_key)
