@@ -93,6 +93,9 @@ type Slot struct {
 	// Devices that draw from it pick it up through their power feeds.
 	Power    *float64  `json:"power,omitempty"`
 	Sections []Section `json:"sections,omitempty"`
+	// Gap is an empty spot on the faceplate that keeps the grid's shape
+	// (a port missing above another); the UI leaves it blank.
+	Gap bool `json:"gap,omitempty"`
 }
 
 type Section struct {

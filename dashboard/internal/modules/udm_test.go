@@ -49,8 +49,7 @@ func TestConsoleSpareWANIsOff(t *testing.T) {
 
 func TestUDMPortsAndBays(t *testing.T) {
 	d := &udm{opts: udmOptions{Bays: 2}, groups: []udmGroup{
-		{opts: udmPortGroup{Label: "WAN", Rows: 1}, indices: []int{9}, labels: []string{"WAN"}},
-		{opts: udmPortGroup{Label: "SFP+", Rows: 1}, indices: []int{10, 11}, labels: []string{"1", "2"}},
+		{opts: udmPortGroup{Label: "WAN · SFP+", Rows: 2}, indices: []int{gapPort, 11, 9, 10}, labels: []string{"-", "SFP+ 2", "WAN", "SFP+ 1"}},
 	}}
 	var dev udmDevice
 	mustJSON(t, `{"port_table": [
@@ -66,12 +65,16 @@ func TestUDMPortsAndBays(t *testing.T) {
 	d.fillPorts(&st, dev)
 	d.fillBays(&st, sys)
 
-	wan, sfp, bays := st.Faceplate[1].Slots, st.Faceplate[2].Slots, st.Faceplate[3].Slots
-	if wan[0].Status != rack.StatusOK || wan[0].Value != formatSpeed(1000) {
-		t.Fatalf("WAN: %+v", wan[0])
+	ports, bays := st.Faceplate[1].Slots, st.Faceplate[2].Slots
+	gap, sfp2, wan, sfp1 := ports[0], ports[1], ports[2], ports[3]
+	if !gap.Gap || gap.Status != rack.StatusEmpty || gap.Sections != nil {
+		t.Fatalf("gap: %+v", gap)
 	}
-	if sfp[0].Status != rack.StatusOff || sfp[1].Status != rack.StatusOK {
-		t.Fatalf("SFP+: %+v", sfp)
+	if wan.Status != rack.StatusOK || wan.Value != formatSpeed(1000) {
+		t.Fatalf("WAN: %+v", wan)
+	}
+	if sfp1.Status != rack.StatusOff || sfp2.Status != rack.StatusOK {
+		t.Fatalf("SFP+: %+v %+v", sfp1, sfp2)
 	}
 	if bays[0].Status != rack.StatusEmpty || bays[1].Status != rack.StatusCrit {
 		t.Fatalf("bays: %+v", bays)

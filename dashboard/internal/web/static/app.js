@@ -70,6 +70,7 @@ function cols(g) {
 }
 
 function slotHTML(g, s, size, devId) {
+  if (s.gap) return `<span class="slot ${g.kind} gap"></span>`;
   const key = `${g.id}:${s.id}`;
   const picked = size === "full" && selSlot === key ? " picked" : "";
   const data = `data-dev="${esc(devId)}" data-slot="${esc(key)}"`;

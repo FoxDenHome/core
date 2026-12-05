@@ -26,7 +26,8 @@ type udmOptions struct {
 
 type udmPortGroup struct {
 	Label string `json:"label"`
-	// Ports are port_idx values with brace ranges, e.g. "{1..8}".
+	// Ports are port_idx values with brace ranges, e.g. "{1..8}", filling
+	// the rows left to right from the top. "-" leaves a gap.
 	Ports string `json:"ports"`
 	// Labels optionally overrides the printed labels, same expansion.
 	Labels string `json:"labels"`
@@ -42,6 +43,9 @@ type udm struct {
 	mac string // the console's, once known
 }
 
+// gapPort marks a gap in a port group; the Network app counts from 1.
+const gapPort = 0
+
 type udmGroup struct {
 	opts    udmPortGroup
 	indices []int
@@ -51,15 +55,16 @@ type udmGroup struct {
 func init() {
 	register(Spec{
 		Name:        "unifi-dream-machine-pro-max",
-		Description: "UniFi Dream Machine Pro Max (UDM-Pro-Max): 8 RJ45, 2.5G RJ45 WAN, 2 SFP+, 2 drive bays. System from UniFi OS, ports from the Network app. Options: controller, mac, api_key_env or username_env/password_env, insecure, ports [{label, ports, labels, rows}], bays, cpu_temp_warn/crit, mem_warn, storage_warn.",
+		Description: "UniFi Dream Machine Pro Max (UDM-Pro-Max): 8 RJ45, 2.5G RJ45 WAN, 2 SFP+, 2 drive bays, laid out like the front panel. System from UniFi OS, ports from the Network app. Options: controller, mac, api_key_env or username_env/password_env, insecure, ports [{label, ports, labels, rows}], bays, cpu_temp_warn/crit, mem_warn, storage_warn.",
 		Height:      1,
 		New: newUDM(udmOptions{
 			unifiOptions:      unifiDefaults,
 			consoleThresholds: consoleDefaults,
 			Ports: []udmPortGroup{
-				{Label: "RJ45", Ports: "{1..8}", Rows: 1},
-				{Label: "WAN", Ports: "9", Labels: "WAN", Rows: 1},
-				{Label: "SFP+", Ports: "{10..11}", Labels: "{1..2}", Rows: 1},
+				// Odd ports on top, like the front panel
+				{Label: "RJ45", Ports: "1,3,5,7,2,4,6,8", Rows: 2},
+				// SFP+ 2 above SFP+ 1, the WAN port next to SFP+ 1
+				{Label: "WAN · SFP+", Ports: "-,11,9,10", Labels: "-,SFP+ 2,WAN,SFP+ 1", Rows: 2},
 			},
 			Bays: 2,
 		}),
@@ -83,6 +88,10 @@ func newUDM(defaults udmOptions) func(*Env, *config.Device) (Driver, error) {
 		for i, g := range opts.Ports {
 			var idx []int
 			for _, p := range expand(g.Ports) {
+				if p == "-" {
+					idx = append(idx, gapPort)
+					continue
+				}
 				n, err := strconv.Atoi(p)
 				if err != nil {
 					return nil, fmt.Errorf("device %s: port group %d: %q is no port index", dev.ID, i, p)
@@ -115,6 +124,10 @@ func (d *udm) Skeleton() rack.State {
 	for gi, g := range d.groups {
 		group := rack.Group{ID: fmt.Sprintf("ports%d", gi), Kind: rack.KindPort, Label: g.opts.Label, Rows: g.opts.Rows}
 		for i, idx := range g.indices {
+			if idx == gapPort {
+				group.Slots = append(group.Slots, rack.Slot{ID: fmt.Sprintf("gap%d", i), Status: rack.StatusEmpty, Gap: true})
+				continue
+			}
 			group.Slots = append(group.Slots, rack.Slot{ID: strconv.Itoa(idx), Label: g.labels[i], Status: rack.StatusUnknown})
 		}
 		st.Faceplate = append(st.Faceplate, group)
@@ -218,6 +231,9 @@ func (d *udm) fillPorts(st *rack.State, dev udmDevice) {
 		group := &st.Faceplate[1+gi]
 		for si := range group.Slots {
 			slot := &group.Slots[si]
+			if slot.Gap {
+				continue
+			}
 			idx, _ := strconv.Atoi(slot.ID)
 			i, ok := byIdx[idx]
 			if !ok {
