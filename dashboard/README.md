@@ -1,6 +1,6 @@
 # foxden-dashboard
 
-A small rack dashboard: a wireframe view of the rack on the left, and details for the selected device on the right. Each device shows its live front panel: drive bays with SMART state, switch ports, PDU outlets with power, and UPS meters. It's a single static Go binary with the UI embedded, meant to run as a container.
+A small rack dashboard: a wireframe view of the rack on the left, and details for the selected device on the right. Each device shows its live front panel: drive bays with SMART state, switch ports, PDU outlets with power, and UPS meters. It's a single static Go binary with the UI embedded, and it runs on the UniFi console (see Deployment).
 
 It polls devices directly and has no Prometheus dependency, so it keeps working when the monitoring host is down:
 
@@ -163,9 +163,9 @@ Modules live in `internal/modules/`, and each calls `register(Spec{...})` from `
 
 The UI is generic over those group kinds, so a new module needs no frontend work.
 
-## Container
+## CI
 
-`Dockerfile` builds a `FROM scratch` image (about 8 MB) that reads `/config/config.json`, like foxIngress. `.forgejo/workflows/dashboard.yml` tests it and, on `main`, pushes `git.foxden.network/foxden/dashboard:latest` for amd64 and arm64.
+`.forgejo/workflows/dashboard.yml` runs `make test` and checks `config.json` in PRs that touch `dashboard/`.
 
 ## Deployment
 

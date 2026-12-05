@@ -1,8 +1,7 @@
-# Tests dashboard/ and builds its image in PRs. Pushing it to
-# git.foxden.network/foxden/dashboard and deploying it to the routers happens
-# in apply.yml once merged. Not named like the shared docker.yml template,
-# which builds from the repo root.
-name: Dashboard image
+# Tests dashboard/ and checks its config in PRs. It runs on the UniFi console
+# as the static binary nix builds (nix/modules/lib/udm.nix), deployed by
+# unifi/unifi.py apply --only apps.
+name: Dashboard
 
 concurrency:
   group: dashboard-${{ github.ref }}
@@ -31,10 +30,3 @@ jobs:
         run: |
           make test
           go run ./cmd/foxden-dashboard -config config.json -check
-      - run: start-docker
-      - name: Build container image
-        uses: https://data.forgejo.org/docker/build-push-action@v7
-        with:
-          context: dashboard
-          platforms: linux/amd64,linux/arm64
-          push: false
