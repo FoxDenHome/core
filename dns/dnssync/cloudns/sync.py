@@ -83,11 +83,26 @@ def plan_zone(zone: Zone, live: list[LiveRecord] | None) -> Plan:
         if take(Record.key, ns) is None:
             changes.append(Change(ADD, zone.name, record=ns))
 
+    # Every dynamic record holds the same WAN address, so a new one starts out
+    # at the value of one that's live, not at the placeholder (it would
+    # resolve to that until the gateway's DDNS first updates it)
+    dyn_slots = {dyn.record.slot() for dyn in zone.dynamic}
+    seed = next(
+        (
+            rec.record.value
+            for rec in live
+            if rec.record.slot() in dyn_slots
+            and rec.record.value != zone.dynamic[0].record.value
+        ),
+        None,
+    )
     for dyn in zone.dynamic:
         want = dyn.record
         # The value is the gateway's DDNS to keep
         have = take(Record.slot, want)
         if have is None:
+            if seed is not None:
+                want = want.with_value(seed)
             changes.append(Change(ADD, zone.name, record=want))
         elif have.record.attrs() != want.attrs():
             changes.append(

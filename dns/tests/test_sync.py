@@ -104,6 +104,30 @@ class TestPlanZone(unittest.TestCase):
         )
 
 
+class TestNewDynamic(unittest.TestCase):
+    def zone(self) -> Zone:
+        zone = make_zone()
+        zone.dynamic.append(
+            DynamicRecord(Record.make("A", "wan", "127.0.0.1", 300), "wan.foxden.network")
+        )
+        return zone
+
+    def test_seeded_from_a_live_one(self) -> None:
+        plan = sync.plan_zone(self.zone(), in_sync())
+        self.assertEqual(
+            [(c.kind, c.record) for c in plan.changes],
+            [(sync.ADD, Record("A", "wan", "203.0.113.4", 300))],
+        )
+
+    def test_placeholder_without_a_live_one(self) -> None:
+        records = [r for r in in_sync() if r.record.host != "gw"]
+        plan = sync.plan_zone(self.zone(), records)
+        self.assertEqual(
+            sorted(c.record.value for c in plan.changes if c.record),
+            ["127.0.0.1", "127.0.0.1"],
+        )
+
+
 class TestApplyOrder(unittest.TestCase):
     def test_clashing_delete_goes_first(self) -> None:
         alias = Record.make("ALIAS", "svc", "wan.foxden.network", 300)
