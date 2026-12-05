@@ -300,6 +300,10 @@ in
         "10.7.0.0/23"
         "10.8.0.0/23"
         "10.9.0.0/23"
+        # foxIngress on the UniFi console (landevices/udm-apps.nix). Without it every
+        # public client looks like 10.2.2.1 and passes the 10.0.0.0/8 bypasses.
+        "10.2.2.1/32"
+        "fd2c:f4cb:63be:2::a02:201/128"
       ];
 
       config.lib.foxDen.http.getCertFiles =
