@@ -59,6 +59,10 @@ python3Packages.buildPythonApplication rec {
     "test_docker_trusted_peer_rules"
     "test_postgres_entrypoint_passes_server_args_after_validation"
     "test_docker_rejects_invalid_trusted_peers_before_writing"
+    # These start `python -I -m keystone.pg_forward`, and -I drops the
+    # PYTHONPATH the check phase finds keystone through
+    "test_invalid_config_cli"
+    "test_cli_signals_close_both_ends"
   ];
 
   pythonImportsCheck = [ "keystone" ];
