@@ -146,7 +146,11 @@ A `server` whose node_exporter has `chrony_*` metrics gets **Time sync** and **T
 
 ### Cloud Key
 
-`unifi-cloud-key-gen2-plus` reads the console's own `/api/system` and the Network app's sysinfo at `https://<address>`, with the same UniFi credentials as the other UniFi modules. It has no SNMP agent. It shows firmware, uptime, CPU load and temperature, memory, eMMC usage, link, internet reachability and the installed apps, with Console, Network and Internet LEDs on the faceplate. The HDD bay and battery aren't reported (ours has neither).
+`unifi-cloud-key-gen2-plus` reads the console's own `/api/system` and the Network app's sysinfo at `https://<address>`, with the same UniFi credentials as the other UniFi modules. It has no SNMP agent. It shows firmware, uptime, CPU load and temperature, memory, eMMC usage, link, internet reachability and the installed apps, with Console, Network and Internet LEDs on the faceplate. The HDD bay and battery aren't reported (ours has neither). A spare WAN without a cable shows as off. It's only critical when no WAN is plugged in at all.
+
+### Dream Machine
+
+`unifi-dream-machine-pro-max` is the gateway console (`unifi`). It shows everything the Cloud Key does, plus the front ports and drive bays. The ports come from the Network app's own device entry (`stat/device/<mac>`, the console's MAC unless `mac` is set). By default these are RJ45 1–8, the 2.5G WAN (port 9) and SFP+ 1–2 (ports 10–11), and `ports` can regroup them. The drive bays come from UniFi OS' `ustorage`. Ports that are down and empty bays show as off, and a disk that isn't healthy is critical.
 
 ## Adding a module
 

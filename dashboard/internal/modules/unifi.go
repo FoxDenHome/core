@@ -169,7 +169,12 @@ func (u *unifiClient) get(ctx context.Context, url string) (*http.Response, erro
 
 // device decodes the controller's stat/device entry for the configured MAC into out.
 func (u *unifiClient) device(ctx context.Context, out any) error {
-	url := fmt.Sprintf("%s/proxy/network/api/s/%s/stat/device/%s", u.opts.Controller, u.opts.Site, u.opts.MAC)
+	return u.deviceByMAC(ctx, u.opts.MAC, out)
+}
+
+// deviceByMAC reads the controller's stat/device entry for mac.
+func (u *unifiClient) deviceByMAC(ctx context.Context, mac string, out any) error {
+	url := fmt.Sprintf("%s/proxy/network/api/s/%s/stat/device/%s", u.opts.Controller, u.opts.Site, mac)
 	resp, err := u.get(ctx, url)
 	if err != nil {
 		return err
@@ -185,7 +190,7 @@ func (u *unifiClient) device(ctx context.Context, out any) error {
 		return fmt.Errorf("controller: %w", err)
 	}
 	if len(body.Data) == 0 {
-		return fmt.Errorf("controller does not know %s", u.opts.MAC)
+		return fmt.Errorf("controller does not know %s", mac)
 	}
 	if err := json.Unmarshal(body.Data[0], out); err != nil {
 		return fmt.Errorf("controller: %w", err)

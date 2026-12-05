@@ -19,13 +19,6 @@
   },
   "devices": [
     {
-      "id": "unifi",
-      "name": "unifi",
-      "module": "unifi-cloud-key-gen2-plus",
-      "u": 25,
-      "address": "unifi.foxden.network"
-    },
-    {
       "id": "spares",
       "name": "spares shelf",
       "module": "shelf",
@@ -141,6 +134,13 @@
           "slot": "5"
         }
       ]
+    },
+    {
+      "id": "unifi",
+      "name": "unifi",
+      "module": "unifi-dream-machine-pro-max",
+      "u": 8,
+      "address": "unifi.foxden.network"
     },
     {
       "id": "pdu-rack",
