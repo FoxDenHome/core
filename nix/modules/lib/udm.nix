@@ -148,6 +148,33 @@ let
   '';
 
   netnsScript = ../../files/udm-netns.sh;
+  restoreScript = ../../files/udm-restore.sh;
+
+  # Root's SSH keys on the console, kept by restore.sh as a block of
+  # /root/.ssh/authorized_keys (lines outside it are left alone)
+  sshKeys = [
+    "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBN/lwUU7uvM/G/4HdEg4SJ2YaEq2SK8mwMcdPmRZBQ6w4+RykvUAJi3cVLBeI8Ng3vW3faDIW2HU2P4qF4y+kDM= doridian@fennec"
+    "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBNhmxwlcA26Dee8lNV3rSDxZeC+Q8xDC80iwLDO9d9smSZ4qBAcLGZrjV4mRyVI0omNG/VyB10VCQrS52E+QqrQ= doridian@capefox"
+    # .forgejo/workflows/apply.yml (UNIFI_SSH_KEY), from the runners only
+    ''from="10.6.11.0/24",restrict ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJfxS49nd8wLN/SuLW2R+bvJnNfuXhpn/DmCjkdA9N7Z foxden-ci-apply''
+  ];
+
+  # Puts users, SSH keys and units back from ${root} at every boot, in case a
+  # firmware update removed them (files/udm-restore.sh)
+  restoreUnit = ''
+    [Unit]
+    Description=Restore the FoxDen apps from ${root} (unifi/unifi.py apps)
+    After=local-fs.target
+    Before=ssh.service multi-user.target
+
+    [Service]
+    Type=oneshot
+    RemainAfterExit=yes
+    ExecStart=${root}/restore.sh
+
+    [Install]
+    WantedBy=multi-user.target
+  '';
 
   # The gateway of the app's VLAN, the console's DNS server there
   resolvConf =
@@ -272,9 +299,19 @@ let
     in
     pkgs.runCommand "udm-apps" { } (
       ''
-        mkdir -p $out/units
+        mkdir -p $out/units $out/ssh
         cp ${netnsScript} $out/netns.sh
-        chmod 0755 $out/netns.sh
+        cp ${restoreScript} $out/restore.sh
+        chmod 0755 $out/netns.sh $out/restore.sh
+        cp ${
+          pkgs.writeText "authorized_keys" (lib.concatMapStrings (k: k + "\n") sshKeys)
+        } $out/ssh/authorized_keys
+        cp ${
+          pkgs.writeText "users" (
+            lib.concatStrings (lib.mapAttrsToList (name: _: "${name} ${toString uids.${name}}\n") apps)
+          )
+        } $out/users
+        cp ${pkgs.writeText "foxden-restore.service" restoreUnit} $out/units/foxden-restore.service
         cp ${pkgs.writeText "foxden-netns@.service" netnsUnit} $out/units/foxden-netns@.service
         cp ${pkgs.writeText "foxden-netns-check.service" checkService} $out/units/foxden-netns-check.service
         cp ${pkgs.writeText "foxden-netns-check.timer" checkTimer} $out/units/foxden-netns-check.timer

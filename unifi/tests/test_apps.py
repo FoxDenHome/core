@@ -31,6 +31,10 @@ def make_bundle(tmp: Path) -> Path:
     files = {
         "manifest.json": json.dumps(manifest),
         "netns.sh": "#!/bin/sh\n",
+        "restore.sh": "#!/bin/sh\n",
+        "users": "foxmail 61002\ndashboard 61003\n",
+        "ssh/authorized_keys": "ssh-ed25519 AAAA test\n",
+        "units/foxden-restore.service": "restore",
         "units/foxden-netns@.service": "netns",
         "units/foxden-netns-check.service": "check",
         "units/foxden-netns-check.timer": "timer",
@@ -53,11 +57,17 @@ def converged(context: apps.Context) -> apps.Live:
     """What the console looks like once everything is installed"""
     files: dict[str, str] = {}
     for rel, data in context.base.items():
-        files[apps._remote_path(context.root, rel)] = sha(data)
-    units: dict[str, tuple[str, str]] = {apps.CHECK_TIMER: ("active", "enabled")}
+        for path in apps._remote_paths(context.root, rel):
+            files[path] = sha(data)
+    files[apps.KEYS_BLOCK] = sha(context.base["ssh/authorized_keys"])
+    units: dict[str, tuple[str, str]] = {
+        apps.CHECK_TIMER: ("active", "enabled"),
+        apps.RESTORE_UNIT: ("active", "enabled"),
+    }
     for name, app in context.apps.items():
         for rel, data in app.files.items():
-            files[apps._remote_path(context.root, rel)] = sha(data)
+            for path in apps._remote_paths(context.root, rel):
+                files[path] = sha(data)
         if app.secrets is not None:
             files[f"{context.root}/secrets/{name}.env"] = sha(app.secrets)
         units[app.unit] = ("active", "enabled")
@@ -91,7 +101,12 @@ class TestApps(unittest.TestCase):
                 (
                     sync.UPDATE,
                     apps.BASE,
-                    [*apps.BASE_FILES, apps.CHECK_TIMER],
+                    [
+                        *apps.BASE_FILES,
+                        apps.AUTHORIZED_KEYS,
+                        apps.CHECK_TIMER,
+                        apps.RESTORE_UNIT,
+                    ],
                 ),
                 (sync.CREATE, "dashboard", []),
                 (sync.CREATE, "foxmail", []),
@@ -131,6 +146,22 @@ class TestApps(unittest.TestCase):
             ),
         )
 
+    def test_keys_changed(self) -> None:
+        live = converged(self.context)
+        live.files[apps.KEYS_BLOCK] = "old"
+        self.assertEqual(
+            self.changes(live), [(sync.UPDATE, apps.BASE, [apps.AUTHORIZED_KEYS])]
+        )
+
+    def test_unit_copy_missing(self) -> None:
+        """The copy restore.sh restores from counts too"""
+        live = converged(self.context)
+        del live.files[f"{ROOT}/units/foxden-foxmail.service"]
+        self.assertEqual(
+            self.changes(live),
+            [(sync.UPDATE, "foxmail", ["units/foxden-foxmail.service"])],
+        )
+
     def test_stopped(self) -> None:
         live = converged(self.context)
         live.units["foxden-foxmail.service"] = ("failed", "enabled")
@@ -141,7 +172,12 @@ class TestApps(unittest.TestCase):
     def test_removed_app(self) -> None:
         live = converged(self.context)
         live.files[f"{apps.UNITS}/foxden-old.service"] = "x"
-        self.assertEqual(self.changes(live), [(sync.DELETE, "old", [])])
+        live.files[f"{ROOT}/units/foxden-old.service"] = "x"
+        live.files[f"{ROOT}/units/foxden-older.service"] = "x"
+        self.assertEqual(
+            self.changes(live),
+            [(sync.DELETE, "old", []), (sync.DELETE, "older", [])],
+        )
 
     def test_install_payload(self) -> None:
         sent: list[tuple[str, bytes]] = []

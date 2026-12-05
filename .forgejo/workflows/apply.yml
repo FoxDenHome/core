@@ -1,6 +1,6 @@
 # Continuous deployment of everything that isn't a NixOS host (deploy.yml does
-# those): public DNS (dns/) and the CDN (cdn/), in that order. The UniFi
-# gateway (unifi/) is applied by hand for now.
+# those): public DNS (dns/), the CDN (cdn/) and the UniFi gateway (unifi/),
+# in that order.
 #
 # The reconcilers are idempotent and all of them run on every push that
 # matches. Deciding per reconciler from the push's diff would lose changes
@@ -19,6 +19,7 @@ on:
       - 'cdn/**'
       - 'dns/**'
       - 'nix/**'
+      - 'unifi/**'
       - '!**/*.md'
       - '!**/tests/**'
       - '!dns/acme-subusers.sh'
@@ -52,3 +53,35 @@ jobs:
         env:
           FASTLY_API_KEY: ${{ secrets.FASTLY_API_KEY }}
         run: ./cdn.py apply --yes
+
+      - name: Set up SSH to the UniFi console
+        env:
+          UNIFI_SSH_KEY: ${{ secrets.UNIFI_SSH_KEY }}
+        run: |
+          install -d -m 700 ~/.ssh
+          install -m 600 /dev/null ~/.ssh/foxden-ci
+          printf '%s\n' "$UNIFI_SSH_KEY" > ~/.ssh/foxden-ci
+          # The CI key may only log in from the runners' IPv4 subnet. Over
+          # IPv6 the runners pick a SLAAC source address, so IPv4 only, and
+          # the console at its address on the runners' VLAN (6). HostKeyAlias
+          # keeps the known_hosts entry matching.
+          cat > ~/.ssh/config <<EOF
+          Host unifi.foxden.network
+            HostName 10.6.0.1
+            HostKeyAlias unifi.foxden.network
+            AddressFamily inet
+            User root
+            IdentityFile ~/.ssh/foxden-ci
+            IdentitiesOnly yes
+            UserKnownHostsFile $GITHUB_WORKSPACE/unifi/known_hosts
+            StrictHostKeyChecking yes
+          EOF
+
+      - name: UniFi gateway
+        working-directory: unifi
+        env:
+          UNIFI_HOST: unifi.foxden.network
+          UNIFI_USERNAME: ${{ secrets.UNIFI_USERNAME }}
+          UNIFI_PASSWORD: ${{ secrets.UNIFI_PASSWORD }}
+          SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
+        run: ./unifi.py apply --yes

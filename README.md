@@ -52,13 +52,12 @@ The gateway, a UniFi Dream Machine Pro Max (`unifi`), is configured from nix by 
 Merging to `main` deploys. Two workflows do it:
 
 - `deploy.yml`: NixOS hosts, on changes to `nix/` or the Go sources nix builds (`vpn/`, `packetfox/`). Each host pulls `main` and runs `nixos-rebuild switch`.
-- `apply.yml`: public DNS and the CDN, on changes to `nix/`, `dns/` or `cdn/` (and by hand from the Actions tab). It runs these in order and stops at the first failure:
+- `apply.yml`: public DNS, the CDN and the UniFi gateway, on changes to `nix/`, `dns/`, `cdn/` or `unifi/` (and by hand from the Actions tab). It runs these in order and stops at the first failure:
   1. `dns/dns.py apply --yes`,
-  2. `cdn/cdn.py apply --yes`.
+  2. `cdn/cdn.py apply --yes`,
+  3. `unifi/unifi.py apply --yes`.
 
   Both reconcilers run on every push the workflow matches. They're idempotent, so this is a no-op where nothing changed. Runs are queued and never cancelled.
-
-The UniFi gateway isn't deployed by CI yet: run `unifi/unifi.py apply` by hand after merging changes that affect it.
 
 ### Setup
 
@@ -70,8 +69,15 @@ Repository secrets (Settings → Actions → Secrets). Workflows on any branch p
 | `CLOUDNS_AUTH_ID`, `CLOUDNS_PASSWORD` | dns | a ClouDNS API user (not a sub-user, since `dns.py` creates zones). Give it its own API user and set its allowed IPs to the home WAN addresses. |
 | `OVH_APPLICATION_KEY`, `OVH_APPLICATION_SECRET`, `OVH_CONSUMER_KEY` | dns | an OVH application whose consumer key is limited to `GET /ip`, `GET /ip/*/reverse`, `GET /ip/*/reverse/*`, `POST /ip/*/reverse` and `DELETE /ip/*/reverse/*` |
 | `FASTLY_API_KEY` | cdn | a Fastly automation token, scope `global`. It must cover the whole account, since `cdn.py` searches services and manages domains and TLS subscriptions. |
+| `UNIFI_USERNAME`, `UNIFI_PASSWORD` | unifi | a local admin of the console (not a UI.com account) |
+| `SOPS_AGE_KEY` | unifi | age identity (`AGE-SECRET-KEY-…`) that decrypts `unifi/secrets/` (the `ci_foxden_core_apply` recipient in `.sops.yaml`) |
+| `UNIFI_SSH_KEY` | unifi | private SSH key for root on the console (the `apps` section) |
 
 `OVH_ENDPOINT` is a variable rather than a secret and defaults to `ovh-us`.
+
+The sops key: `age-keygen -o foxden-ci.age` prints its public key. Make it the `ci_foxden_core_apply` recipient in `.sops.yaml`, run `sops updatekeys unifi/secrets/*.yaml` and commit the result. Store the private key as `SOPS_AGE_KEY`, then delete `foxden-ci.age`.
+
+The SSH key: `ssh-keygen -t ed25519 -N '' -C foxden-ci-apply -f foxden-ci`, store `foxden-ci` as `UNIFI_SSH_KEY`, and add the public half to `sshKeys` in `nix/modules/lib/udm.nix` as `from="10.6.11.0/24",restrict ssh-ed25519 AAAA… foxden-ci-apply`. `unifi.py apply --only apps` installs it; run that by hand the first time, since CI needs the key to do it. CI connects over IPv4 to the console's VLAN 6 address (10.6.0.1), since over IPv6 the runners pick a SLAAC source address outside that range. The console puts the keys back at every boot (`unifi/README.md`, apps). The console's SSH host key is pinned in `unifi/known_hosts`: update it if the console is replaced or reset.
 
 The runners reach foxMail's DKIM keys (for `dns.py`) through the forward rules in `nix/systems/x86_64-linux/landevices/ci-firewall.nix`.
 

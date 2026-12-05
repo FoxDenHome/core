@@ -73,12 +73,27 @@ as the routers did with containers. Nothing is installed on UniFi OS for it:
   addresses wouldn't do: UniFi OS listens on 443 there.
   `nix/files/udm-netns.sh` sets the namespaces up; a timer puts a veth back
   into its bridge when UniFi rebuilds bridges.
-- It goes over SSH as root (`UNIFI_SSH`, default `root@<UNIFI_HOST>`; add
-  your key in UniFi OS → Settings → Control Plane → Console → SSH Keys). The
-  bundle lands in `/data/foxden` (kept across firmware updates), the units in
-  `/etc/systemd/system`. An app is reinstalled and restarted when a file's
-  hash differs or its unit isn't enabled and running, so after a firmware
-  update `apply --only apps` brings the units back. App state lives in
+- It goes over SSH as root (`UNIFI_SSH`, default `root@<UNIFI_HOST>`). Root's
+  keys are declared in `nix/modules/lib/udm.nix` (`sshKeys`) and kept as a
+  marked block of `/root/.ssh/authorized_keys`; lines outside it are left
+  alone. The first key has to be put there by hand (or log in with the SSH
+  password set in UniFi OS). The bundle lands in `/data/foxden` (kept across
+  firmware updates), the units in `/etc/systemd/system` with a copy in
+  `/data/foxden/units`. An app is reinstalled and restarted when a file's
+  hash differs or its unit isn't enabled and running.
+- After a firmware update: `foxden-restore.service` runs
+  `/data/foxden/restore.sh` (`nix/files/udm-restore.sh`) at every boot. It
+  recreates the apps' users and root's SSH keys and reinstalls, enables and
+  starts the units from `/data/foxden/units`, so the apps and SSH come back
+  without a run of `unifi.py`. On UniFi OS 6.0.19 an update only deletes a
+  fixed list of paths from the root overlay (`overlay_upgrade_cleanup` in
+  `/usr/share/initramfs-tools/scripts/ubnt`: `/usr`, `/lib`, some of `/etc`
+  and most of `/var`), which leaves `/etc/systemd/system` and `/root` alone,
+  so the restore unit is what survives. The unifios-utilities on-boot
+  package doesn't: it lives in `/lib` and `/usr`, and `ubnt-dpkg-restore`
+  only reinstalls Ubiquiti's own packages. If a later firmware wipes
+  `/etc/systemd/system` too, log in with the UniFi OS SSH password and run
+  `/data/foxden/restore.sh` once. App state lives in
   `/data/foxden/data/<app>` (foxMail's DKIM keys, the dashboard's
   certificate) and is kept when an app is removed.
 - Secrets: an app's sops file under `secrets/` (`dashboard.yaml`:

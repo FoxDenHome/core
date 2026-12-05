@@ -5,15 +5,20 @@ Unlike the other sections this goes over SSH (UNIFI_SSH, default
 root@<UNIFI_HOST without port>), not the Network API. The bundle nix builds
 holds each app's static arm64 binary, config and systemd unit. It's copied to
 its root (/data/foxden, which survives firmware updates) and the units into
-/etc/systemd/system. The console's systemd runs each app in a network
-namespace of its own, on a veth bridged into its VLAN (nix/files/udm-netns.sh).
+/etc/systemd/system, with a copy in <root>/units. The console's systemd runs
+each app in a network namespace of its own, on a veth bridged into its VLAN
+(nix/files/udm-netns.sh).
+
+foxden-restore.service runs <root>/restore.sh (nix/files/udm-restore.sh) at
+every boot: it puts back the apps' users, root's SSH keys nix declares (a
+marked block of /root/.ssh/authorized_keys) and the units from that copy, so
+the apps and SSH come back on their own after a firmware update.
 
 Secrets (an app's `secrets` in the manifest, a sops file under
 unifi/secrets/) become /data/foxden/secrets/<app>.env, mode 0600.
 
 Compared by content hash: an app whose files, unit or secrets differ, or
-whose unit isn't enabled and running (after a firmware update reset
-/etc/systemd/system), is reinstalled and restarted. Apps nix no longer has
+whose unit isn't enabled and running, is reinstalled and restarted. Apps nix no longer has
 are stopped and removed, except their data/<app>, which is kept.
 """
 
@@ -37,11 +42,19 @@ UNITS = "/etc/systemd/system"
 # Shared by every app, installed before them
 BASE_FILES = (
     "netns.sh",
+    "restore.sh",
+    "users",
+    "ssh/authorized_keys",
     "units/foxden-netns@.service",
     "units/foxden-netns-check.service",
     "units/foxden-netns-check.timer",
+    "units/foxden-restore.service",
 )
 CHECK_TIMER = "foxden-netns-check.timer"
+RESTORE_UNIT = "foxden-restore.service"
+AUTHORIZED_KEYS = "/root/.ssh/authorized_keys"
+# What STATE_SCRIPT calls the hash of the foxden block of AUTHORIZED_KEYS
+KEYS_BLOCK = f"{AUTHORIZED_KEYS}#foxden"
 
 
 @dataclass
@@ -128,11 +141,12 @@ def read_bundle(
     return Context(ssh_target(), manifest["root"], base, apps)
 
 
-def _remote_path(root: str, rel: str) -> str:
-    """Where a bundle path lives on the console"""
+def _remote_paths(root: str, rel: str) -> tuple[str, ...]:
+    """Where a bundle path lives on the console: a unit both in
+    /etc/systemd/system and in the copy restore.sh restores it from"""
     if rel.startswith("units/"):
-        return f"{UNITS}/{rel.removeprefix('units/')}"
-    return f"{root}/{rel}"
+        return (f"{UNITS}/{rel.removeprefix('units/')}", f"{root}/{rel}")
+    return (f"{root}/{rel}",)
 
 
 STATE_SCRIPT = """
@@ -142,13 +156,19 @@ if [ -d "$root" ]; then
         -o -type f -print0 | xargs -0r sha256sum
 fi
 for f in {units}/foxden-*; do [ -f "$f" ] && sha256sum "$f"; done
+if [ -f {keys} ]; then
+    echo "$(sed -n '/^# BEGIN foxden /,/^# END foxden$/{{//!p}}' {keys} \\
+        | sha256sum | cut -d' ' -f1)  {keys}#foxden"
+fi
 for f in {units}/foxden-*.service; do
     [ -f "$f" ] || continue
     u=$(basename "$f")
     case "$u" in *@.service) continue ;; esac
     echo "unit $u $(systemctl is-active "$u") $(systemctl is-enabled "$u" 2>/dev/null)"
 done
-echo "unit {timer} $(systemctl is-active {timer}) $(systemctl is-enabled {timer} 2>/dev/null)"
+for u in {timer} {restore}; do
+    echo "unit $u $(systemctl is-active "$u") $(systemctl is-enabled "$u" 2>/dev/null)"
+done
 true
 """
 
@@ -179,7 +199,11 @@ def parse_live(out: str) -> Live:
 
 def fetch_live(context: Context) -> Live:
     script = STATE_SCRIPT.format(
-        root=shlex.quote(context.root), units=UNITS, timer=CHECK_TIMER
+        root=shlex.quote(context.root),
+        units=UNITS,
+        timer=CHECK_TIMER,
+        restore=RESTORE_UNIT,
+        keys=AUTHORIZED_KEYS,
     )
     return parse_live(remote(context.ssh, script))
 
@@ -187,7 +211,10 @@ def fetch_live(context: Context) -> Live:
 def _diff(context: Context, files: dict[str, bytes], live: Live) -> list[str]:
     out = []
     for rel, data in files.items():
-        if live.files.get(_remote_path(context.root, rel)) != _sha(data):
+        if any(
+            live.files.get(path) != _sha(data)
+            for path in _remote_paths(context.root, rel)
+        ):
             out.append(rel)
     return out
 
@@ -201,8 +228,11 @@ def _running(live: Live, unit: str) -> bool:
 def desired_changes(context: Context, live: Live) -> list[sync.Change]:
     changes: list[sync.Change] = []
     diff = _diff(context, context.base, live)
-    if not _running(live, CHECK_TIMER):
-        diff.append(CHECK_TIMER)
+    if live.files.get(KEYS_BLOCK) != _sha(context.base["ssh/authorized_keys"]):
+        diff.append(AUTHORIZED_KEYS)
+    for unit in (CHECK_TIMER, RESTORE_UNIT):
+        if not _running(live, unit):
+            diff.append(unit)
     if diff:
         changes.append(sync.Change(KIND, sync.UPDATE, BASE, None, BASE, diff))
 
@@ -223,16 +253,19 @@ def desired_changes(context: Context, live: Live) -> list[sync.Change]:
             changes.append(sync.Change(KIND, sync.UPDATE, name, None, name, diff))
 
     known = {app.unit for app in context.apps.values()}
-    for path in sorted(live.files):
-        unit = path.removeprefix(f"{UNITS}/")
-        if (
-            path.startswith(f"{UNITS}/foxden-")
-            and unit.endswith(".service")
-            and not unit.startswith("foxden-netns")
-            and unit not in known
-        ):
-            name = unit.removeprefix("foxden-").removesuffix(".service")
-            changes.append(sync.Change(KIND, sync.DELETE, name, None, name))
+    known |= {rel.removeprefix("units/") for rel in context.base}
+    removed = set()
+    for path in live.files:
+        for units in (UNITS, f"{context.root}/units"):
+            unit = path.removeprefix(f"{units}/")
+            if (
+                path.startswith(f"{units}/foxden-")
+                and unit.endswith(".service")
+                and unit not in known
+            ):
+                removed.add(unit.removeprefix("foxden-").removesuffix(".service"))
+    for name in sorted(removed):
+        changes.append(sync.Change(KIND, sync.DELETE, name, None, name))
     return changes
 
 
@@ -255,7 +288,10 @@ def _tar(members: dict[str, tuple[bytes, int]]) -> bytes:
 
 
 def _mode(rel: str) -> int:
-    executable = (rel.startswith("apps/") and "/bin/" in rel) or rel == "netns.sh"
+    executable = (rel.startswith("apps/") and "/bin/" in rel) or rel in (
+        "netns.sh",
+        "restore.sh",
+    )
     return 0o755 if executable else 0o644
 
 
@@ -267,9 +303,18 @@ staging=$(mktemp -d "$root/.staging.XXXXXX")
 trap 'rm -rf "$staging"' EXIT
 tar -x -C "$staging" --no-same-owner
 install -m 0755 "$staging/netns.sh" "$root/netns.sh"
-for u in "$staging"/units/*; do install -m 0644 "$u" {units}/; done
+install -m 0755 "$staging/restore.sh" "$root/restore.sh"
+install -m 0644 "$staging/users" "$root/users"
+install -D -m 0644 "$staging/ssh/authorized_keys" "$root/ssh/authorized_keys"
+for u in "$staging"/units/*; do
+    install -m 0644 "$u" {units}/
+    install -D -m 0644 "$u" "$root/units/$(basename "$u")"
+done
 systemctl daemon-reload
 systemctl enable --now {timer}
+systemctl enable {restore}
+# Runs restore.sh now too: users, SSH keys
+systemctl restart {restore}
 """
 
 INSTALL_SCRIPT = """
@@ -301,6 +346,7 @@ if [ -d "$root/apps/$app" ]; then mv "$root/apps/$app" "$root/apps/$app.old"; fi
 mv "$staging/apps/$app" "$root/apps/$app"
 rm -rf "$root/apps/$app.old"
 install -m 0644 "$staging/units/$unit" {units}/
+install -D -m 0644 "$staging/units/$unit" "$root/units/$unit"
 systemctl daemon-reload
 if [ "$net_changed" = 1 ] && systemctl -q is-active "foxden-netns@$app.service"; then
     systemctl restart "foxden-netns@$app.service"
@@ -321,7 +367,7 @@ app={app}
 unit={unit}
 systemctl disable --now "$unit" 2>/dev/null || true
 systemctl stop "foxden-netns@$app.service" 2>/dev/null || true
-rm -f {units}/"$unit" "$root/secrets/$app.env"
+rm -f {units}/"$unit" "$root/units/$unit" "$root/secrets/$app.env"
 rm -rf "$root/apps/$app"
 systemctl daemon-reload
 userdel "foxden-$app" 2>/dev/null || true
@@ -335,7 +381,9 @@ def apply(change: sync.Change, context: Context) -> str | None:
         payload = _tar({rel: (data, _mode(rel)) for rel, data in context.base.items()})
         remote(
             context.ssh,
-            BASE_SCRIPT.format(root=root, units=UNITS, timer=CHECK_TIMER),
+            BASE_SCRIPT.format(
+                root=root, units=UNITS, timer=CHECK_TIMER, restore=RESTORE_UNIT
+            ),
             payload,
         )
         return None

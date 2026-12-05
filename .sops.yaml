@@ -1,7 +1,7 @@
 keys:
   - &admin_doridian_keepassxc age1m27t2k0tyh23rt6925m8dacvkmz559deht2yelun9s7h3scsfa4q6hdjcl
-  # The CI apply key (formerly MIKROTIK_SOPS_AGE_KEY of .forgejo/workflows/apply.yml)
-  - &ci_foxden_core_apply age1taq0cxgnufhca3g9wtjmfa7rzma93pty2d60tg6qr0tudnyzn3ys03jvea
+  # The CI apply key (SOPS_AGE_KEY of .forgejo/workflows/apply.yml)
+  - &ci_foxden_core_apply age1jvsvfl5m46q859t8gc4gyr2vfc7dh2r6mmdsaf75e058nwufsyeqnwp2y0
 creation_rules:
   - path_regex: '^unifi/secrets/'
     key_groups:
