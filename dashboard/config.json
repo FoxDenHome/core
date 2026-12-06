@@ -143,19 +143,9 @@
       "address": "router.foxden.network"
     },
     {
-      "id": "pdu-rack",
-      "module": "unifi-pdu-pro",
-      "u": 5,
-      "address": "pdu-rack.foxden.network",
-      "options": {
-        "controller": "https://router.foxden.network",
-        "mac": "70:a7:41:f8:13:09"
-      }
-    },
-    {
       "id": "nvr",
       "module": "unifi-unvr",
-      "u": 4,
+      "u": 7,
       "address": "nvr.foxden.network",
       "power": [
         {
@@ -163,6 +153,16 @@
           "slot": "12"
         }
       ]
+    },
+    {
+      "id": "pdu-rack",
+      "module": "unifi-pdu-pro",
+      "u": 4,
+      "address": "pdu-rack.foxden.network",
+      "options": {
+        "controller": "https://router.foxden.network",
+        "mac": "70:a7:41:f8:13:09"
+      }
     },
     {
       "id": "brush-3",
