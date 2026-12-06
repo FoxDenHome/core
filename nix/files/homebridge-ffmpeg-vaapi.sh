@@ -6,7 +6,8 @@
 # transcodes HKSV recordings (always) and transcoded livestreams with libx264.
 # This turns exactly those commands into VA-API ones: decode, scale and encode
 # on the GPU. Everything else (probes, snapshots, transmuxed livestreams) and
-# anything it doesn't recognize runs unchanged, in software.
+# anything it doesn't recognize runs unchanged, in software, except that
+# RTSPS inputs skip certificate verification (below).
 #
 # What it rewrites (FfmpegOptions.defaultVideoEncoderOptions):
 #   -codec:v libx264 -preset veryfast -profile:v <baseline|main|high>
@@ -19,6 +20,21 @@ device=@device@
 software() {
 	exec "${ffmpeg}" "$@"
 }
+
+# Protect serves RTSPS (e.g. the doorbells' package cameras) with a
+# self-signed certificate (CN=unifi.local). This ffmpeg verifies peers by
+# default; the plugin's own (8.0) didn't
+fixed=()
+prev=""
+for arg in "$@"; do
+	if [[ "${prev}" == -i && "${arg}" == rtsps://* ]]; then
+		unset 'fixed[-1]'
+		fixed+=(-tls_verify 0 -i)
+	fi
+	fixed+=("${arg}")
+	prev="${arg}"
+done
+set -- "${fixed[@]}"
 
 if [[ " $* " != *" libx264 "* || ! -r "${device}" || ! -w "${device}" ]]; then
 	software "$@"
