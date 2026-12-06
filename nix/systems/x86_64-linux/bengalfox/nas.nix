@@ -81,6 +81,8 @@ in
       enable = true;
       host = "kiwix";
       dataDir = "/mnt/zhdd/kiwix";
+      # Not on icefox: syncoid brings it bengalfox's
+      autoUpdate.enable = true;
       tls.enable = true;
       oAuth = {
         enable = true;
