@@ -33,6 +33,17 @@ class TestDesired(unittest.TestCase):
         self.assertEqual(tunnels["wg-vpn"]["ip_subnet"], "10.100.0.1/20")
         self.assertEqual(tunnels["wg-vpn"]["ipv6_subnet"], "fd2c:f4cb:63be::a64:1/112")
         self.assertEqual(tunnels["wg-vpn"]["local_port"], 13231)
+        # Clients get vpn.foxden.network as the endpoint, wg-s2s keeps its own
+        self.assertTrue(
+            tunnels["wg-vpn"]["vpn_client_configuration_remote_ip_override_enabled"]
+        )
+        self.assertEqual(
+            tunnels["wg-vpn"]["vpn_client_configuration_remote_ip_override"],
+            "vpn.foxden.network",
+        )
+        self.assertNotIn(
+            "vpn_client_configuration_remote_ip_override", tunnels["wg-s2s"]
+        )
         # Its own address, not the /32 shared next to it
         self.assertEqual(tunnels["wg-s2s"]["ip_subnet"], "10.99.1.1/21")
         self.assertEqual(

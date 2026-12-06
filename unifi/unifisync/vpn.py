@@ -39,6 +39,11 @@ TUNNEL_TYPES = ("wireguard-server", "wireguard-client")
 # Fields holding keys: sent on create, never compared or sent again
 SECRET_FIELDS = ("x_wireguard_private_key", "wireguard_client_preshared_key")
 
+# What wg-vpn's client configurations name as the endpoint ("Alternate
+# Address for Clients"), instead of the WAN address. vpn is a CNAME to wan,
+# which the gateway's DDNS keeps current.
+VPN_ENDPOINT = "vpn.foxden.network"
+
 CGHMN_ROUTE = "100.64.0.0/10"
 # cghmn's resolver. A manual WireGuard client needs a DNS server
 # (api.err.WireguardMissingInterfaceDns), unused with vpn_client_pull_dns off.
@@ -178,7 +183,11 @@ def desired_tunnels(
         cghmn["wireguard_client_preshared_key"] = secrets["WG_CGHMN_PRESHARED_KEY"]
 
     return {
-        "wg-vpn": server("wg-vpn", 13231, "WG_VPN_PRIVATE_KEY"),
+        "wg-vpn": {
+            **server("wg-vpn", 13231, "WG_VPN_PRIVATE_KEY"),
+            "vpn_client_configuration_remote_ip_override_enabled": True,
+            "vpn_client_configuration_remote_ip_override": VPN_ENDPOINT,
+        },
         "wg-s2s": server("wg-s2s", 13232, "WG_S2S_PRIVATE_KEY"),
         "wg-cghmn": cghmn,
     }
