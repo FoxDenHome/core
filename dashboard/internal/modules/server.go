@@ -274,6 +274,11 @@ func (s *server) Poll(ctx context.Context) (rack.State, error) {
 		t := timingState(node)
 		st.Sections = append(st.Sections, t.sections...)
 		st.Faceplate = append(st.Faceplate, t.groups...)
+		if len(t.sections) > 0 {
+			// Time sources and PTP rows are long: three columns squeeze
+			// them to a few characters wide.
+			st.Columns = 2
+		}
 		st.Status = rack.Worst(st.Status, t.status)
 		summary = append(summary, t.summary...)
 	}

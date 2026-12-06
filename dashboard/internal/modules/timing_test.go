@@ -64,6 +64,13 @@ func TestTimingState(t *testing.T) {
 	}
 
 	ptp := rowsOf(ts, "PTP")
+	// ntpi's ptp4l.conf sets clockClass 10, which IEEE 1588 reserves
+	if r := ptp["Clock class"]; r.Value != "unknown (10)" {
+		t.Errorf("clock class = %+v", r)
+	}
+	if r := ptp["Clock accuracy"]; r.Value != "within 1 µs" {
+		t.Errorf("clock accuracy = %+v", r)
+	}
 	if r := ptp["Port eth0"]; r.Status != rack.StatusOK || r.Value != "master · hardware timestamping · 74 syncs sent · 0 delay requests" {
 		t.Errorf("PTP port = %+v", r)
 	}

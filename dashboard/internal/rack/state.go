@@ -50,6 +50,9 @@ type State struct {
 
 	Faceplate []Group   `json:"faceplate,omitempty"`
 	Sections  []Section `json:"sections,omitempty"`
+	// Columns caps how many columns of section cards the detail pane uses,
+	// for devices whose tables have long values (0: as many as fit).
+	Columns int `json:"columns,omitempty"`
 }
 
 // GroupKind tells the UI how to draw a group of slots.

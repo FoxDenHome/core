@@ -253,7 +253,7 @@ function renderDetail() {
     }
   }
 
-  html += `<div class="cards">`;
+  html += `<div class="cards${s.columns ? ` cols-${s.columns}` : ""}">`;
   const slot = findSlot(d, selSlot);
   if (slot?.sections?.length) {
     html += `<div class="card focus"><h3><span>${esc(slot.label)} · ${esc(STATUS_TEXT[slot.status])}</span><button class="x" data-close aria-label="Close">×</button></h3><div class="cards-inner">${slot.sections

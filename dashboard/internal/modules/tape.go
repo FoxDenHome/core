@@ -2,7 +2,7 @@ package modules
 
 import (
 	"context"
-	"strconv"
+	"fmt"
 	"strings"
 	"time"
 
@@ -82,7 +82,7 @@ func (t *tapeLibrary) Poll(ctx context.Context) (rack.State, error) {
 	if v, ok := vals.Int(bdtGlobalStatus); ok {
 		s, known := bdtStatuses[v]
 		if !known {
-			s.text, s.status = strconv.FormatInt(v, 10), rack.StatusUnknown
+			s.text, s.status = fmt.Sprintf("unknown (%d)", v), rack.StatusUnknown
 		}
 		lib.AddStatus("Global status", s.text, s.status)
 		st.Status = rack.Worst(st.Status, s.status)

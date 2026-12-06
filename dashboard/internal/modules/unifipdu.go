@@ -75,6 +75,22 @@ type unifiOutlet struct {
 	PowerFactor flexFloat `json:"outlet_power_factor"`
 }
 
+// The controller's device state enum.
+var unifiDeviceStates = map[int]string{
+	0:  "disconnected",
+	1:  "connected",
+	2:  "pending adoption",
+	3:  "firmware mismatch",
+	4:  "upgrading",
+	5:  "provisioning",
+	6:  "heartbeat missed",
+	7:  "adopting",
+	8:  "deleting",
+	9:  "inform error",
+	10: "adoption failed",
+	11: "isolated",
+}
+
 type unifiDevice struct {
 	Name        string        `json:"name"`
 	Model       string        `json:"model"`
@@ -161,8 +177,7 @@ func (p *unifiPDU) Poll(ctx context.Context) (rack.State, error) {
 		info.Add("Uptime", formatDuration(time.Duration(d.Uptime)*time.Second))
 	}
 	if d.State != 1 {
-		// 1 is "connected" in the controller's device state enum.
-		info.AddStatus("Controller state", strconv.Itoa(d.State), rack.StatusWarn)
+		info.AddStatus("Controller state", enumText(unifiDeviceStates, d.State), rack.StatusWarn)
 		st.Status = rack.StatusWarn
 	}
 

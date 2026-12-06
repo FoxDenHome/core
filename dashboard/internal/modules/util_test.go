@@ -79,3 +79,15 @@ func TestGrowth(t *testing.T) {
 		}
 	}
 }
+
+func TestEnumText(t *testing.T) {
+	if got := enumText(unifiDeviceStates, 7); got != "adopting" {
+		t.Errorf("state 7 = %q", got)
+	}
+	if got := enumText(unifiDeviceStates, 42); got != "unknown (42)" {
+		t.Errorf("state 42 = %q", got)
+	}
+	if got := enumText(gpsdFixStatus, 2); got != "DGPS" {
+		t.Errorf("fix status 2 = %q", got)
+	}
+}

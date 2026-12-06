@@ -9,6 +9,15 @@ import (
 	"time"
 )
 
+// enumText names an enum value from a device, or says it's an unknown one
+// (with the raw value, so it can still be looked up).
+func enumText[K comparable](names map[K]string, v K) string {
+	if s, ok := names[v]; ok {
+		return s
+	}
+	return fmt.Sprintf("unknown (%v)", v)
+}
+
 // baseline tracks lifetime counters where an old non-zero value is normal and
 // only an increase means something is happening.
 type baseline struct {

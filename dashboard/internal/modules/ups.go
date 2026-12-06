@@ -156,7 +156,7 @@ func (u *ups) Poll(ctx context.Context) (rack.State, error) {
 	case 1:
 		bStatus = rack.StatusUnknown
 	}
-	battery.AddStatus("Status", upsBatteryStatuses[bs], bStatus)
+	battery.AddStatus("Status", enumText(upsBatteryStatuses, bs), bStatus)
 
 	if charge, ok := v.Int(upsChargeRemaining); ok {
 		cs := rack.Worst(bStatus)
@@ -182,7 +182,7 @@ func (u *ups) Poll(ctx context.Context) (rack.State, error) {
 	}
 
 	src, _ := v.Int(upsOutputSource)
-	output.Add("Source", upsOutputSources[src])
+	output.Add("Source", enumText(upsOutputSources, src))
 	srcStatus := map[string]rack.Status{"line": rack.StatusOff, "battery": rack.StatusOff, "bypass": rack.StatusOff}
 	switch src {
 	case 3, 6, 7:

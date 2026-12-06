@@ -295,6 +295,57 @@ var gnssPrefix = map[string]string{
 	"GPS": "G", "SBAS": "S", "Galileo": "E", "BeiDou": "C", "IMES": "I", "QZSS": "J", "GLONASS": "R", "NavIC": "N",
 }
 
+// IEEE 1588 clockClass, with the telecom profiles' (G.8275) holdover classes.
+var ptpClockClasses = map[int]string{
+	6:   "locked to primary reference",
+	7:   "holdover, in spec",
+	13:  "locked to application-specific time",
+	14:  "application-specific holdover, in spec",
+	52:  "degraded (A)",
+	58:  "application-specific, degraded (A)",
+	135: "boundary clock holdover, in spec",
+	140: "holdover, category 1",
+	150: "holdover, category 2",
+	160: "holdover, category 3",
+	165: "boundary clock holdover, out of spec",
+	187: "degraded (B)",
+	193: "application-specific, degraded (B)",
+	248: "default",
+	255: "slave-only",
+}
+
+// IEEE 1588 clockAccuracy: how close to the timescale the clock is.
+var ptpClockAccuracies = map[int]string{
+	0x17: "within 1 ps",
+	0x18: "within 2.5 ps",
+	0x19: "within 10 ps",
+	0x1A: "within 25 ps",
+	0x1B: "within 100 ps",
+	0x1C: "within 250 ps",
+	0x1D: "within 1 ns",
+	0x1E: "within 2.5 ns",
+	0x1F: "within 10 ns",
+	0x20: "within 25 ns",
+	0x21: "within 100 ns",
+	0x22: "within 250 ns",
+	0x23: "within 1 µs",
+	0x24: "within 2.5 µs",
+	0x25: "within 10 µs",
+	0x26: "within 25 µs",
+	0x27: "within 100 µs",
+	0x28: "within 250 µs",
+	0x29: "within 1 ms",
+	0x2A: "within 2.5 ms",
+	0x2B: "within 10 ms",
+	0x2C: "within 25 ms",
+	0x2D: "within 100 ms",
+	0x2E: "within 250 ms",
+	0x2F: "within 1 s",
+	0x30: "within 10 s",
+	0x31: "worse than 10 s",
+	0xFE: "unknown",
+}
+
 var gpsdFixStatus = map[float64]string{
 	0: "unknown", 1: "GPS", 2: "DGPS", 3: "RTK fixed", 4: "RTK float", 5: "dead reckoning", 6: "GNSS + dead reckoning", 7: "time only (surveyed)", 8: "simulated",
 }
@@ -323,9 +374,7 @@ func gnss(node promtext.Metrics, t *timing) (rack.Slot, rack.Group, bool) {
 		fix, st = "3D fix", rack.StatusOK
 	}
 	if s, ok := node.Value("gpsd_fix_status", nil); ok && mode >= 2 {
-		if name, ok := gpsdFixStatus[s]; ok {
-			fix += ", " + name
-		}
+		fix += ", " + enumText(gpsdFixStatus, s)
 	}
 	sec.AddStatus("Fix", fix, st)
 	led.Status = st
@@ -504,10 +553,10 @@ func ptp(node promtext.Metrics, t *timing) (rack.Slot, bool) {
 	}
 
 	if v, ok := node.Value("ptp4l_clock_class", nil); ok {
-		sec.Add("Clock class", formatFloat(v, ""))
+		sec.Add("Clock class", enumText(ptpClockClasses, int(v)))
 	}
 	if v, ok := node.Value("ptp4l_clock_accuracy", nil); ok {
-		sec.Add("Clock accuracy", fmt.Sprintf("0x%02X", int(v)))
+		sec.Add("Clock accuracy", enumText(ptpClockAccuracies, int(v)))
 	}
 	if v, ok := node.Value("ptp4l_utc_offset_seconds", nil); ok {
 		st, text := rack.StatusOK, formatFloat(v, " s")
