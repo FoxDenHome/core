@@ -43,6 +43,9 @@
     "net.core.netdev_max_backlog" = lib.mkForce 4096;
   };
 
+  # Suspend (s2idle) and hibernate; systemd refuses them unless this is set
+  foxDen.sleep.enable = true;
+
   hardware.amdgpu.initrd.enable = true;
   hardware.fw-fanctrl.enable = true;
   hardware.sensor.iio.enable = true;
