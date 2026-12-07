@@ -76,11 +76,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796248883,
-        "narHash": "sha256-uEVADHw9B2TBfBnryjHMLqnVmoyVAS/SXQjfZGd44Ok=",
+        "lastModified": 1796669208,
+        "narHash": "sha256-CSwzmcewfc4PvZUvN+OnxoD/QgUY/TgeVT9UtkII/UU=",
         "owner": "Doridian",
         "repo": "DarkSignsOnline",
-        "rev": "0bd51b92fd441817f068967e209f6f3a28261bdd",
+        "rev": "2ad488caf3f9c08f0da062f52cfd2b97757afd2d",
         "type": "github"
       },
       "original": {
@@ -146,11 +146,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796077164,
-        "narHash": "sha256-Z9WQshd+q9uK+Ce3LywLHiIHQ8ELzX42wrrzydN/Wjs=",
+        "lastModified": 1796668382,
+        "narHash": "sha256-ILCwvvd+10X6jUHnRe/G6DyawgC8AlfSBFBIkudXy8M=",
         "ref": "refs/heads/main",
-        "rev": "5d9f01abc7eb4591625795d7e852819558489461",
-        "revCount": 830,
+        "rev": "35693d831a6644cca08807f1e42b1c442d608ac9",
+        "revCount": 833,
         "type": "git",
         "url": "https://git.foxden.network/FoxDen/e621dumper"
       },
@@ -169,11 +169,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796248214,
-        "narHash": "sha256-3hnxtA27bjCSdgDWqp6VSQv0La5Vp9O0uXtf3qiNOT8=",
+        "lastModified": 1796668377,
+        "narHash": "sha256-nsMINH+pGIXam8OLoURCmSX5yZtCBcZXfN+t1CJ8HpU=",
         "ref": "refs/heads/main",
-        "rev": "f4481fe23e3bdca70be58cca3e04dd51efcbd1d4",
-        "revCount": 876,
+        "rev": "5ddfa93976e9819c58ca3adc2157af4ba52957e9",
+        "revCount": 879,
         "type": "git",
         "url": "https://git.foxden.network/FoxDen/fadumper"
       },
@@ -247,11 +247,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796248210,
-        "narHash": "sha256-GUBHoj9dySsmIIUd70UP3YDvsr4MAtroQAbwN12pL9A=",
+        "lastModified": 1796508522,
+        "narHash": "sha256-6mToeq8/eLQEmkKJCYhWd59hHyMALbRkOFTxRcFlhZI=",
         "ref": "refs/heads/main",
-        "rev": "d43d33c936541ff2da3dccf221accd97b4892418",
-        "revCount": 123,
+        "rev": "fb40549e2cc4209b1000bfb1edfe4ff7e3237e6f",
+        "revCount": 125,
         "type": "git",
         "url": "https://git.foxden.network/FoxDen/foxCast"
       },
@@ -271,11 +271,11 @@
         "nixpkgs-acme": "nixpkgs-acme"
       },
       "locked": {
-        "lastModified": 1796325283,
-        "narHash": "sha256-9uGErlwPDuPrLVFAcZeOSD2U5aqYpxB60+fckJaymFw=",
+        "lastModified": 1796668543,
+        "narHash": "sha256-6BG39ZINdg8T2E4Or1k1YJCzVDMKo1sLUyurcC8s+jc=",
         "ref": "refs/heads/main",
-        "rev": "fb0ad839e1f47807bb2d53a149e1e3572ee20f5f",
-        "revCount": 4300,
+        "rev": "cc41552b840a08678bf35b53aa250b46780a9974",
+        "revCount": 4303,
         "type": "git",
         "url": "https://git.foxden.network/foxCaves/foxCaves"
       },
@@ -294,11 +294,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796077152,
-        "narHash": "sha256-0vZM0BTQfXACE8Y2WaghJYzquY1+lovEe+CDkxKiGBk=",
+        "lastModified": 1796506954,
+        "narHash": "sha256-NwntETZUIp6ibdFWhp4hxX8y30O4SLIJx017ddt1f10=",
         "ref": "refs/heads/main",
-        "rev": "4122087a37022207f15397902eb26a1519e623e8",
-        "revCount": 319,
+        "rev": "d0b20beaa9df59b677d542e197ec5ef1cdc2da51",
+        "revCount": 321,
         "type": "git",
         "url": "https://git.foxden.network/FoxDen/foxIngress"
       },
@@ -317,11 +317,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796077147,
-        "narHash": "sha256-Go6d1peQcC1Tu5qToq701FJ4YAoVSHOluuUZgx/P18o=",
+        "lastModified": 1796506950,
+        "narHash": "sha256-BVuESdXp+CfM07dkyQbgcG7+yjBuI18dAM8on24LeNw=",
         "ref": "refs/heads/main",
-        "rev": "138604bdc85f37e751b7f985a2c8e070129e73ba",
-        "revCount": 151,
+        "rev": "140d00acfb00ed5dde8daf85b6c1a774dc7eacac",
+        "revCount": 153,
         "type": "git",
         "url": "https://git.foxden.network/FoxDen/foxMail"
       },
@@ -391,11 +391,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796309565,
-        "narHash": "sha256-iWVYnOfaPAyAwOsmObU2mZxdvAm70yruQ+hnThl5syw=",
+        "lastModified": 1796619730,
+        "narHash": "sha256-oTnQZxyHhr3Gi29Qv6jkeM8pAI1H3qezzf3M7te2+pQ=",
         "owner": "nix-community",
         "repo": "home-manager",
-        "rev": "782454e2b534532bf0dfbd23227cd9c98a7a7f28",
+        "rev": "b477e688fdb29844e805cc87dd2417875fbdb853",
         "type": "github"
       },
       "original": {
@@ -506,11 +506,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796077128,
-        "narHash": "sha256-pj2+WC2jajgfaGO2rGS9e0qoYnJSN0gLm3/OngeS0iU=",
+        "lastModified": 1796668539,
+        "narHash": "sha256-osvwd7v6YjkjCp+Jy8Vgtv9kYjl005vrMvVvbUkCEYw=",
         "ref": "refs/heads/main",
-        "rev": "b764ff65623aac8068bf339292d9be66c8c2f673",
-        "revCount": 78,
+        "rev": "f214c6eabab524d8854da1d0a620965f3ed92a6b",
+        "revCount": 80,
         "type": "git",
         "url": "https://git.foxden.network/FoxDen/NetCmdr"
       },
@@ -532,11 +532,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796289943,
-        "narHash": "sha256-T490QkgYd3gpWkrfGoVSA0aX7Z7f22gGEDiuqCmuDq0=",
+        "lastModified": 1796626300,
+        "narHash": "sha256-9gLehG6zDSVmPszX+BZCTvOIrLkd9htHNTCQiqBMgPs=",
         "owner": "xddxdd",
         "repo": "nix-cachyos-kernel",
-        "rev": "d88f87339ebb0e4312c2c9bed72a267ded465b80",
+        "rev": "f1f1afcb06e6b9bb4cbda17dc00450a29f74af2f",
         "type": "github"
       },
       "original": {
@@ -620,11 +620,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796077120,
-        "narHash": "sha256-KuFfJHTnEc9Sdu/BLprkbtiHeKJc9hn0RVbbwIHZqIc=",
+        "lastModified": 1796507604,
+        "narHash": "sha256-nkOYorV02ScHTQgyz+vht+AL/g4AeqhOpp+qpOQOnX4=",
         "ref": "refs/heads/main",
-        "rev": "12e4544d1ae71d0b55683980eb9f58531a24276d",
-        "revCount": 282,
+        "rev": "678fed153ab28fdbf5192b148fe9d83a753dcd6a",
+        "revCount": 283,
         "type": "git",
         "url": "https://git.foxden.network/FoxDen/oauth-jit-radius"
       },
@@ -819,11 +819,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796248181,
-        "narHash": "sha256-b5gbfAG7a0RF5eiY30gOGBPW7KuOwNti02VwxIKOKWo=",
+        "lastModified": 1796668535,
+        "narHash": "sha256-bl3ZVg4yU/PTjr966t22KsaLa8P5SfvpEqSzWWPmiPY=",
         "ref": "refs/heads/main",
-        "rev": "f71d21e5678616eca5a6b38c6402c190ea731daf",
-        "revCount": 32,
+        "rev": "f60796977ba04448f34581df1310bb2c6e78f946",
+        "revCount": 36,
         "type": "git",
         "url": "https://git.foxden.network/FoxDen/SheetFox"
       },
@@ -863,11 +863,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796303628,
-        "narHash": "sha256-iTiR9jR4eQz71CPCpaVSbSRzKqRfwcEDDriQ+GNHLio=",
+        "lastModified": 1796436265,
+        "narHash": "sha256-FvrkC+tXHYwaAMUzBfKDwbQIvxBHfwhRmUEOt8Tr8gc=",
         "owner": "Mic92",
         "repo": "sops-nix",
-        "rev": "d797e27c9d03344ffafabb8552549441517b04df",
+        "rev": "c60841d57ffe90c58b845298e873b63cca15afdd",
         "type": "github"
       },
       "original": {
@@ -1034,11 +1034,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796276961,
-        "narHash": "sha256-vsOsTasgaFSgk209nagG5X7BzWSSeD7GCdTY4Pm2DTY=",
+        "lastModified": 1796507601,
+        "narHash": "sha256-pptxb7xmfVh7/ZJqRVYGVBe8ss8titjSmMrhpHZ0Bp4=",
         "ref": "refs/heads/main",
-        "rev": "c17aef22ddd5df7d8584545f60fd21d0651fb90e",
-        "revCount": 607,
+        "rev": "b4375c9b5d9b81586addc4ae3fc9df3b7f34519d",
+        "revCount": 608,
         "type": "git",
         "url": "https://git.foxden.network/FoxDen/tapemgr"
       },
