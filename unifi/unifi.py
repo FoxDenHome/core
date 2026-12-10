@@ -13,6 +13,8 @@ the MikroTik routers.
                 record (dns.json, dynDns)
   snmp          SNMP on every device: the site's v1/v2c community (the
                 dashboard's), and each device's contact and location
+  ntp           the console's own NTP client: ntpi by address, then
+                pool.ntp.org
   apps          foxIngress, foxMail and the rack dashboard on the console
                 itself, over SSH (udmApps, nix/modules/lib/udm.nix)
 
@@ -48,6 +50,7 @@ from unifisync import (
     firewall,
     networks,
     nix,
+    ntp,
     portforwards,
     snmp,
     sync,
@@ -64,6 +67,7 @@ SECTIONS = [
     "firewall",
     "ddns",
     "snmp",
+    "ntp",
     "apps",
 ]
 
@@ -108,6 +112,9 @@ def plan_section(
     if section == "snmp":
         p = snmp.plan(client, snmp.load_community())
         return p, lambda c: snmp.apply(client, c)
+    if section == "ntp":
+        p = ntp.plan(client)
+        return p, lambda c: ntp.apply(client, c)
     if section == "apps":
         p, apps_context = apps.plan()
         p.changes.sort(key=apps.sort_key)

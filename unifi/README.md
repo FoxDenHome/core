@@ -21,8 +21,9 @@ python3 -m unittest                        # tests
 | `firewall`     | `firewall.json.router` (`filter`) | firewall policies, Internal → Internal/VPN | v2      |
 | `firewall`     | `anubisSrc` (crawler lists)       | network lists, External → Internal blocks | classic, v2 |
 | `ddns`         | `dns.json` (`dynDns` A), `dns.py dynamic-keys` | dynamic DNS: a ClouDNS DynamicURL per record | classic |
-| `apps`         | `udmApps`                         | foxIngress, foxMail, dashboard on the console | SSH      |
 | `snmp`         | `unifi/secrets/dashboard.yaml`    | site SNMP v1/v2c community, every device's contact and location | classic |
+| `ntp`          | `unifisync/ntp.py`                | the console's own NTP servers (ntpi by IPv4, pool.ntp.org) | classic |
+| `apps`         | `udmApps`                         | foxIngress, foxMail, dashboard on the console | SSH      |
 
 Sections run in that order, and each is planned again right before it's
 applied, so reservations and policies can land on networks created by the
@@ -79,7 +80,8 @@ console itself, as the routers did with containers. Nothing is installed on UniF
   console's own namespace and answers on every VLAN's gateway address
   (`10.<vlan>.0.1`, `fd2c:f4cb:63be:<vlan>::1`), which DHCP hands out as NTP
   server, but not on the WAN. UniFi OS only has an NTP client
-  (`systemd-timesyncd`, which keeps the clock from ntpi); `foxden-ntpd` hands
+  (`systemd-timesyncd`, which keeps the clock from ntpi, set by the `ntp`
+  section; the UI takes no IPv6 there); `foxden-ntpd` hands
   that clock out, after checking it against ntpi itself (falling back to
   public servers), and tells clients it's unsynchronized when it can't.
 - It goes over SSH as root (`UNIFI_SSH`, default `root@<UNIFI_HOST>`). Root's

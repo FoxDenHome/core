@@ -315,6 +315,7 @@ let
           config = pkgs.writers.writeJSON "config.json" {
             listen = ntpdListen;
             # ntpi first, as for the console's own NTP client
+            # (unifi/unifisync/ntp.py, which only takes IPv4 and hostnames)
             upstreams = [
               "10.1.0.123"
               "fd2c:f4cb:63be:1::7b"
