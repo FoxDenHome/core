@@ -11,9 +11,13 @@ let
   svcConfig = config.foxDen.services.ksmbd;
   krbCfg = config.foxDen.kerberos;
 
-  # The 7.2 kernel added session_expiry to the SPNEGO response, which
-  # ksmbd-tools doesn't send yet, so the kernel rejects every krb5 session
-  # setup. The patch adds it, and lets one keytab serve several hostnames.
+  # The kernel expects a Kerberos session_expiry in the SPNEGO response,
+  # which ksmbd-tools doesn't send yet. Since 7.3 it lives in login_response
+  # (session_expiry_lo/hi, out of the reserved room); 7.2 had it after
+  # spnego_blob_len. A layout mismatch shifts the session key, so every krb5
+  # session setup fails with STATUS_LOGON_FAILURE while mountd logs the user
+  # as authenticated. The patch adds it, and lets one keytab serve several
+  # hostnames.
   # nixpkgs' withKerberos only adds the library; meson still needs the flag.
   ksmbdTools =
     if svcConfig.kerberos.enable then
