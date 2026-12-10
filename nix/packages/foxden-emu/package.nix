@@ -121,6 +121,9 @@ let
       # An archive: its emscripten target otherwise links a .bc that Emscripten 6
       # makes a finished module of
       makeFlags = [ "STATIC_LINKING_LINK=1" ];
+      # IPF images without capsimg: a port of MAME's decoder (BSD-3-Clause) in place
+      # of PUAE's capsimg glue (README.md)
+      postPatch = "cp ${./puae-ipf/caps.c} sources/src/caps/caps.c";
     };
   };
 

@@ -104,6 +104,7 @@ let
       cmake ? false,
       cmakeFlags ? [ ],
       patches ? [ ],
+      postPatch ? "",
     }:
     pkgs.stdenvNoCC.mkDerivation {
       pname = "libretro-${name}-emscripten";
@@ -119,7 +120,7 @@ let
           ;
       };
 
-      inherit patches;
+      inherit patches postPatch;
 
       nativeBuildInputs = [ emscripten ] ++ lib.optional cmake pkgs.cmake;
       dontUseCmakeConfigure = true;

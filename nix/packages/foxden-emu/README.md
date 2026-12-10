@@ -86,7 +86,8 @@ states.
 
 ## Amiga
 
-PUAE (`puae`) plays floppy images: `.adf`, `.adz` and `.dms`. It picks the model
+PUAE (`puae`) plays floppy images: `.adf`, `.adz`, `.dms` and `.ipf`, also zipped
+(No-Intro's sets: a zip per game, holding its disks). It picks the model
 from tags in the file name as PUAE's Automatic model does: an A500 with Kickstart
 1.3 unless the name says otherwise (`AGA` or `(A1200)`: an A1200 with 3.1, `ECS` or
 `(A600)`: an A600 with 3.1, `(A500+)`: 2.04).
@@ -98,16 +99,23 @@ from tags in the file name as PUAE's Automatic model does: an A500 with Kickstar
   Amiga Forever ROMs (`rom.key`) aren't read. Without the A1200's 3.1 (40.068), AGA
   games get the A600's (40.063).
 - Games on several disks (`(Disk 1 of 3)`, `_Disk1`): jsindex only links disk 1,
-  and the player loads every disk of the set from its folder into an m3u. PUAE puts
+  and the player loads every disk of the set from its folder (or every disk in the
+  zip) into an m3u. PUAE puts
   up to four into drives DF0-DF3 (Floppy MultiDrive), and the toolbar's disk menu
   swaps the disk in DF0.
 - Input: RetroArch keeps keys bound to the RetroPad from the core, so for the Amiga
   only the joystick (arrow keys, fire on Right Ctrl and Right Alt) and keys the
   Amiga lacks are bound (`SYSTEMS.amiga.retroarch` in `play.js`), and the player's
   own keys are off. The mouse is the Amiga's.
-- Not supported: IPF images (No-Intro's Amiga set): they need the SPS decoder
+- IPF images (SPS dumps of the original disks, copy protection included) are read
+  by `puae-ipf/caps.c`, a port to C of MAME's IPF decoder (`ipf_dsk.cpp`,
+  BSD-3-Clause, Olivier Galibert), in place of PUAE's glue for the SPS decoder
   library (capsimg), whose licence doesn't allow linking it into PUAE (GPL) and
-  serving the result; hard drive images, WHDLoad and CDs. Changes the game writes to
+  serving the result. It hands PUAE each track's cells, their timing on
+  copy-protected tracks and the write splice; weak bits read differently on every
+  revolution. Originals load as slowly as they did (a minute or more at 300 RPM):
+  their loaders and protections may not survive a faster drive.
+- Not supported: hard drive images, WHDLoad and CDs. Changes the game writes to
   its disks (high scores, saved games) are lost when the page closes: use save
   states.
 - PUAE's own stubs for features it doesn't build disagree with the real functions'

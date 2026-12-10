@@ -20,7 +20,7 @@ const EXT_SYSTEMS: Record<string, string[]> = {
   coleco: ['col'],
   atari2600: ['a26'],
   atari7800: ['a78'],
-  amiga: ['adf', 'adz', 'dms'],
+  amiga: ['adf', 'adz', 'dms', 'ipf'],
 };
 
 // Extensions that are also something else (README.md, Visual Basic's .vb, ...):
@@ -82,9 +82,6 @@ const BIOS_SYSTEMS = ['megacd', 'pcecd', 'fds', 'lynx', 'coleco', 'amiga'];
 const DISK_NUMBER = /(?:\(\s*disk\s*(\d+)(?:\s*of\s*\d+)?[^)]*\)|[\s_-]disk[\s_-]*(\d+))/i;
 const MULTI_DISK_SYSTEMS = ['amiga'];
 
-// Systems whose zips the player can't use: No-Intro's Amiga zips hold IPFs, which it
-// can't read
-const NO_ZIP_SYSTEMS = ['amiga'];
 
 // Directory names (normalized) that say which system the ROMs in them are for. No
 // short ones that are also ordinary folder names (md, vb, ws, gg, ...): any ancestor counts.
@@ -155,9 +152,6 @@ function romSystem(dirPath: string, fileName: string): string | null {
       const system = BY_DIR[dirs[i]];
       if (CD_SYSTEMS.indexOf(system) !== -1 && CD_EXTS.indexOf(ext) === -1) {
         return null; // a track of a cue sheet
-      }
-      if (ext === 'zip' && NO_ZIP_SYSTEMS.indexOf(system) !== -1) {
-        return null;
       }
       return !allowed || allowed.indexOf(system) !== -1 ? system : null;
     }

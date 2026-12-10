@@ -619,7 +619,9 @@ async function loadKickstarts(gameName, biosUrl, romUrl, onStatus) {
 
 // Disk N of a game on several floppies; matches jsindex's roms.ts (DISK_NUMBER, diskOf)
 const DISK_NUMBER = /(?:\(\s*disk\s*(\d+)(?:\s*of\s*\d+)?[^)]*\)|[\s_-]disk[\s_-]*(\d+))/i;
-const DISK_EXTS = ['adf', 'adz', 'dms'];
+const DISK_EXTS = ['adf', 'adz', 'dms', 'ipf'];
+// Most a zip of floppies may unpack to
+const MAX_FLOPPY_ZIP = 64 * 1024 * 1024;
 // PUAE's disk control holds at most this many (libretro-dc.h DC_MAX_SIZE)
 const MAX_DISKS = 20;
 
@@ -648,6 +650,35 @@ async function loadFloppies(romUrl, romFileName, onStatus, onProgress) {
     if (!safeName(romFileName)) {
         throw new Error(`${romFileName} is not a file name`);
     }
+    const zipped = fileExt(romFileName) === 'zip';
+    const disks = zipped
+        ? await floppiesFromZip(romUrl, romFileName, onStatus, onProgress)
+        : await floppiesFromFolder(romUrl, romFileName, onStatus, onProgress);
+
+    // The set's first disk: saves are the same whichever disk was clicked
+    const hash = await sha1Hex(disks[0].data);
+    if (disks.length === 1) {
+        return { rom: { fileName: disks[0].name, fileContent: new Blob([disks[0].data]) }, files: [], disks: [], hash };
+    }
+    // Named after the game, so PUAE still sees its tags (AGA, ...)
+    const base = zipped ? romFileName.substring(0, romFileName.length - 4) : diskOf(romFileName).base;
+    const m3u = `${base.replace(/[/\\]/g, '_') || 'disks'}.m3u`;
+    return {
+        // Nostalgist takes an m3u as [the m3u, its first disk] (and would load the others
+        // only when asked to switch); PUAE puts them into drives at boot, so the others
+        // are written before it starts (writeContent)
+        rom: [
+            { fileName: m3u, fileContent: new Blob([disks.map((d) => d.name).join('\n') + '\n']) },
+            { fileName: disks[0].name, fileContent: new Blob([disks[0].data]) },
+        ],
+        files: disks.slice(1).map(({ name, data }) => ({ name, data })),
+        disks: disks.map(({ name, number }) => ({ name, number })),
+        hash,
+    };
+}
+
+// The disk, or every disk of its set from the same folder -> [{ name, number, data }]
+async function floppiesFromFolder(romUrl, romFileName, onStatus, onProgress) {
     const set = DISK_EXTS.includes(fileExt(romFileName)) ? diskOf(romFileName) : null;
     let disks = [{ name: romFileName, number: set?.number || 1 }];
     if (set) {
@@ -669,38 +700,42 @@ async function loadFloppies(romUrl, romFileName, onStatus, onProgress) {
             throw new Error(`it has ${disks.length} disks, more than the emulator takes (${MAX_DISKS})`);
         }
     }
-    const names = disks.map((d) => d.name);
-
-    const files = [];
-    for (const [i, name] of names.entries()) {
-        onStatus(names.length > 1 ? `Downloading ${name} (${i + 1}/${names.length})…` : `Downloading ${name}…`);
+    for (const [i, disk] of disks.entries()) {
+        onStatus(disks.length > 1 ? `Downloading ${disk.name} (${i + 1}/${disks.length})…` : `Downloading ${disk.name}…`);
         onProgress(0);
-        const url = name === romFileName ? romUrl : new URL(encodeURIComponent(name), romUrl);
+        const url = disk.name === romFileName ? romUrl : new URL(encodeURIComponent(disk.name), romUrl);
         try {
-            files.push({ name, data: await fetchWithProgress(url, onProgress) });
+            disk.data = await fetchWithProgress(url, onProgress);
         } catch (err) {
-            throw new Error(`${name}: ${err.message}`);
+            throw new Error(`${disk.name}: ${err.message}`);
         }
     }
-    // The set's first disk: saves are the same whichever disk was clicked
-    const hash = await sha1Hex(files[0].data);
-    if (files.length === 1) {
-        return { rom: { fileName: romFileName, fileContent: new Blob([files[0].data]) }, files: [], disks: [], hash };
+    return disks;
+}
+
+// The floppies in a zip (No-Intro's: "Game (Europe) (Disk 1).ipf", ...), in disk order
+async function floppiesFromZip(romUrl, romFileName, onStatus, onProgress) {
+    onStatus(`Downloading ${romFileName}…`);
+    const zip = await fetchWithProgress(romUrl, onProgress);
+    const entries = zipEntries(zip).filter((e) => safeName(e.name) && DISK_EXTS.includes(fileExt(e.name)));
+    if (!entries.length) {
+        throw new Error(`there is no disk image (${DISK_EXTS.join(', ')}) in ${romFileName}`);
     }
-    // Named after the game, so PUAE still sees its tags (AGA, ...)
-    const m3u = `${set.base.replace(/[/\\]/g, '_') || 'disks'}.m3u`;
-    return {
-        // Nostalgist takes an m3u as [the m3u, its first disk] (and would load the others
-        // only when asked to switch); PUAE puts them into drives at boot, so the others
-        // are written before it starts (writeContent)
-        rom: [
-            { fileName: m3u, fileContent: new Blob([names.join('\n') + '\n']) },
-            { fileName: files[0].name, fileContent: new Blob([files[0].data]) },
-        ],
-        files: files.slice(1),
-        disks,
-        hash,
-    };
+    if (entries.length > MAX_DISKS) {
+        throw new Error(`it has ${entries.length} disks, more than the emulator takes (${MAX_DISKS})`);
+    }
+    if (entries.reduce((sum, e) => sum + e.size, 0) > MAX_FLOPPY_ZIP) {
+        throw new Error(`${romFileName} unpacks to more than ${MAX_FLOPPY_ZIP / 1048576} MB, too much for floppies`);
+    }
+    const disks = entries
+        .map((e) => ({ entry: e, name: e.name, number: diskOf(e.name).number }))
+        .sort((a, b) => a.number - b.number || (a.name < b.name ? -1 : 1));
+    onStatus(`Unpacking ${romFileName}…`);
+    for (const disk of disks) {
+        disk.data = (await zipExtract(zip, disk.entry)).data;
+        delete disk.entry;
+    }
+    return disks;
 }
 
 /* ---------- Entry point ---------- */
