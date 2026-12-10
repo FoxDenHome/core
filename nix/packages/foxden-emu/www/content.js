@@ -490,10 +490,227 @@ async function loadBios(systemId, gameName, biosUrl, onStatus) {
     return out;
 }
 
+/* ---------- Amiga: Kickstart ROMs and multi-disk games ---------- */
+
+// PUAE picks the model from tags in the game's path (Automatic model; libretro-core.c
+// retro_load_game), and loads the model's Kickstart from its system folder by these
+// names. The SHA-1s are from its ROM table (rommgr.c): Kickstarts are found by content,
+// so whatever the files are called (kick13.rom, "Kickstart v1.3 rev 34.5 ...").
+const KICKSTARTS = [
+    { file: 'kick33180.A500', what: 'Kickstart 1.2 (33.180)', sha1: ['11f9e62cf299f72184835b7b2a70a16333fc0d88'] },
+    { file: 'kick34005.A500', what: 'Kickstart 1.3 (34.005, A500)', sha1: ['891e9a547772fe0c6c19b610baf8bc4ea7fcb785'] },
+    { file: 'kick37175.A500', what: 'Kickstart 2.04 (37.175, A500+)', sha1: ['c5839f5cb98a7a8947065c3ed2f14f5f42e334a1'] },
+    { file: 'kick40063.A600', what: 'Kickstart 3.1 (40.063, A600)', sha1: ['3b7f1493b27e212830f989f26ca76c02049f09ca'] },
+    { file: 'kick40068.A1200', what: 'Kickstart 3.1 (40.068, A1200)', sha1: ['e21545723fe8374e91342617604f1b3d703094f1'] },
+];
+
+// The Kickstart the game's model needs, as PUAE picks the model; fallback: one that
+// stands in for it if it's missing
+function amigaKickstart(gameName) {
+    const has = (re) => re.test(gameName);
+    if (has(/\((A1200(OG|NF)?|A40[34]0|0[34]0)\)/) || has(/AGA|AmigaCD|CD32/)) {
+        // The A600's 3.1 runs most AGA games too
+        return { want: 'kick40068.A1200', fallback: 'kick40063.A600' };
+    }
+    if (has(/\((A600(OG|NF)?)\)/) || (!has(/\(A500(OG|ECS)?\)|\(512KB?\)/) && has(/ECS/))) {
+        return { want: 'kick40063.A600' };
+    }
+    if (has(/\(A500(\+|PLUS)\)/)) {
+        return { want: 'kick37175.A500' };
+    }
+    return { want: 'kick34005.A500' };
+}
+
+// Files in a folder listing that may be Kickstart ROMs (each one is downloaded and
+// hashed): likely names first, as a shared BIOS folder holds other systems' .bin/.rom
+const KICKSTART_LIKELY = /kick|amiga|\.a(500|600|1200)$/i;
+const KICKSTART_MAYBE = /\.(rom|bin)$/i;
+const MAX_KICKSTART_CANDIDATES = 8; // per folder
+const KICKSTART_MAX_SIZE = 512 * 1024;
+
+// The file's bytes if it's at most `max` bytes, else null (stops downloading past it)
+async function fetchSmall(url, max) {
+    const res = await fetch(url, { credentials: 'same-origin' });
+    if (!res.ok || Number(res.headers.get('Content-Length') || 0) > max) {
+        res.body?.cancel().catch(() => {});
+        return null;
+    }
+    const reader = res.body.getReader();
+    const out = new Uint8Array(max);
+    let got = 0;
+    for (;;) {
+        const { done, value } = await reader.read();
+        if (done) {
+            return out.slice(0, got);
+        }
+        if (got + value.length > max) {
+            reader.cancel().catch(() => {});
+            return null;
+        }
+        out.set(value, got);
+        got += value.length;
+    }
+}
+
+// -> Nostalgist `bios` entries for every Kickstart found, under PUAE's names. Looks in the
+// BIOS folder jsindex passed, the folder above it (the system's folder: /Roms/Amiga/BIOS/
+// -> /Roms/Amiga/) and the game's own folder.
+async function loadKickstarts(gameName, biosUrl, romUrl, onStatus) {
+    const need = amigaKickstart(gameName);
+    const folders = [];
+    for (const u of [biosUrl, biosUrl && new URL('..', biosUrl), new URL('.', romUrl)]) {
+        if (u && !folders.some((f) => f.href === u.href)) {
+            folders.push(u);
+        }
+    }
+    onStatus('Looking for the Kickstart…');
+    const candidates = [];
+    for (const folder of folders) {
+        let names;
+        try {
+            names = await listFolder(folder);
+        } catch {
+            continue; // e.g. a folder we may not list
+        }
+        names = names.filter((n) => !DISK_EXTS.includes(fileExt(n)));
+        const likely = names.filter((n) => KICKSTART_LIKELY.test(n)).sort();
+        const maybe = names.filter((n) => !KICKSTART_LIKELY.test(n) && KICKSTART_MAYBE.test(n)).sort();
+        for (const name of [...likely, ...maybe].slice(0, MAX_KICKSTART_CANDIDATES)) {
+            candidates.push(new URL(encodeURIComponent(name), folder));
+        }
+    }
+
+    const found = new Map(); // PUAE file name -> data
+    for (const url of candidates) {
+        if (found.has(need.want)) {
+            break;
+        }
+        let data;
+        try {
+            // Kickstarts are 256 or 512 KB: don't download anything bigger
+            data = await fetchSmall(url, KICKSTART_MAX_SIZE);
+        } catch {
+            continue;
+        }
+        if (!data || (data.length !== 262144 && data.length !== 524288)) {
+            continue;
+        }
+        // A 256 KB ROM is often dumped twice over into 512 KB
+        const half = data.subarray(0, 262144);
+        const doubled = data.length === 524288 && half.every((b, i) => b === data[262144 + i]);
+        const hashes = [await sha1Hex(data), ...(doubled ? [await sha1Hex(half)] : [])];
+        const ks = KICKSTARTS.find((k) => k.sha1.some((h) => hashes.includes(h)));
+        if (ks && !found.has(ks.file)) {
+            found.set(ks.file, doubled ? half.slice() : data);
+        }
+    }
+
+    if (!found.has(need.want)) {
+        if (need.fallback && found.has(need.fallback)) {
+            found.set(need.want, found.get(need.fallback));
+        } else {
+            const what = KICKSTARTS.find((k) => k.file === need.want).what;
+            const where = prettyPath(folders.length > 1 ? folders[1] : folders[0]);
+            throw new MissingBiosError(`This game needs ${what}. Put it into ${where} (any file name ending in .rom).`);
+        }
+    }
+    return [...found].map(([fileName, data]) => ({ fileName, fileContent: new Blob([data]) }));
+}
+
+// Disk N of a game on several floppies; matches jsindex's roms.ts (DISK_NUMBER, diskOf)
+const DISK_NUMBER = /(?:\(\s*disk\s*(\d+)(?:\s*of\s*\d+)?[^)]*\)|[\s_-]disk[\s_-]*(\d+))/i;
+const DISK_EXTS = ['adf', 'adz', 'dms'];
+// PUAE's disk control holds at most this many (libretro-dc.h DC_MAX_SIZE)
+const MAX_DISKS = 20;
+
+// The set a disk belongs to (its name without the disk tag and extension), its number
+// and the game's name; a name without a tag is disk 1 of its own name's set
+function diskOf(fileName) {
+    const dot = fileName.lastIndexOf('.');
+    const stem = dot > 0 ? fileName.substring(0, dot) : fileName;
+    const m = DISK_NUMBER.exec(stem);
+    if (!m) {
+        return { key: `${stem.trim().toLowerCase()}\0`, number: 1, base: stem.trim() };
+    }
+    const before = stem.substring(0, m.index).trim();
+    const after = stem.substring(m.index + m[0].length).trim();
+    return {
+        key: `${before}\0${after}`.toLowerCase(),
+        number: parseInt(m[1] || m[2], 10),
+        base: `${before} ${after}`.trim(),
+    };
+}
+
+// A floppy game: the disk, or every disk of its set from the same folder, in an m3u.
+// PUAE puts up to four into drives DF0-DF3 (Floppy MultiDrive), and the toolbar's disk
+// menu swaps DF0 (disks).
+async function loadFloppies(romUrl, romFileName, onStatus, onProgress) {
+    if (!safeName(romFileName)) {
+        throw new Error(`${romFileName} is not a file name`);
+    }
+    const set = DISK_EXTS.includes(fileExt(romFileName)) ? diskOf(romFileName) : null;
+    let disks = [{ name: romFileName, number: set?.number || 1 }];
+    if (set) {
+        let listing = [];
+        try {
+            listing = await listFolder(new URL('.', romUrl));
+        } catch {
+            // play the one disk
+        }
+        const byNumber = new Map([[set.number, romFileName]]);
+        for (const name of listing) {
+            const other = DISK_EXTS.includes(fileExt(name)) && safeName(name) ? diskOf(name) : null;
+            if (other && other.key === set.key && !byNumber.has(other.number)) {
+                byNumber.set(other.number, name);
+            }
+        }
+        disks = [...byNumber].sort((a, b) => a[0] - b[0]).map(([number, name]) => ({ name, number }));
+        if (disks.length > MAX_DISKS) {
+            throw new Error(`it has ${disks.length} disks, more than the emulator takes (${MAX_DISKS})`);
+        }
+    }
+    const names = disks.map((d) => d.name);
+
+    const files = [];
+    for (const [i, name] of names.entries()) {
+        onStatus(names.length > 1 ? `Downloading ${name} (${i + 1}/${names.length})…` : `Downloading ${name}…`);
+        onProgress(0);
+        const url = name === romFileName ? romUrl : new URL(encodeURIComponent(name), romUrl);
+        try {
+            files.push({ name, data: await fetchWithProgress(url, onProgress) });
+        } catch (err) {
+            throw new Error(`${name}: ${err.message}`);
+        }
+    }
+    // The set's first disk: saves are the same whichever disk was clicked
+    const hash = await sha1Hex(files[0].data);
+    if (files.length === 1) {
+        return { rom: { fileName: romFileName, fileContent: new Blob([files[0].data]) }, files: [], disks: [], hash };
+    }
+    // Named after the game, so PUAE still sees its tags (AGA, ...)
+    const m3u = `${set.base.replace(/[/\\]/g, '_') || 'disks'}.m3u`;
+    return {
+        // Nostalgist takes an m3u as [the m3u, its first disk] (and would load the others
+        // only when asked to switch); PUAE puts them into drives at boot, so the others
+        // are written before it starts (writeContent)
+        rom: [
+            { fileName: m3u, fileContent: new Blob([names.join('\n') + '\n']) },
+            { fileName: files[0].name, fileContent: new Blob([files[0].data]) },
+        ],
+        files: files.slice(1),
+        disks,
+        hash,
+    };
+}
+
 /* ---------- Entry point ---------- */
 
 // -> { rom: Nostalgist rom, files: CD files to write (writeContent), bios, hash }
 export async function loadGame({ systemId, romUrl, romFileName, gameName, biosUrl, onStatus, onProgress }) {
+    if (systemId === 'amiga') {
+        const bios = await loadKickstarts(romFileName, biosUrl, romUrl, onStatus);
+        return { ...(await loadFloppies(romUrl, romFileName, onStatus, onProgress)), bios };
+    }
     // The BIOS first: if it's missing, say so before downloading a whole CD
     const bios = await loadBios(systemId, gameName, biosUrl, onStatus);
     if (CD_SYSTEMS.includes(systemId)) {

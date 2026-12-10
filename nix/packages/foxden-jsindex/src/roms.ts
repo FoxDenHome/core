@@ -20,6 +20,7 @@ const EXT_SYSTEMS: Record<string, string[]> = {
   coleco: ['col'],
   atari2600: ['a26'],
   atari7800: ['a78'],
+  amiga: ['adf', 'adz', 'dms'],
 };
 
 // Extensions that are also something else (README.md, Visual Basic's .vb, ...):
@@ -66,13 +67,24 @@ const SYSTEM_LABELS: Record<string, string> = {
   coleco: 'Coleco',
   atari2600: '2600',
   atari7800: '7800',
+  amiga: 'Amiga',
 };
 
 const CD_SYSTEMS = ['megacd', 'pcecd'];
 const CD_EXTS = ['cue', 'chd', 'zip'];
 
 // Systems whose player looks for a BIOS: their Play link carries the BIOS folder (biosDir)
-const BIOS_SYSTEMS = ['megacd', 'pcecd', 'fds', 'lynx', 'coleco'];
+const BIOS_SYSTEMS = ['megacd', 'pcecd', 'fds', 'lynx', 'coleco', 'amiga'];
+
+// Disk N of a game on several floppies ("(Disk 2 of 3)", "_Disk2"). The player loads
+// every disk of the set from disk 1, so the others get no Play link (isLaterDisk).
+// Same as the player's (foxden-emu content.js).
+const DISK_NUMBER = /(?:\(\s*disk\s*(\d+)(?:\s*of\s*\d+)?[^)]*\)|[\s_-]disk[\s_-]*(\d+))/i;
+const MULTI_DISK_SYSTEMS = ['amiga'];
+
+// Systems whose zips the player can't use: No-Intro's Amiga zips hold IPFs, which it
+// can't read
+const NO_ZIP_SYSTEMS = ['amiga'];
 
 // Directory names (normalized) that say which system the ROMs in them are for. No
 // short ones that are also ordinary folder names (md, vb, ws, gg, ...): any ancestor counts.
@@ -99,6 +111,7 @@ const DIR_SYSTEMS: Record<string, string[]> = {
   coleco: ['coleco', 'colecovision'],
   atari2600: ['atari2600', 'a2600'],
   atari7800: ['atari7800', 'a7800'],
+  amiga: ['amiga', 'commodoreamiga'],
 };
 
 function invert(table: Record<string, string[]>): Record<string, string> {
@@ -143,10 +156,51 @@ function romSystem(dirPath: string, fileName: string): string | null {
       if (CD_SYSTEMS.indexOf(system) !== -1 && CD_EXTS.indexOf(ext) === -1) {
         return null; // a track of a cue sheet
       }
+      if (ext === 'zip' && NO_ZIP_SYSTEMS.indexOf(system) !== -1) {
+        return null;
+      }
       return !allowed || allowed.indexOf(system) !== -1 ? system : null;
     }
   }
   return null;
+}
+
+// The set a disk belongs to (its name without the disk tag and extension) and its
+// number; a name without a tag is disk 1 of its own name's set
+function diskOf(fileName: string): { key: string, number: number } {
+  const dot = fileName.lastIndexOf('.');
+  const stem = dot > 0 ? fileName.substring(0, dot) : fileName;
+  const m = DISK_NUMBER.exec(stem);
+  if (!m) {
+    return { key: `${stem.trim().toLowerCase()}\0`, number: 1 };
+  }
+  const before = stem.substring(0, m.index).trim();
+  const after = stem.substring(m.index + m[0].length).trim();
+  return { key: `${before}\0${after}`.toLowerCase(), number: parseInt(m[1] || m[2], 10) };
+}
+
+// The sets whose disk 1 is among a folder's file names
+function firstDisks(names: string[]): Record<string, boolean> {
+  const out: Record<string, boolean> = {};
+  for (const name of names) {
+    const ext = name.substring(name.lastIndexOf('.') + 1).toLowerCase();
+    if (MULTI_DISK_SYSTEMS.indexOf(BY_EXT[ext]) !== -1) {
+      const disk = diskOf(name);
+      if (disk.number === 1) {
+        out[disk.key] = true;
+      }
+    }
+  }
+  return out;
+}
+
+// Disk 2+ of a set whose disk 1 is in the same folder (first: firstDisks of the folder)
+function isLaterDisk(system: string, fileName: string, first: Record<string, boolean>): boolean {
+  if (MULTI_DISK_SYSTEMS.indexOf(system) === -1) {
+    return false;
+  }
+  const disk = diskOf(fileName);
+  return disk.number > 1 && Object.prototype.hasOwnProperty.call(first, disk.key);
 }
 
 function needsBios(system: string): boolean {
@@ -166,4 +220,4 @@ function defaultBiosDir(dirPath: string, system: string): string {
   return `${dirPath.replace(/\/*$/, '')}/BIOS/`;
 }
 
-export default { romSystem, needsBios, defaultBiosDir, SYSTEM_LABELS };
+export default { romSystem, firstDisks, isLaterDisk, needsBios, defaultBiosDir, SYSTEM_LABELS };

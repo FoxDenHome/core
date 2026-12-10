@@ -111,6 +111,17 @@ let
       hash = "sha256-3nhpcj4bFQMJBM2JYIP/h+BfjqrnVXxp/Ty2x8Z48bU=";
       dir = "platforms/libretro";
     };
+    puae = {
+      repo = "libretro-uae";
+      rev = "f239f06419b39829881cd3b4d4511ea4a54df4a3";
+      hash = "sha256-+hEo6B42Bdvx4+IPHdDXJanMMevdzkc9b/7m1J8wIVA=";
+      # Its stubs for unused features (input recording, bridgeboard, sound cards)
+      # disagree with the real functions' signatures, which traps in wasm
+      patches = [ ./patches/puae-signatures.patch ];
+      # An archive: its emscripten target otherwise links a .bc that Emscripten 6
+      # makes a finished module of
+      makeFlags = [ "STATIC_LINKING_LINK=1" ];
+    };
   };
 
   builtCores = lib.mapAttrs libretro.mkCore cores;

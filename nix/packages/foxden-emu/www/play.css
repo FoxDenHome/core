@@ -335,6 +335,11 @@ button[hidden] {
   border-radius: 50%;
   transform: translate(-50%, -50%);
 }
+.face-3 .pad-round {
+  width: calc(var(--dpad) * 0.38);
+  height: calc(var(--dpad) * 0.38);
+  font-size: calc(var(--dpad) * 0.13);
+}
 .pad-arrow {
   position: absolute;
   width: 34%;

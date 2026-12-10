@@ -156,7 +156,10 @@ async function renderFile(r: NginxHTTPRequest, parentCtx: RequestContext, info: 
   // Cue sheets are small text files, but only count in a CD system's folder anyway.
   const bigEnough = (info.stat?.size || 0) >= MIN_ROM_SIZE || fileExt(info.name) === 'cue';
   const isRom = parentCtx.withEmu && !isDir && info.name !== '..' && bigEnough;
-  const system = isRom ? roms.romSystem(parentCtx.path, info.name) : null;
+  let system = isRom ? roms.romSystem(parentCtx.path, info.name) : null;
+  if (system && roms.isLaterDisk(system, info.name, parentCtx.firstDisks || {})) {
+    system = null; // played from its disk 1
+  }
   const playUrl = system ? makePlayUrl(parentCtx.path, info.name, system, await biosDirFor(parentCtx, system)) : undefined;
   const kind: FileKind = system && parentCtx.view === 'grid' ? 'rom' : fileKind(info.name, isDir);
 
@@ -326,6 +329,7 @@ async function indexRaw(r: NginxHTTPRequest,
     }, listingEntry);
   }
 
+  ctx.firstDisks = roms.firstDisks(fileInfos.map((f) => f.name));
   for (const fileInfo of fileInfos) {
     await renderFile(r, ctx, fileInfo, listingEntry);
   }

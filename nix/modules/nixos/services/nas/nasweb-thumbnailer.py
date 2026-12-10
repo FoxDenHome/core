@@ -70,7 +70,10 @@ BOXART_REPOS = {
     "virtualboy": ["Nintendo - Virtual Boy"],
     "atari2600": ["Atari - 2600"],
     "atari7800": ["Atari - 7800"],
+    "amiga": ["Commodore - Amiga"],
 }
+# Which disk of a game on several ("(Disk 1 of 2)", "_Disk1"): box art is per game
+BOXART_DISK = re.compile(r"\s*\(\s*disk\s*\d+(?:\s*of\s*\d+)?[^)]*\)|[\s_-]disk[\s_-]*\d+", re.IGNORECASE)
 BOXART_RAW = "https://raw.githubusercontent.com/libretro-thumbnails"
 # How long a fetched list of box art names, or "no box art for this ROM", is trusted
 BOXART_INDEX_TTL = 7 * 86400
@@ -290,7 +293,7 @@ def boxart_match(index, rom_base):
 
 def get_boxart(system, rom_path, size):
     """Returns (path, etag), or None if there's no box art for this ROM"""
-    rom_base = os.path.basename(rom_path).rsplit(".", 1)[0]
+    rom_base = BOXART_DISK.sub("", os.path.basename(rom_path).rsplit(".", 1)[0]).strip()
     miss_key = hashlib.sha256(f"boxart-miss\0{system}\0{rom_base}".encode()).hexdigest()
     miss = os.path.join(CACHE, miss_key[:2], f"{miss_key}.nobox")
     try:

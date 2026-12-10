@@ -39,6 +39,33 @@ const SYSTEMS = {
     coleco: { name: 'ColecoVision', core: 'gearcoleco' },
     atari2600: { name: 'Atari 2600', core: 'stella2014' },
     atari7800: { name: 'Atari 7800', core: 'prosystem' },
+    // Amiga games use the whole keyboard (F1-F10, P, ...): our keys stay off it
+    amiga: {
+        name: 'Amiga',
+        core: 'puae',
+        gameKeys: true,
+        // RetroArch keeps keys bound to the RetroPad from the core, so the Amiga gets
+        // every key but these: the joystick on the arrow keys with fire on Right Ctrl and
+        // Right Alt (the Amiga's Right Amiga and Right Alt are also the Windows key and
+        // Left Alt), and the touch pad's other buttons on keys the Amiga doesn't have.
+        retroarch: {
+            input_player1_b: 'rctrl',
+            input_player1_a: 'ralt',
+            input_player1_x: 'numlock', // Space (PUAE's RetroPad X)
+            input_player1_y: 'nul',
+            input_player1_l: 'nul',
+            input_player1_r: 'nul',
+            input_player1_l2: 'f12', // mouse buttons
+            input_player1_r2: 'print_screen',
+            input_player1_l3: 'nul',
+            input_player1_r3: 'nul',
+            input_player1_start: 'nul',
+            input_player1_select: 'scroll_lock', // PUAE's on-screen keyboard
+            input_menu_toggle: 'nul',
+            input_restart: 'nul',
+            input_shader_toggle: 'nul',
+        },
+    },
 };
 
 // On-screen gamepad per system. Buttons are RetroPad names, so this is where a
@@ -89,13 +116,21 @@ const CONTROLS = {
     coleco: { face: [['L', 'b'], ['R', 'a']], start: '*', select: '#' },
     atari2600: { face: [['Fire', 'b']], start: 'Reset', select: 'Select' },
     atari7800: { face: [['1', 'b'], ['2', 'a']], start: 'Pause', select: 'Select' },
+    // PUAE's RetroPad: B fire, A second fire, X Space, L2/R2 mouse buttons, Select its
+    // on-screen keyboard
+    amiga: {
+        face: [['Spc', 'x'], ['Fire', 'b'], ['2nd', 'a']],
+        shoulders: [['LMB', 'l2'], ['RMB', 'r2']],
+        select: 'Keyboard',
+    },
 };
 
 // Centre of each face button within its square, 0..1, by layout (button count or name)
 const FACE_LAYOUTS = {
     1: [[0.5, 0.5]],
     2: [[0.22, 0.64], [0.78, 0.36]],
-    3: [[0.17, 0.66], [0.5, 0.5], [0.83, 0.34]],
+    // An arc, its buttons a little smaller (play.css .face-3) so they don't overlap
+    3: [[0.18, 0.74], [0.5, 0.5], [0.82, 0.26]],
     // SNES diamond: X top, Y left, A right, B bottom
     4: [[0.5, 0.17], [0.17, 0.5], [0.83, 0.5], [0.5, 0.83]],
     quad: [[0.25, 0.7], [0.75, 0.7], [0.25, 0.25], [0.75, 0.25]],
@@ -273,7 +308,7 @@ async function saveState() {
     try {
         const n = slot();
         const { state, thumbnail } = await emu.saveState();
-        await saves.put(stateKey(n), { blob: state, thumbnail, time: Date.now() });
+        await saves.put(stateKey(n), { blob: state, thumbnail, time: Date.now(), disk: diskShown });
         toast(`Saved to slot ${n}`);
         updateSlotLabels();
     } catch (err) {
@@ -296,6 +331,11 @@ async function loadState() {
             return;
         }
         await emu.loadState(saved.blob);
+        // The state puts its disks back into the drives; RetroArch's disk index stays
+        if (typeof saved.disk === 'number') {
+            diskShown = saved.disk;
+            $('disk').value = String(diskShown);
+        }
         toast(`Loaded slot ${n}`);
     } catch (err) {
         toast(`Loading failed: ${err.message}`);
@@ -501,7 +541,7 @@ function buildPad() {
 
     // Face buttons: every button whose circle the pointer is in (a thumb between two
     // presses both)
-    const face = padEl('pad-face');
+    const face = padEl(`pad-face face-${ctl.layout || ctl.face.length}`);
     const layout = FACE_LAYOUTS[ctl.layout || ctl.face.length];
     ctl.face.forEach(([label, btn], i) => {
         const el = padEl('pad-round', label, btn);
@@ -593,18 +633,75 @@ async function start(game) {
             input_menu_toggle: 'nul',
             savestate_auto_load: false,
             video_smooth: false,
+            ...system.retroarch,
         },
         beforeLaunch: (nostalgist) => writeContent(nostalgist, game.files),
     });
 
     window.foxdenEmu = emu; // for poking at it from the console
     recordRecent();
+    setupDisks(game.disks || []);
     $('overlay').hidden = true;
     for (const id of ['btn-save', 'btn-load', 'btn-pause', 'btn-reset', 'slot']) {
         $(id).disabled = false;
     }
     canvas.focus();
     setInterval(saveSram, SRAM_INTERVAL_MS);
+}
+
+/* ---------- Disks (Amiga) ---------- */
+
+// RetroArch's disk index (what DISK_NEXT/PREV step from), and the disk in DF0: they
+// differ after loading a state saved with another disk in
+let diskIndex = 0;
+let diskShown = 0;
+let diskBusy = false;
+
+// RetroArch's disk control: open the drive, step to the disk, close it. PUAE swaps DF0.
+async function insertDisk(index) {
+    if (!emu || diskBusy || (index === diskIndex && index === diskShown)) {
+        return;
+    }
+    diskBusy = true;
+    $('disk').disabled = true;
+    try {
+        emu.sendCommand('DISK_EJECT_TOGGLE');
+        await sleep(200);
+        for (; diskIndex < index; diskIndex++) {
+            emu.sendCommand('DISK_NEXT');
+            await sleep(100);
+        }
+        for (; diskIndex > index; diskIndex--) {
+            emu.sendCommand('DISK_PREV');
+            await sleep(100);
+        }
+        emu.sendCommand('DISK_EJECT_TOGGLE');
+        diskShown = index;
+        toast(`Inserted ${$('disk').options[index].textContent.toLowerCase()}`);
+    } finally {
+        diskBusy = false;
+        $('disk').disabled = false;
+        $('disk').value = String(diskShown);
+        canvas.focus();
+    }
+}
+
+function setupDisks(disks) {
+    const sel = $('disk');
+    if (disks.length < 2) {
+        return;
+    }
+    sel.replaceChildren(...disks.map(({ name, number }, i) => {
+        const o = document.createElement('option');
+        o.value = String(i);
+        o.textContent = `Disk ${number}`;
+        o.title = name;
+        return o;
+    }));
+    sel.value = '0';
+    sel.hidden = false;
+    sel.disabled = false;
+    sel.addEventListener('change', () => insertDisk(Number(sel.value)));
 }
 
 function bindUi() {
@@ -653,7 +750,7 @@ function bindUi() {
         if ($('help').open) {
             return;
         }
-        const handlers = {
+        const handlers = system?.gameKeys ? { F11: toggleFullscreen } : {
             F1: () => $('help').showModal(),
             F2: saveState,
             F4: loadState,

@@ -6,7 +6,7 @@ const SYSTEM_NAMES = {
     mastersystem: 'Master System', gamegear: 'Game Gear', sg1000: 'SG-1000', '32x': '32X',
     gb: 'Game Boy', gbc: 'Game Boy Color', gba: 'Game Boy Advance', pce: 'PC Engine', pcecd: 'PC Engine CD',
     ngp: 'Neo Geo Pocket', wswan: 'WonderSwan', lynx: 'Lynx', coleco: 'ColecoVision', vectrex: 'Vectrex',
-    virtualboy: 'Virtual Boy', atari2600: 'Atari 2600', atari7800: 'Atari 7800',
+    virtualboy: 'Virtual Boy', atari2600: 'Atari 2600', atari7800: 'Atari 7800', amiga: 'Amiga',
 };
 
 function load() {
