@@ -1,5 +1,5 @@
-"""Apps on the console itself: foxIngress, foxMail and the rack dashboard
-(flake output udmApps, nix/modules/lib/udm.nix).
+"""Apps on the console itself: foxIngress, foxMail, the rack dashboard and the
+NTP server (flake output udmApps, nix/modules/lib/udm.nix).
 
 Unlike the other sections this goes over SSH (UNIFI_SSH, default
 root@<UNIFI_HOST without port>), not the Network API. The bundle nix builds
@@ -7,7 +7,7 @@ holds each app's static arm64 binary, config and systemd unit. It's copied to
 its root (/data/foxden, which survives firmware updates) and the units into
 /etc/systemd/system, with a copy in <root>/units. The console's systemd runs
 each app in a network namespace of its own, on a veth bridged into its VLAN
-(nix/files/udm-netns.sh).
+(nix/files/udm-netns.sh), except ntpd, which runs in the console's own.
 
 foxden-restore.service runs <root>/restore.sh (nix/files/udm-restore.sh) at
 every boot: it puts back the apps' users, root's SSH keys nix declares (a

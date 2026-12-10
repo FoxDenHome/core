@@ -6,12 +6,17 @@
 # port forwards reach it like any other host on the LAN. The console's own
 # addresses can't be used, UniFi OS listens on 80/443 there.
 #
+# The exception is ntpd (netns = false), which runs in the console's own
+# namespace: DHCP hands out each VLAN's gateway address as NTP server, and only
+# the console has those.
+#
 # The bundle (flake output udmApps) holds, per app, apps/<name>/ (binary,
 # config, CA bundle) and units/foxden-<name>.service, plus netns.sh and
 # manifest.json. unifi/unifisync/apps.py copies it to root on the console and
 # installs the units.
 {
   nixpkgs,
+  foxDenLib,
   foxIngress,
   foxMail,
   ...
@@ -42,6 +47,19 @@ let
     inherit lib pkgs;
   };
 
+  ntpdPkg = import ../../packages/foxden-ntpd/package.nix {
+    inherit lib pkgs;
+  };
+
+  # What ntpd answers on: every VLAN's gateway address (routers.nix), which
+  # DHCP hands out as NTP server. Not the WAN.
+  ntpdListen = lib.concatMap (
+    vlan:
+    lib.concatMap (vip: [ "${vip.ipv4}:123" ] ++ lib.optional (vip ? ipv6) "[${vip.ipv6}]:123") (
+      lib.filter (vip: vip.name == "gateway") vlan.vips
+    )
+  ) foxDenLib.routers.vlans;
+
   # Hardening every app gets. CAP_NET_BIND_SERVICE only where it listens below 1024.
   unitFor =
     {
@@ -51,6 +69,8 @@ let
       environment ? { },
       envFile ? false,
       bindLow ? false,
+      # In a network namespace of its own (netns.sh), or the console's
+      netns ? true,
       memoryMax,
     }:
     let
@@ -59,23 +79,36 @@ let
         SSL_CERT_FILE = "${app}/cacert.pem";
       }
       // environment;
+      netnsLines = lib.optionalString netns (
+        lib.concatStrings [
+          "NetworkNamespacePath=/run/netns/${name}\n"
+          "# The console's resolv.conf points at 127.0.0.1, the namespace's own loopback\n"
+          "BindReadOnlyPaths=${app}/resolv.conf:/etc/resolv.conf\n"
+        ]
+      );
     in
     ''
       [Unit]
       Description=${description} (FoxDen, unifi/unifi.py apps)
-      Requires=foxden-netns@${name}.service
-      BindsTo=foxden-netns@${name}.service
-      After=foxden-netns@${name}.service
-
+      ${
+        if netns then
+          ''
+            Requires=foxden-netns@${name}.service
+            BindsTo=foxden-netns@${name}.service
+            After=foxden-netns@${name}.service
+          ''
+        else
+          ''
+            After=network-online.target
+            Wants=network-online.target
+          ''
+      }
       [Service]
       Type=simple
       ExecStart=${app}/bin/${exe}
       ${
         lib.concatStrings (lib.mapAttrsToList (k: v: "Environment=${k}=${v}\n") env)
-      }${lib.optionalString envFile "EnvironmentFile=${root}/secrets/${name}.env\n"}NetworkNamespacePath=/run/netns/${name}
-      # The console's resolv.conf points at 127.0.0.1, the namespace's own loopback
-      BindReadOnlyPaths=${app}/resolv.conf:/etc/resolv.conf
-      User=foxden-${name}
+      }${lib.optionalString envFile "EnvironmentFile=${root}/secrets/${name}.env\n"}${netnsLines}User=foxden-${name}
       Group=foxden-${name}
       ${
         if bindLow then
@@ -111,6 +144,7 @@ let
     foxingress = 61001;
     foxmail = 61002;
     dashboard = 61003;
+    ntpd = 61004;
   };
 
   netnsUnit = ''
@@ -273,6 +307,26 @@ let
           bindLow = true;
           memoryMax = "256M";
         };
+        # systemd-timesyncd keeps the console's clock (from ntpi), this hands it out
+        ntpd = {
+          description = "NTP server";
+          exe = "foxden-ntpd";
+          bin = arm64 ntpdPkg "foxden-ntpd";
+          config = pkgs.writers.writeJSON "config.json" {
+            listen = ntpdListen;
+            # ntpi first, as for the console's own NTP client
+            upstreams = [
+              "10.2.1.123"
+              "fd2c:f4cb:63be:2::17b"
+              "pool.ntp.org"
+              "time.apple.com"
+            ];
+          };
+          environment.CONFIG_FILE = "${root}/apps/ntpd/config.json";
+          bindLow = true;
+          netns = false;
+          memoryMax = "64M";
+        };
       };
 
       # Which VLAN (bridge br<vlan> on the console) each app is on
@@ -293,7 +347,7 @@ let
             secrets = app.secrets or null;
             config = app.config.name;
           }
-          // net name
+          // lib.optionalAttrs (app.netns or true) (net name)
         ) apps;
       };
     in
@@ -318,29 +372,36 @@ let
         cp ${pkgs.writeText "manifest.json" (builtins.toJSON manifest)} $out/manifest.json
       ''
       + lib.concatStrings (
-        lib.mapAttrsToList (name: app: ''
-          mkdir -p $out/apps/${name}/bin
-          cp ${app.bin} $out/apps/${name}/bin/${app.exe}
-          cp ${app.config} $out/apps/${name}/${app.config.name}
-          cp ${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt $out/apps/${name}/cacert.pem
-          cp ${pkgs.writeText "net.env" (netEnv (net name))} $out/apps/${name}/net.env
-          cp ${pkgs.writeText "resolv.conf" (resolvConf (net name))} $out/apps/${name}/resolv.conf
-          cp ${
-            pkgs.writeText "foxden-${name}.service" (
-              unitFor (
-                {
-                  inherit name;
-                  envFile = app ? secrets;
-                }
-                // lib.removeAttrs app [
-                  "bin"
-                  "config"
-                  "secrets"
-                ]
+        lib.mapAttrsToList (
+          name: app:
+          ''
+            mkdir -p $out/apps/${name}/bin
+            cp ${app.bin} $out/apps/${name}/bin/${app.exe}
+            cp ${app.config} $out/apps/${name}/${app.config.name}
+            cp ${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt $out/apps/${name}/cacert.pem
+          ''
+          + lib.optionalString (app.netns or true) ''
+            cp ${pkgs.writeText "net.env" (netEnv (net name))} $out/apps/${name}/net.env
+            cp ${pkgs.writeText "resolv.conf" (resolvConf (net name))} $out/apps/${name}/resolv.conf
+          ''
+          + ''
+            cp ${
+              pkgs.writeText "foxden-${name}.service" (
+                unitFor (
+                  {
+                    inherit name;
+                    envFile = app ? secrets;
+                  }
+                  // lib.removeAttrs app [
+                    "bin"
+                    "config"
+                    "secrets"
+                  ]
+                )
               )
-            )
-          } $out/units/foxden-${name}.service
-        '') apps
+            } $out/units/foxden-${name}.service
+          ''
+        ) apps
       )
     );
 in

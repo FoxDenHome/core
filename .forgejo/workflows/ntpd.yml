@@ -1,0 +1,30 @@
+# Tests ntpd/ in PRs. It runs on the UniFi console as the static binary nix
+# builds (nix/modules/lib/udm.nix), deployed by unifi/unifi.py apply --only apps.
+name: NTP server
+
+concurrency:
+  group: ntpd-${{ github.ref }}
+  cancel-in-progress: true
+
+on:
+  pull_request:
+    paths:
+      - '.forgejo/workflows/ntpd.yml'
+      - 'ntpd/**'
+      - '!ntpd/README.md'
+
+jobs:
+  ntpd:
+    runs-on: ${{ vars.MANAGED_RUNNER_TAG || 'ubuntu-26.04' }}
+    steps:
+      - name: Check out the repo
+        uses: https://data.forgejo.org/actions/checkout@v7
+      - uses: https://data.forgejo.org/actions/setup-go@v7
+        with:
+          go-version-file: ntpd/go.mod
+          check-latest: true
+          cache: false
+      - name: Test
+        working-directory: ntpd
+        run: |
+          make test

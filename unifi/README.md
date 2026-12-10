@@ -59,8 +59,8 @@ same).
 
 ## Apps on the console
 
-`apps` runs foxIngress, foxMail and the rack dashboard on the console itself,
-as the routers did with containers. Nothing is installed on UniFi OS for it:
+`apps` runs foxIngress, foxMail, the rack dashboard and an NTP server on the
+console itself, as the routers did with containers. Nothing is installed on UniFi OS for it:
 
 - nix (`nix/modules/lib/udm.nix`, flake output `udmApps`) builds each app as
   a static arm64 binary, with its config from the same flake outputs as
@@ -75,6 +75,13 @@ as the routers did with containers. Nothing is installed on UniFi OS for it:
   addresses wouldn't do: UniFi OS listens on 443 there.
   `nix/files/udm-netns.sh` sets the namespaces up; a timer puts a veth back
   into its bridge when UniFi rebuilds bridges.
+- The NTP server (`ntpd/`, `foxden-ntpd`) is the exception: it runs in the
+  console's own namespace and answers on every VLAN's gateway address
+  (`10.<vlan>.0.1`, `fd2c:f4cb:63be:<vlan>::1`), which DHCP hands out as NTP
+  server, but not on the WAN. UniFi OS only has an NTP client
+  (`systemd-timesyncd`, which keeps the clock from ntpi); `foxden-ntpd` hands
+  that clock out, after checking it against ntpi itself (falling back to
+  public servers), and tells clients it's unsynchronized when it can't.
 - It goes over SSH as root (`UNIFI_SSH`, default `root@<UNIFI_HOST>`). Root's
   keys are declared in `nix/modules/lib/udm.nix` (`sshKeys`) and kept as a
   marked block of `/root/.ssh/authorized_keys`; lines outside it are left
@@ -186,5 +193,4 @@ gone:
 - `wg-vpn` peers: foxden-vpn-portal manages them on the console itself
   (`vpn/internal/registry`), so they are never touched here.
 - The tunnels' MTU of 1280 (UniFi's default applies).
-- Jumbo frames (a global switch setting), MSS clamping, the NTP server,
-  e-mail settings.
+- Jumbo frames (a global switch setting), MSS clamping, e-mail settings.

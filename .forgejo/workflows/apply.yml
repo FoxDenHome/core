@@ -25,6 +25,10 @@ on:
       - 'dashboard/internal/**'
       - 'dashboard/vendor-hash.txt'
       - 'dns/**'
+      # So does the NTP server
+      - 'ntpd/cmd/**'
+      - 'ntpd/go.mod'
+      - 'ntpd/internal/**'
       - 'nix/**'
       - 'unifi/**'
       - '!**/*.md'
