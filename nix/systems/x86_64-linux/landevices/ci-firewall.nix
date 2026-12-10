@@ -35,8 +35,10 @@ let
       name = "ntpi";
       comment = "ci-deploy-ntpi";
       addresses = [
-        "10.2.1.123"
-        "fd2c:f4cb:63be:2::17b"
+        "10.1.0.123"
+        "10.2.0.123"
+        "fd2c:f4cb:63be:1::7b"
+        "fd2c:f4cb:63be:2::7b"
       ];
       ports = [ 22 ];
     }

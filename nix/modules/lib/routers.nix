@@ -107,14 +107,15 @@ let
       name = "mgmt";
       id = 1;
       native = true;
+      ntp = [ "10.1.0.123" ];
+      ntp6 = [ "${ula}:1::7b" ];
     })
     (mkPlanVlan {
       name = "lan";
       id = 2;
       leaseTime = "1d";
-      # ntpi, falling back to the routers
-      ntp = [ "10.2.1.123" ];
-      ntp6 = [ "${ula}:2::17b" ];
+      ntp = [ "10.2.0.123" ];
+      ntp6 = [ "${ula}:2::7b" ];
     })
     (mkPlanVlan {
       name = "lab";

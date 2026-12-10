@@ -316,8 +316,8 @@ let
             listen = ntpdListen;
             # ntpi first, as for the console's own NTP client
             upstreams = [
-              "10.2.1.123"
-              "fd2c:f4cb:63be:2::17b"
+              "10.1.0.123"
+              "fd2c:f4cb:63be:1::7b"
               "pool.ntp.org"
               "time.apple.com"
             ];

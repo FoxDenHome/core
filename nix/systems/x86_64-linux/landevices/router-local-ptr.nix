@@ -20,60 +20,18 @@ in
     map (
       vlanInt:
       let
-        vlan = builtins.toString vlanInt;
+        vlan = toString vlanInt;
       in
       [
         {
-          fqdn = "1.0.${vlan}.${ipv4Root}";
-          type = "PTR";
-          ttl = 3600;
-          value = "gateway.foxden.network.";
-          horizon = "internal";
-        }
-        {
-          fqdn = "1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.${vlan}.0.0.0.${ipv6Root}";
-          type = "PTR";
-          ttl = 3600;
-          value = "gateway.foxden.network.";
-          horizon = "internal";
-        }
-        {
-          fqdn = "53.0.${vlan}.${ipv4Root}";
-          type = "PTR";
-          ttl = 3600;
-          value = "dns.foxden.network.";
-          horizon = "internal";
-        }
-        {
-          fqdn = "5.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.${vlan}.0.0.0.${ipv6Root}";
-          type = "PTR";
-          ttl = 3600;
-          value = "dns.foxden.network.";
-          horizon = "internal";
-        }
-        {
           fqdn = "123.0.${vlan}.${ipv4Root}";
-          type = "PTR";
-          ttl = 3600;
-          value = "ntp.foxden.network.";
-          horizon = "internal";
-        }
-        {
-          fqdn = "b.7.0.0.0.0.0.0.0.0.0.0.0.0.0.0.${vlan}.0.0.0.${ipv6Root}";
-          type = "PTR";
-          ttl = 3600;
-          value = "ntp.foxden.network.";
-          horizon = "internal";
-        }
-        {
-          fqdn = "123.1.${vlan}.${ipv4Root}";
           type = "PTR";
           ttl = 3600;
           value = "ntpi.foxden.network.";
           horizon = "internal";
         }
         {
-          fqdn = "b.7.1.0.0.0.0.0.0.0.0.0.0.0.0.0.${vlan}.0.0.0.${ipv6Root}";
+          fqdn = "b.7.0.0.0.0.0.0.0.0.0.0.0.0.0.0.${vlan}.0.0.0.${ipv6Root}";
           type = "PTR";
           ttl = 3600;
           value = "ntpi.foxden.network.";

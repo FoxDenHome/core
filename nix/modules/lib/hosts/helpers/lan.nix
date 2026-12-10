@@ -17,7 +17,8 @@ let
   mkTimeServers =
     vlan:
     if isNativeVLAN vlan then
-      (if vlan == 2 then [ "10.2.1.123" ] else [ ]) ++ [ "10.${toString vlan}.0.1" ]
+      (if vlan == 1 || vlan == 2 then [ "10.${toString vlan}.0.123" ] else [ ])
+      ++ [ "10.${toString vlan}.0.1" ]
     else
       [ ];
 
