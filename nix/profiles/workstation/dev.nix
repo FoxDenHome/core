@@ -1,6 +1,6 @@
 # Toolchains and libraries for the decomp/recomp projects (MegaFuse, Fuse64) and
 # 3DS homebrew. The general dev tools (gcc, clang, cmake, rustup, ...) are in home.nix.
-{ pkgs, ... }:
+{ lib, pkgs, ... }:
 let
   # Decomp Makefiles call mips-linux-gnu-as/ld/objcopy; nixpkgs names them
   # mips-unknown-linux-gnu-*. Big-endian, for N64 ROMs.
@@ -32,7 +32,14 @@ in
   # mupen64plus' plugin API headers, at /etc/profiles/per-user/doridian/include
   environment.pathsToLink = [ "/include" ];
 
-  environment.etc."makepkg.conf".source = "${pkgs.pacman}/etc/makepkg.conf";
+  # nixpkgs' copy calls its download agents by /usr/bin paths that don't exist
+  # here, and makepkg wants an absolute path to an executable (it tests -x)
+  environment.etc."makepkg.conf".source = pkgs.runCommand "makepkg.conf" { } ''
+    sed -e 's|/usr/bin/curl|${lib.getExe pkgs.curl}|g' \
+      -e 's|/usr/bin/rsync|${lib.getExe pkgs.rsync}|g' \
+      -e 's|/usr/bin/scp|${pkgs.openssh}/bin/scp|g' \
+      ${pkgs.pacman}/etc/makepkg.conf > $out
+  '';
 
   # devkitPro's Makefiles find the toolchain through these
   environment.sessionVariables = rec {
