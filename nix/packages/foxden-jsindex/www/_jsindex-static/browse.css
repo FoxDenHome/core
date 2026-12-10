@@ -233,6 +233,13 @@ span.icon-large {
 .tile-rom .tile-thumb {
   flex-direction: column;
 }
+/* Box art covers the file icon once it loads (it's removed if there is none) */
+.tile-thumb img.boxart {
+  position: absolute;
+  inset: 0;
+  object-fit: contain;
+  background-color: #0a000a;
+}
 .rom-system {
   position: absolute;
   bottom: 0.4em;

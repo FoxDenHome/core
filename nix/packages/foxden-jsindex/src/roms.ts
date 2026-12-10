@@ -15,13 +15,22 @@ const EXT_SYSTEMS: Record<string, string[]> = {
   pce: ['pce'],
   ngp: ['ngp', 'ngc'],
   wswan: ['wsc'],
+  fds: ['fds'],
+  lynx: ['lnx'],
+  coleco: ['col'],
+  atari2600: ['a26'],
+  atari7800: ['a78'],
 };
 
 // Extensions that are also something else (README.md, Visual Basic's .vb, ...):
 // a ROM only if the directory names one of these systems. null: any system.
+// CD systems (CD_SYSTEMS) take only cue sheets, CHDs and zips of those, never a
+// track .bin.
 const AMBIGUOUS_EXTS: Record<string, string[] | null> = {
   zip: null,
   bin: null,
+  cue: ['megacd', 'pcecd'],
+  chd: ['megacd', 'pcecd'],
   md: ['megadrive'],
   gen: ['megadrive'],
   smd: ['megadrive'],
@@ -50,7 +59,20 @@ const SYSTEM_LABELS: Record<string, string> = {
   wswan: 'WS',
   vectrex: 'Vectrex',
   virtualboy: 'VB',
+  megacd: 'MCD',
+  pcecd: 'PCE-CD',
+  fds: 'FDS',
+  lynx: 'Lynx',
+  coleco: 'Coleco',
+  atari2600: '2600',
+  atari7800: '7800',
 };
+
+const CD_SYSTEMS = ['megacd', 'pcecd'];
+const CD_EXTS = ['cue', 'chd', 'zip'];
+
+// Systems whose player looks for a BIOS: their Play link carries the BIOS folder (biosDir)
+const BIOS_SYSTEMS = ['megacd', 'pcecd', 'fds', 'lynx', 'coleco'];
 
 // Directory names (normalized) that say which system the ROMs in them are for. No
 // short ones that are also ordinary folder names (md, vb, ws, gg, ...): any ancestor counts.
@@ -70,6 +92,13 @@ const DIR_SYSTEMS: Record<string, string[]> = {
   wswan: ['wonderswan', 'wonderswancolor'],
   vectrex: ['vectrex'],
   virtualboy: ['virtualboy'],
+  megacd: ['megacd', 'segacd', 'segamegacd'],
+  pcecd: ['pcecd', 'pcenginecd', 'pcenginecdrom', 'tgcd', 'turbografxcd', 'turbografx16cd'],
+  fds: ['fds', 'famicomdisksystem'],
+  lynx: ['lynx', 'atarilynx'],
+  coleco: ['coleco', 'colecovision'],
+  atari2600: ['atari2600', 'a2600'],
+  atari7800: ['atari7800', 'a7800'],
 };
 
 function invert(table: Record<string, string[]>): Record<string, string> {
@@ -89,9 +118,13 @@ function normalizeDir(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9]/g, '');
 }
 
+function splitDirs(dirPath: string): string[] {
+  return dirPath.split('/').map(normalizeDir).filter((d) => !!d);
+}
+
 // dirPath: decoded directory path of the file ("/games/Roms/NES/All/S/"), fileName: decoded name
 function romSystem(dirPath: string, fileName: string): string | null {
-  const dirs = dirPath.split('/').map(normalizeDir).filter((d) => !!d);
+  const dirs = splitDirs(dirPath);
   if (dirs.indexOf('bios') !== -1) {
     return null;
   }
@@ -107,10 +140,30 @@ function romSystem(dirPath: string, fileName: string): string | null {
   for (let i = dirs.length - 1; i >= 0; i--) {
     if (Object.prototype.hasOwnProperty.call(BY_DIR, dirs[i])) {
       const system = BY_DIR[dirs[i]];
+      if (CD_SYSTEMS.indexOf(system) !== -1 && CD_EXTS.indexOf(ext) === -1) {
+        return null; // a track of a cue sheet
+      }
       return !allowed || allowed.indexOf(system) !== -1 ? system : null;
     }
   }
   return null;
 }
 
-export default { romSystem, SYSTEM_LABELS };
+function needsBios(system: string): boolean {
+  return BIOS_SYSTEMS.indexOf(system) !== -1;
+}
+
+// Where to tell the user to put a missing BIOS, when no ancestor has a BIOS folder yet:
+// "<the system's folder>/BIOS/", or "<dirPath>BIOS/" if no ancestor names the system.
+function defaultBiosDir(dirPath: string, system: string): string {
+  const parts = dirPath.split('/');
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const d = normalizeDir(parts[i]);
+    if (d && d !== 'bios' && BY_DIR[d] === system) {
+      return `${parts.slice(0, i + 1).join('/')}/BIOS/`;
+    }
+  }
+  return `${dirPath.replace(/\/*$/, '')}/BIOS/`;
+}
+
+export default { romSystem, needsBios, defaultBiosDir, SYSTEM_LABELS };

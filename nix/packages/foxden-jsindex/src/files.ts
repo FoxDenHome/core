@@ -68,9 +68,37 @@ function fileKind(name: string, isDir: boolean): FileKind {
 // non-share views, where the root is '/'). The ROM param is the real URL path, percent-encoded
 // once (encodePath) and then encodeURIComponent'd again as a query value, so after the player's
 // URLSearchParams decoding it is a valid percent-encoded path for new URL(rom, location.origin).
-function makePlayUrl(dirPath: string, name: string, system: string): string {
+// biosDir (URL path of a folder, same encoding) is where the player looks for the BIOS.
+function makePlayUrl(dirPath: string, name: string, system: string, biosDir?: string): string {
   const romPath = encodePath(util.joinUrl(dirPath, name));
-  return `/_jsindex-static/emu/?system=${system}&rom=${encodeURIComponent(romPath)}`;
+  const bios = biosDir ? `&bios=${encodeURIComponent(encodePath(biosDir))}` : '';
+  return `/_jsindex-static/emu/?system=${system}&rom=${encodeURIComponent(romPath)}${bios}`;
+}
+
+// The nearest "BIOS" folder in this directory or above it (URL path), looked up once per
+// listing and only if it has a ROM that needs a BIOS. null: there is none.
+async function nearestBiosDir(ctx: RequestContext): Promise<string | null> {
+  if (ctx.biosDir === undefined) {
+    ctx.biosDir = null;
+    const parts = (ctx.path as string).split('/').filter((part) => !!part);
+    for (let n = parts.length; n >= 0; n--) {
+      const rel = `/${parts.slice(0, n).map((part) => `${part}/`).join('')}BIOS`;
+      const stat = await util.tryStat(`${ctx.fsRoot}${rel}`);
+      if (stat && stat.isDirectory()) {
+        ctx.biosDir = `${rel}/`;
+        break;
+      }
+    }
+  }
+  return ctx.biosDir;
+}
+
+// Where the player finds (or, if missing, asks for) the BIOS of a system
+async function biosDirFor(ctx: RequestContext, system: string): Promise<string | undefined> {
+  if (!roms.needsBios(system)) {
+    return undefined;
+  }
+  return (await nearestBiosDir(ctx)) || roms.defaultBiosDir(ctx.path, system);
 }
 
 function makeActions(ctx: RequestContext, path: string, name: string, playUrl?: string): string {
@@ -87,6 +115,10 @@ function makeActions(ctx: RequestContext, path: string, name: string, playUrl?: 
 }
 
 function makeThumb(ctx: RequestContext, kind: FileKind, url: string): string {
+  if (kind === 'rom' && ctx.withThumbs) {
+    // Box art from the thumbnailer; most ROMs have some, the file icon stays for those that don't
+    return `<span class="icon icon-file icon-large">&nbsp;</span><img class="boxart" loading="lazy" decoding="async" alt="" src="${util.htmlEncode(`${url}?thumb=small`)}" onerror="this.remove()">`;
+  }
   if ((kind === 'image' || kind === 'video') && ctx.withThumbs) {
     return `<img loading="lazy" decoding="async" alt="" src="${util.htmlEncode(`${url}?thumb=small`)}">`;
   }
@@ -120,10 +152,12 @@ async function renderFile(r: NginxHTTPRequest, parentCtx: RequestContext, info: 
   const encodedName = info.name === '..' ? '..' : encodeURIComponent(info.name);
   const fileUrl = isDir ? `${encodedName}/${parentCtx.dirQuery}` : encodedName;
   // Only in the normal listing: withEmu is never set in anonymous share views
-  // The size floor keeps notes like a README.md in a Mega Drive folder from looking like ROMs
-  const isRom = parentCtx.withEmu && !isDir && info.name !== '..' && (info.stat?.size || 0) >= MIN_ROM_SIZE;
+  // The size floor keeps notes like a README.md in a Mega Drive folder from looking like ROMs.
+  // Cue sheets are small text files, but only count in a CD system's folder anyway.
+  const bigEnough = (info.stat?.size || 0) >= MIN_ROM_SIZE || fileExt(info.name) === 'cue';
+  const isRom = parentCtx.withEmu && !isDir && info.name !== '..' && bigEnough;
   const system = isRom ? roms.romSystem(parentCtx.path, info.name) : null;
-  const playUrl = system ? makePlayUrl(parentCtx.path, info.name, system) : undefined;
+  const playUrl = system ? makePlayUrl(parentCtx.path, info.name, system, await biosDirFor(parentCtx, system)) : undefined;
   const kind: FileKind = system && parentCtx.view === 'grid' ? 'rom' : fileKind(info.name, isDir);
 
   const ctx: RequestContext = {
@@ -178,8 +212,18 @@ async function thumbRaw(r: NginxHTTPRequest, target: string | undefined): Promis
     r.return(400);
     return;
   }
+  // ROMs get box art instead of a rendering of the file
+  let query = '';
+  if (r.variables.jsindex_emu === 'true') {
+    const uri = r.uri || '';
+    const slash = uri.lastIndexOf('/');
+    const system = roms.romSystem(uri.substring(0, slash + 1), uri.substring(slash + 1));
+    if (system) {
+      query = `?boxart=${system}`;
+    }
+  }
   // Mapped to the thumbnailer by the location in the consuming nginx config
-  await r.internalRedirect(`/_jsindex-static/_thumb/${size}${target}`);
+  await r.internalRedirect(`/_jsindex-static/_thumb/${size}${target}${query}`);
 }
 
 async function indexRaw(r: NginxHTTPRequest,
@@ -244,6 +288,7 @@ async function indexRaw(r: NginxHTTPRequest,
     rootUrlNoSlash: rootUrl.replace(/\/+$/, ''),
     titlePrefix,
     path: relPath,
+    fsRoot: rootPath.replace(/\/+$/, ''),
     archMirrorId: r.variables.arch_mirror_id,
     domain: r.variables.host,
     // Share views are anonymous and read-only, creating shares from them can't work

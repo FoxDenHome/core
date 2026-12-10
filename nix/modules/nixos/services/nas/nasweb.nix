@@ -12,9 +12,15 @@ let
   thumbnailerListen = "127.0.0.1:4190";
   vipsBin = lib.getBin pkgs.vips;
   ffmpegBin = lib.getBin pkgs.ffmpeg-headless;
+  gitBin = lib.getBin pkgs.gitMinimal;
   thumbnailer = pkgs.writers.writePython3Bin "nasweb-thumbnailer" {
     flakeIgnore = [ "E501" ];
   } (builtins.readFile ./nasweb-thumbnailer.py);
+  templates = pkgs.runCommand "nasweb-templates" { } ''
+    cp -r ${./templates} $out
+    chmod -R u+w $out
+    substituteInPlace $out/nasweb_header.html --replace-fail '@extraLinks@' ${lib.escapeShellArg (lib.optionalString svcConfig.emulator.enable ''<li><a href="/_jsindex-static/emu/library.html">Recently played games</a></li>'')}
+  '';
   # Public like the rest of /_jsindex-static/ (auth only guards location /, so the ROMs stay behind it).
   # ^~ beats the generic /_jsindex-static/ prefix and regex locations.
   # add_header in a location drops the server's, so the cached locations repeat the security headers.
@@ -141,7 +147,7 @@ in
           serviceConfig = {
             BindReadOnlyPaths = [
               "${pkgs.foxden-jsindex}/lib/node_modules/foxden-jsindex:/njs"
-              "${./templates}:/njs/templates/custom"
+              "${templates}:/njs/templates/custom"
               "${svcConfig.root}:/data"
             ]
             ++ lib.optional svcConfig.emulator.enable "${pkgs.foxden-emu}/share/foxden-emu:/emu";
@@ -154,13 +160,18 @@ in
           confinement.packages = [
             vipsBin
             ffmpegBin
-          ];
+          ]
+          ++ lib.optional svcConfig.emulator.enable gitBin;
 
           environment = {
             THUMB_ROOT = "/data";
             LISTEN = thumbnailerListen;
             VIPSTHUMBNAIL = "${vipsBin}/bin/vipsthumbnail";
             FFMPEG = "${ffmpegBin}/bin/ffmpeg";
+          }
+          // lib.optionalAttrs svcConfig.emulator.enable {
+            # Box art lists of libretro-thumbnails (see nasweb-thumbnailer.py)
+            GIT = "${gitBin}/bin/git";
           };
 
           serviceConfig = {

@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <title>Play</title>
     <link rel="stylesheet" href="play.css">
     <script type="module" src="play.js"></script>
@@ -12,32 +12,39 @@
       <a class="back" id="back" href="/">&#8249; Back</a>
       <span class="title"><span id="game-name"></span> <span class="system" id="system-name"></span></span>
       <span class="buttons">
-        <button type="button" id="btn-save" disabled title="Save state (F2)">Save</button>
-        <select id="slot" title="Save state slot" disabled>
-          <option value="1">Slot 1</option>
-          <option value="2">Slot 2</option>
-          <option value="3">Slot 3</option>
-          <option value="4">Slot 4</option>
-        </select>
-        <button type="button" id="btn-load" disabled title="Load state (F4)">Load</button>
-        <button type="button" id="btn-pause" disabled title="Pause (P)">Pause</button>
-        <button type="button" id="btn-reset" disabled title="Reset">Reset</button>
-        <button type="button" id="btn-fullscreen" title="Fullscreen (F11)">Fullscreen</button>
-        <button type="button" id="btn-help" title="Controls (F1)">?</button>
+        <button type="button" id="btn-pause" class="o4" disabled title="Pause (P)"><span class="ico">&#9208;</span><span class="lbl">Pause</span></button>
+        <button type="button" id="btn-fullscreen" class="o6" title="Fullscreen (F11)"><span class="ico">&#9974;</span><span class="lbl">Fullscreen</span></button>
+        <button type="button" id="btn-pad" class="o7" hidden aria-pressed="true" title="Touch controls"><span class="ico">&#127918;</span><span class="lbl">Touch pad</span></button>
+        <button type="button" id="btn-more" aria-expanded="false" title="More">&#8943;</button>
+        <span class="more" id="more">
+          <button type="button" id="btn-save" class="o1" disabled title="Save state (F2)">Save</button>
+          <select id="slot" class="o2" title="Save state slot" disabled>
+            <option value="1">Slot 1</option>
+            <option value="2">Slot 2</option>
+            <option value="3">Slot 3</option>
+            <option value="4">Slot 4</option>
+          </select>
+          <button type="button" id="btn-load" class="o3" disabled title="Load state (F4)">Load</button>
+          <button type="button" id="btn-reset" class="o5" disabled title="Reset">Reset</button>
+          <button type="button" id="btn-help" class="o8" title="Controls (F1)">?</button>
+        </span>
       </span>
     </header>
 
-    <main id="stage">
-      <canvas id="screen"></canvas>
-      <div class="overlay" id="overlay">
-        <div class="overlay-box">
-          <div id="status">Loading&hellip;</div>
-          <progress id="progress" max="1" hidden></progress>
-          <button type="button" id="btn-start" hidden>&#9654; Start</button>
+    <div id="play">
+      <main id="stage">
+        <canvas id="screen"></canvas>
+        <div class="overlay" id="overlay">
+          <div class="overlay-box">
+            <div id="status">Loading&hellip;</div>
+            <progress id="progress" max="1" hidden></progress>
+            <button type="button" id="btn-start" hidden>&#9654; Start</button>
+          </div>
         </div>
-      </div>
-      <div class="toast" id="toast" hidden></div>
-    </main>
+        <div class="toast" id="toast" hidden></div>
+      </main>
+      <div id="pad" hidden></div>
+    </div>
 
     <dialog id="help">
       <h2>Controls</h2>
@@ -58,6 +65,7 @@
         <tr><td>Fullscreen</td><td>F11</td></tr>
         <tr><td>This help</td><td>F1</td></tr>
       </table>
+      <p>On touch screens an on-screen gamepad appears (toggle it with the gamepad button in the toolbar).</p>
       <p class="note">In-game saves (battery saves) and save states are kept in this browser.</p>
       <form method="dialog"><button>Close</button></form>
     </dialog>

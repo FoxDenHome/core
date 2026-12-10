@@ -1,15 +1,17 @@
 // FoxDen retro player: runs a ROM from the NAS in a libretro core (RetroArch's
 // Emscripten build, driven by Nostalgist.js).
 //
-// URL: ?system=<id>&rom=<URL path of the ROM on this site>. jsindex links here
-// from its listing (src/roms.ts decides the system). Cores are served next to
-// this file (cores/<core>_libretro.{js,wasm}), nothing is fetched off-site.
+// URL: ?system=<id>&rom=<URL path of the ROM on this site>[&bios=<URL path of a
+// BIOS folder>]. jsindex links here from its listing (src/roms.ts decides the
+// system). Cores are served next to this file (cores/<core>_libretro.{js,wasm}),
+// nothing is fetched off-site. content.js loads the ROM, CD images and BIOS files.
 //
 // Battery saves (SRAM) and save states live in this browser's IndexedDB, keyed
 // by the ROM's SHA-1, so renaming or moving a ROM keeps its saves.
 // The ?v= key is filled in at build time from the pinned versions (package.nix), so a
 // long-cached nostalgist.js or core never pairs with a newer player.
 import { Nostalgist } from './nostalgist.js?v=@cacheKey@';
+import { loadGame, MissingBiosError, writeContent } from './content.js';
 
 const CACHE_KEY = '@cacheKey@';
 
@@ -29,6 +31,74 @@ const SYSTEMS = {
     wswan: { name: 'WonderSwan', core: 'mednafen_wswan' },
     vectrex: { name: 'Vectrex', core: 'vecx' },
     virtualboy: { name: 'Virtual Boy', core: 'mednafen_vb' },
+    // These look for a BIOS (content.js)
+    megacd: { name: 'Sega CD', core: 'genesis_plus_gx' },
+    pcecd: { name: 'PC Engine CD', core: 'mednafen_pce_fast' },
+    fds: { name: 'Famicom Disk System', core: 'fceumm' },
+    lynx: { name: 'Lynx', core: 'handy' },
+    coleco: { name: 'ColecoVision', core: 'gearcoleco' },
+    atari2600: { name: 'Atari 2600', core: 'stella2014' },
+    atari7800: { name: 'Atari 7800', core: 'prosystem' },
+};
+
+// On-screen gamepad per system. Buttons are RetroPad names, so this is where a
+// core's own labelling is mapped back (genesis_plus_gx/picodrive: Mega Drive
+// A = RetroPad Y, B = B, C = A; the SMS/GG/SG-1000 buttons 1 and 2 = B and A).
+// face: [label, RetroPad button] in the order of the face layout (FACE_LAYOUTS),
+// shoulders: [left, right], start/select: label, absent when the console has none.
+const CONTROLS = {
+    nes: { face: [['B', 'b'], ['A', 'a']], start: 'Start', select: 'Select' },
+    gb: { face: [['B', 'b'], ['A', 'a']], start: 'Start', select: 'Select' },
+    gbc: { face: [['B', 'b'], ['A', 'a']], start: 'Start', select: 'Select' },
+    snes: {
+        face: [['X', 'x'], ['Y', 'y'], ['A', 'a'], ['B', 'b']],
+        shoulders: [['L', 'l'], ['R', 'r']],
+        start: 'Start',
+        select: 'Select',
+    },
+    gba: {
+        face: [['B', 'b'], ['A', 'a']],
+        shoulders: [['L', 'l'], ['R', 'r']],
+        start: 'Start',
+        select: 'Select',
+    },
+    megadrive: { face: [['A', 'y'], ['B', 'b'], ['C', 'a']], start: 'Start' },
+    '32x': { face: [['A', 'y'], ['B', 'b'], ['C', 'a']], start: 'Start' },
+    mastersystem: { face: [['1', 'b'], ['2', 'a']], start: 'Start' },
+    gamegear: { face: [['1', 'b'], ['2', 'a']], start: 'Start' },
+    sg1000: { face: [['1', 'b'], ['2', 'a']], start: 'Start' },
+    // PC Engine: II = RetroPad B, I = RetroPad A
+    pce: { face: [['II', 'b'], ['I', 'a']], start: 'Run', select: 'Select' },
+    ngp: { face: [['B', 'b'], ['A', 'a']], start: 'Option' },
+    // Horizontal play: the d-pad is the X pad. Games played upright need the Y pad
+    // (not on screen).
+    wswan: { face: [['B', 'b'], ['A', 'a']], start: 'Start' },
+    virtualboy: {
+        face: [['B', 'b'], ['A', 'a']],
+        shoulders: [['L', 'l'], ['R', 'r']],
+        start: 'Start',
+        select: 'Select',
+    },
+    vectrex: { face: [['1', 'a'], ['2', 'b'], ['3', 'x'], ['4', 'y']], layout: 'quad' },
+    megacd: { face: [['A', 'y'], ['B', 'b'], ['C', 'a']], start: 'Start' },
+    pcecd: { face: [['II', 'b'], ['I', 'a']], start: 'Run', select: 'Select' },
+    fds: { face: [['B', 'b'], ['A', 'a']], start: 'Start', select: 'Select' },
+    // From the cores' input descriptors (handy, Gearcoleco, stella2014, prosystem)
+    lynx: { face: [['B', 'b'], ['A', 'a']], shoulders: [['Opt 1', 'l'], ['Opt 2', 'r']], start: 'Pause' },
+    // Left/right fire; * and # on Start/Select. The number keypad (Y X L R L2 R2 ...) has no room here.
+    coleco: { face: [['L', 'b'], ['R', 'a']], start: '*', select: '#' },
+    atari2600: { face: [['Fire', 'b']], start: 'Reset', select: 'Select' },
+    atari7800: { face: [['1', 'b'], ['2', 'a']], start: 'Pause', select: 'Select' },
+};
+
+// Centre of each face button within its square, 0..1, by layout (button count or name)
+const FACE_LAYOUTS = {
+    1: [[0.5, 0.5]],
+    2: [[0.22, 0.64], [0.78, 0.36]],
+    3: [[0.17, 0.66], [0.5, 0.5], [0.83, 0.34]],
+    // SNES diamond: X top, Y left, A right, B bottom
+    4: [[0.5, 0.17], [0.17, 0.5], [0.83, 0.5], [0.5, 0.83]],
+    quad: [[0.25, 0.7], [0.75, 0.7], [0.25, 0.25], [0.75, 0.25]],
 };
 
 const SLOTS = 4;
@@ -98,11 +168,6 @@ function fail(text) {
     $('status').classList.add('error');
 }
 
-async function sha1Hex(buffer) {
-    const digest = await crypto.subtle.digest('SHA-1', buffer);
-    return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
-}
-
 async function sameBytes(a, b) {
     if (!a || !b || a.size !== b.size) {
         return false;
@@ -118,36 +183,6 @@ async function sameBytes(a, b) {
     return true;
 }
 
-async function fetchWithProgress(url, onProgress) {
-    const res = await fetch(url, { credentials: 'same-origin' });
-    if (!res.ok) {
-        throw new Error(`HTTP ${res.status}`);
-    }
-    const total = Number(res.headers.get('Content-Length')) || 0;
-    if (!res.body || !total) {
-        return new Uint8Array(await res.arrayBuffer());
-    }
-    const reader = res.body.getReader();
-    const chunks = [];
-    let got = 0;
-    for (;;) {
-        const { done, value } = await reader.read();
-        if (done) {
-            break;
-        }
-        chunks.push(value);
-        got += value.length;
-        onProgress(got / total);
-    }
-    const out = new Uint8Array(got);
-    let pos = 0;
-    for (const c of chunks) {
-        out.set(c, pos);
-        pos += c.length;
-    }
-    return out;
-}
-
 /* ---------- Player ---------- */
 
 const params = new URLSearchParams(location.search);
@@ -155,19 +190,28 @@ const systemId = params.get('system') || '';
 const romParam = params.get('rom') || '';
 const system = Object.hasOwn(SYSTEMS, systemId) ? SYSTEMS[systemId] : null;
 
-let romUrl = null;
+// Only ever load from this site. Checking the parsed origin (not the string) also
+// catches what the URL parser rewrites, like "/\evil.com" or "/%09/evil.com".
+function sameSiteUrl(param) {
+    try {
+        const url = new URL(param, location.origin);
+        return param.startsWith('/') && url.origin === location.origin ? url : null;
+    } catch {
+        return null;
+    }
+}
+
+let romUrl = sameSiteUrl(romParam);
 let romFileName = '';
 try {
-    // Only ever load from this site. Checking the parsed origin (not the string) also
-    // catches what the URL parser rewrites, like "/\evil.com" or "/%09/evil.com".
-    const url = new URL(romParam, location.origin);
-    if (romParam.startsWith('/') && url.origin === location.origin) {
-        romUrl = url;
-        romFileName = decodeURIComponent(url.pathname.split('/').pop());
-    }
+    romFileName = romUrl ? decodeURIComponent(romUrl.pathname.split('/').pop()) : '';
 } catch {
     romUrl = null;
-    romFileName = '';
+}
+// A folder: its listing is read for the BIOS files
+const biosUrl = sameSiteUrl(params.get('bios') || '');
+if (biosUrl && !biosUrl.pathname.endsWith('/')) {
+    biosUrl.pathname += '/';
 }
 
 const gameName = romFileName.replace(/\.[^.]+$/, '');
@@ -270,6 +314,20 @@ async function updateSlotLabels() {
     }
 }
 
+// Recently played, for library.html (this browser only)
+const RECENT_KEY = 'foxden-emu-recent';
+const RECENT_MAX = 48;
+
+function recordRecent() {
+    try {
+        const recent = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]').filter((g) => g.rom !== romUrl.pathname);
+        recent.unshift({ rom: romUrl.pathname, bios: biosUrl?.pathname, system: systemId, name: gameName, time: Date.now() });
+        localStorage.setItem(RECENT_KEY, JSON.stringify(recent.slice(0, RECENT_MAX)));
+    } catch {
+        // Storage full or disabled: not worth bothering the player about
+    }
+}
+
 function setPaused(p) {
     if (!emu) {
         return;
@@ -280,18 +338,241 @@ function setPaused(p) {
     } else {
         emu.resume();
     }
-    $('btn-pause').textContent = p ? 'Resume' : 'Pause';
+    $('btn-pause').querySelector('.lbl').textContent = p ? 'Resume' : 'Pause';
+    $('btn-pause').querySelector('.ico').innerHTML = p ? '&#9654;' : '&#9208;';
 }
 
+// Fullscreen takes the stage together with the touch controls. Where the browser has
+// no element fullscreen (iPhone Safari), just hide the toolbar.
 function toggleFullscreen() {
+    const play = $('play');
     if (document.fullscreenElement) {
         document.exitFullscreen();
+    } else if (play.requestFullscreen) {
+        play.requestFullscreen().catch(() => {});
     } else {
-        $('stage').requestFullscreen?.().catch(() => {});
+        document.body.classList.toggle('pseudo-fs');
     }
 }
 
-async function start(rom) {
+/* ---------- Touch gamepad ---------- */
+
+const PAD_KEY = 'foxden-emu-pad';
+const coarse = window.matchMedia('(pointer: coarse)');
+let touchSeen = coarse.matches;
+const padOwners = new Map(); // "zone:pointerId" -> Set of RetroPad buttons
+const padDown = new Set(); // what the core has been told is held
+
+// Shown by default once a touch screen shows itself; the toolbar toggle is remembered
+function padWanted() {
+    return localStorage.getItem(PAD_KEY) !== '0';
+}
+
+function updatePad() {
+    const has = !!CONTROLS[systemId];
+    const show = touchSeen && has && padWanted();
+    $('btn-pad').hidden = !(touchSeen && has);
+    $('btn-pad').setAttribute('aria-pressed', String(show));
+    $('pad').hidden = !show;
+    if (!show) {
+        padReleaseAll();
+    }
+}
+
+// Make the core's held buttons match the union of what every finger holds
+function padSync() {
+    const want = new Set();
+    for (const set of padOwners.values()) {
+        for (const b of set) {
+            want.add(b);
+        }
+    }
+    let pressedNew = false;
+    for (const b of [...padDown]) {
+        if (!want.has(b)) {
+            padDown.delete(b);
+            emu?.pressUp(b);
+        }
+    }
+    if (emu) {
+        for (const b of want) {
+            if (!padDown.has(b)) {
+                padDown.add(b);
+                emu.pressDown(b);
+                pressedNew = true;
+            }
+        }
+    }
+    if (pressedNew) {
+        navigator.vibrate?.(10);
+    }
+    for (const el of $('pad').querySelectorAll('[data-btn]')) {
+        el.classList.toggle('on', padDown.has(el.dataset.btn));
+    }
+}
+
+function padReleaseAll() {
+    padOwners.clear();
+    padSync();
+}
+
+// A zone is one touch target; hit(x, y) says which buttons a pointer at that
+// position holds. Every pointer is tracked on its own, so several fingers work and
+// a finger can slide from one button (or d-pad direction) to the next.
+let zoneCount = 0;
+function makeZone(el, hit) {
+    const zone = zoneCount++;
+    el.classList.add('zone');
+    const keyOf = (ev) => `${zone}:${ev.pointerId}`;
+    const release = (ev) => {
+        if (padOwners.delete(keyOf(ev))) {
+            padSync();
+        }
+    };
+    el.addEventListener('pointerdown', (ev) => {
+        if (ev.pointerType === 'mouse' && ev.button !== 0) {
+            return;
+        }
+        ev.preventDefault();
+        try {
+            el.setPointerCapture(ev.pointerId);
+        } catch { /* pointer already gone */ }
+        padOwners.set(keyOf(ev), hit(ev.clientX, ev.clientY));
+        padSync();
+    });
+    el.addEventListener('pointermove', (ev) => {
+        if (padOwners.has(keyOf(ev))) {
+            padOwners.set(keyOf(ev), hit(ev.clientX, ev.clientY));
+            padSync();
+        }
+    });
+    el.addEventListener('pointerup', release);
+    el.addEventListener('pointercancel', release);
+    el.addEventListener('lostpointercapture', release);
+}
+
+function padEl(cls, text, btn) {
+    const el = document.createElement('div');
+    el.className = cls;
+    if (text) {
+        el.textContent = text;
+    }
+    if (btn) {
+        el.dataset.btn = btn;
+    }
+    return el;
+}
+
+function buildPad() {
+    const ctl = CONTROLS[systemId];
+    const pad = $('pad');
+    if (!ctl) {
+        return;
+    }
+    pad.addEventListener('contextmenu', (ev) => ev.preventDefault());
+
+    // D-pad: direction from the pointer's offset from the centre, so diagonals and
+    // slides between directions come for free
+    const dpad = padEl('pad-dpad');
+    for (const [b, glyph] of [['up', '▲'], ['down', '▼'], ['left', '◀'], ['right', '▶']]) {
+        dpad.append(padEl('pad-arrow', glyph, b));
+    }
+    makeZone(dpad, (x, y) => {
+        const r = dpad.getBoundingClientRect();
+        const dx = (x - (r.left + r.width / 2)) / (r.width / 2);
+        const dy = (y - (r.top + r.height / 2)) / (r.height / 2);
+        const out = new Set();
+        if (Math.hypot(dx, dy) < 0.2) {
+            return out;
+        }
+        if (dy < -0.38) {
+            out.add('up');
+        } else if (dy > 0.38) {
+            out.add('down');
+        }
+        if (dx < -0.38) {
+            out.add('left');
+        } else if (dx > 0.38) {
+            out.add('right');
+        }
+        return out;
+    });
+    pad.append(dpad);
+
+    // Face buttons: every button whose circle the pointer is in (a thumb between two
+    // presses both)
+    const face = padEl('pad-face');
+    const layout = FACE_LAYOUTS[ctl.layout || ctl.face.length];
+    ctl.face.forEach(([label, btn], i) => {
+        const el = padEl('pad-round', label, btn);
+        el.style.left = `${layout[i][0] * 100}%`;
+        el.style.top = `${layout[i][1] * 100}%`;
+        face.append(el);
+    });
+    makeZone(face, (x, y) => {
+        const out = new Set();
+        for (const el of face.children) {
+            const r = el.getBoundingClientRect();
+            if (Math.hypot(x - (r.left + r.width / 2), y - (r.top + r.height / 2)) <= r.width * 0.62) {
+                out.add(el.dataset.btn);
+            }
+        }
+        return out;
+    });
+    pad.append(face);
+
+    // Single buttons (some slack around them so a thumb sliding off doesn't flicker)
+    const single = (cls, label, btn) => {
+        const el = padEl(`pad-key ${cls}`, label, btn);
+        makeZone(el, (x, y) => {
+            const r = el.getBoundingClientRect();
+            const m = r.height * 0.4;
+            const inside = x >= r.left - m && x <= r.right + m && y >= r.top - m && y <= r.bottom + m;
+            return new Set(inside ? [btn] : []);
+        });
+        return el;
+    };
+    if (ctl.shoulders) {
+        pad.append(single('pad-sh-l', ctl.shoulders[0][0], ctl.shoulders[0][1]));
+        pad.append(single('pad-sh-r', ctl.shoulders[1][0], ctl.shoulders[1][1]));
+    }
+    if (ctl.start || ctl.select) {
+        const mid = padEl('pad-mid');
+        if (ctl.select) {
+            mid.append(single('', ctl.select, 'select'));
+        }
+        if (ctl.start) {
+            mid.append(single('', ctl.start, 'start'));
+        }
+        pad.append(mid);
+    }
+
+    // Nothing may stay held when the page loses the touches
+    window.addEventListener('blur', padReleaseAll);
+    window.addEventListener('pagehide', padReleaseAll);
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') {
+            padReleaseAll();
+        }
+    });
+    window.addEventListener('pointerdown', (ev) => {
+        if (ev.pointerType === 'touch' && !touchSeen) {
+            touchSeen = true;
+            updatePad();
+        }
+    }, { capture: true, passive: true });
+    coarse.addEventListener?.('change', (ev) => {
+        touchSeen = touchSeen || ev.matches;
+        updatePad();
+    });
+    $('btn-pad').addEventListener('click', () => {
+        localStorage.setItem(PAD_KEY, padWanted() ? '0' : '1');
+        updatePad();
+    });
+    updatePad();
+}
+
+async function start(game) {
     $('btn-start').hidden = true;
     $('status').textContent = `Starting ${system.name}…`;
 
@@ -301,7 +582,8 @@ async function start(rom) {
     emu = await Nostalgist.launch({
         element: canvas,
         core: system.core,
-        rom: { fileName: romFileName, fileContent: new Blob([rom]) },
+        rom: game.rom,
+        bios: game.bios,
         sram: lastSram || undefined,
         style: { width: '100%', height: '100%', backgroundColor: 'black' },
         resolveCoreJs: (core) => new URL(`cores/${core}_libretro.js?v=${CACHE_KEY}`, import.meta.url).href,
@@ -312,9 +594,11 @@ async function start(rom) {
             savestate_auto_load: false,
             video_smooth: false,
         },
+        beforeLaunch: (nostalgist) => writeContent(nostalgist, game.files),
     });
 
     window.foxdenEmu = emu; // for poking at it from the console
+    recordRecent();
     $('overlay').hidden = true;
     for (const id of ['btn-save', 'btn-load', 'btn-pause', 'btn-reset', 'slot']) {
         $(id).disabled = false;
@@ -340,6 +624,21 @@ function bindUi() {
     $('btn-reset').addEventListener('click', () => emu?.restart());
     $('btn-fullscreen').addEventListener('click', toggleFullscreen);
     $('btn-help').addEventListener('click', () => $('help').showModal());
+    // The "..." menu of the compact toolbar
+    const bar = document.querySelector('.bar');
+    const setMenu = (open) => {
+        bar.classList.toggle('open', open);
+        $('btn-more').setAttribute('aria-expanded', String(open));
+    };
+    $('btn-more').addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        setMenu(!bar.classList.contains('open'));
+    });
+    document.addEventListener('click', (ev) => {
+        if (!ev.target.closest('select')) {
+            setMenu(false);
+        }
+    });
     // Keep focus on the game after clicking toolbar buttons, so keys keep working
     for (const b of document.querySelectorAll('.bar button, .bar select')) {
         b.addEventListener('change', () => canvas.focus());
@@ -377,6 +676,7 @@ function bindUi() {
 
 async function main() {
     bindUi();
+    buildPad();
 
     if (!system || !romUrl) {
         fail('Nothing to play: this page needs a ROM link from the NAS listing.');
@@ -386,14 +686,21 @@ async function main() {
     $('game-name').textContent = gameName;
     $('system-name').textContent = system.name;
 
-    let rom;
+    let game;
     try {
-        $('status').textContent = `Downloading ${romFileName}…`;
         $('progress').hidden = false;
-        rom = await fetchWithProgress(romUrl, (f) => { $('progress').value = f; });
-        romHash = await sha1Hex(rom);
+        game = await loadGame({
+            systemId,
+            romUrl,
+            romFileName,
+            gameName,
+            biosUrl,
+            onStatus: (text) => { $('status').textContent = text; },
+            onProgress: (f) => { $('progress').value = f; },
+        });
+        romHash = game.hash;
     } catch (err) {
-        fail(`Couldn't load ${romFileName}: ${err.message}`);
+        fail(err instanceof MissingBiosError ? err.message : `Couldn't load ${romFileName}: ${err.message}`);
         return;
     }
     $('progress').hidden = true;
@@ -405,7 +712,7 @@ async function main() {
     btn.hidden = false;
     btn.focus();
     btn.addEventListener('click', () => {
-        start(rom).catch((err) => fail(`The emulator failed to start: ${err.message}`));
+        start(game).catch((err) => fail(`The emulator failed to start: ${err.message}`));
     }, { once: true });
 }
 
