@@ -20,6 +20,7 @@ let
     libepoxy
     mupen64plus
     openssl
+    pacman
     SDL2
     zlib
   ];
@@ -30,6 +31,8 @@ in
 {
   # mupen64plus' plugin API headers, at /etc/profiles/per-user/doridian/include
   environment.pathsToLink = [ "/include" ];
+
+  environment.etc."makepkg.conf".source = "${pkgs.pacman}/etc/makepkg.conf";
 
   # devkitPro's Makefiles find the toolchain through these
   environment.sessionVariables = rec {
