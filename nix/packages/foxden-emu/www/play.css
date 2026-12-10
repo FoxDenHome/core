@@ -1,0 +1,154 @@
+/* Matches jsindex's browse.css: black and fuchsia */
+html, body {
+  margin: 0;
+  height: 100%;
+}
+body {
+  display: flex;
+  flex-direction: column;
+  background-color: black;
+  color: fuchsia;
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+a {
+  color: fuchsia;
+  text-decoration: none;
+}
+a:hover {
+  color: white;
+}
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5em 1em;
+  padding: 0.5em 1em;
+  border-bottom: 1px solid #400040;
+}
+.bar .title {
+  flex: 1;
+  min-width: 10em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: bold;
+}
+.bar .system {
+  font-weight: normal;
+  color: purple;
+  margin-left: 0.5em;
+}
+.bar .buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4em;
+}
+
+button, select {
+  background: black;
+  color: fuchsia;
+  border: 1px solid fuchsia;
+  border-radius: 4px;
+  padding: 0.3em 0.7em;
+  font: inherit;
+  cursor: pointer;
+}
+button:hover:not(:disabled), select:hover:not(:disabled) {
+  background: fuchsia;
+  color: black;
+}
+button:disabled, select:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+#stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  background: black;
+}
+#screen {
+  display: block;
+  width: 100%;
+  height: 100%;
+  outline: none;
+}
+
+.overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: black;
+}
+.overlay[hidden] {
+  display: none;
+}
+.overlay-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1em;
+  max-width: 40em;
+  padding: 1em;
+  text-align: center;
+  font-size: 1.2em;
+}
+#status.error {
+  color: white;
+}
+progress {
+  width: 20em;
+  accent-color: fuchsia;
+}
+#btn-start {
+  font-size: 1.5em;
+  padding: 0.5em 1.5em;
+}
+
+.toast {
+  position: absolute;
+  left: 50%;
+  bottom: 1.5em;
+  transform: translateX(-50%);
+  background: rgba(0, 0, 0, 0.85);
+  border: 1px solid fuchsia;
+  border-radius: 4px;
+  padding: 0.4em 1em;
+  pointer-events: none;
+}
+.toast[hidden] {
+  display: none;
+}
+
+dialog {
+  background: black;
+  color: fuchsia;
+  border: 1px solid fuchsia;
+  border-radius: 6px;
+}
+dialog::backdrop {
+  background: rgba(0, 0, 0, 0.7);
+}
+dialog h2 {
+  margin-top: 0;
+}
+dialog table {
+  border-collapse: collapse;
+  margin-bottom: 1em;
+  width: 100%;
+}
+dialog th, dialog td {
+  text-align: left;
+  padding: 0.2em 1em 0.2em 0;
+}
+dialog th {
+  color: white;
+}
+dialog .note {
+  color: purple;
+}

@@ -96,6 +96,7 @@ in
       host = "nas";
       enable = true;
       root = "/mnt/zhdd/nas";
+      emulator.enable = true;
       tls = {
         enable = true;
         preferPerformance = true;

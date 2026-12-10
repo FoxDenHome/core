@@ -54,6 +54,10 @@ span.icon-share {
   background-image: url(share.svg);
 }
 
+span.icon-play {
+  background-image: url(play.svg);
+}
+
 span.icon {
   background-size: contain;
   width: 24pt;
@@ -225,6 +229,43 @@ span.icon-large {
   background-color: rgba(0, 0, 0, 0.75);
   color: white;
   font-size: 0.8em;
+}
+.tile-rom .tile-thumb {
+  flex-direction: column;
+}
+.rom-system {
+  position: absolute;
+  bottom: 0.4em;
+  left: 0.4em;
+  padding: 0.15em 0.5em;
+  border-radius: 3px;
+  background-color: rgba(0, 0, 0, 0.75);
+  color: white;
+  font-size: 0.8em;
+}
+/* Play and share side by side (td a is otherwise a full-width block) */
+td:has(> a.play-action) {
+  white-space: nowrap;
+}
+td a.play-action,
+td a.play-action + a.share-action {
+  display: inline-flex;
+  width: auto;
+}
+a.play-action {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 0.5em;
+  text-decoration: none;
+}
+a.play-action span.text {
+  text-decoration: none;
+}
+.tile-actions a.play-action {
+  margin-right: 0;
+}
+.tile-actions a.play-action span.text {
+  display: none;
 }
 .tile-name {
   padding: 0.5em 0.6em;

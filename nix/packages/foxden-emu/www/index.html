@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Play</title>
+    <link rel="stylesheet" href="play.css">
+    <script type="module" src="play.js"></script>
+  </head>
+  <body>
+    <header class="bar">
+      <a class="back" id="back" href="/">&#8249; Back</a>
+      <span class="title"><span id="game-name"></span> <span class="system" id="system-name"></span></span>
+      <span class="buttons">
+        <button type="button" id="btn-save" disabled title="Save state (F2)">Save</button>
+        <select id="slot" title="Save state slot" disabled>
+          <option value="1">Slot 1</option>
+          <option value="2">Slot 2</option>
+          <option value="3">Slot 3</option>
+          <option value="4">Slot 4</option>
+        </select>
+        <button type="button" id="btn-load" disabled title="Load state (F4)">Load</button>
+        <button type="button" id="btn-pause" disabled title="Pause (P)">Pause</button>
+        <button type="button" id="btn-reset" disabled title="Reset">Reset</button>
+        <button type="button" id="btn-fullscreen" title="Fullscreen (F11)">Fullscreen</button>
+        <button type="button" id="btn-help" title="Controls (F1)">?</button>
+      </span>
+    </header>
+
+    <main id="stage">
+      <canvas id="screen"></canvas>
+      <div class="overlay" id="overlay">
+        <div class="overlay-box">
+          <div id="status">Loading&hellip;</div>
+          <progress id="progress" max="1" hidden></progress>
+          <button type="button" id="btn-start" hidden>&#9654; Start</button>
+        </div>
+      </div>
+      <div class="toast" id="toast" hidden></div>
+    </main>
+
+    <dialog id="help">
+      <h2>Controls</h2>
+      <p>Gamepads work out of the box (press a button once so the browser notices them).</p>
+      <table>
+        <tr><th>Console</th><th>Keyboard</th></tr>
+        <tr><td>D-pad</td><td>Arrow keys</td></tr>
+        <tr><td>A / B</td><td>X / Z</td></tr>
+        <tr><td>X / Y (SNES)</td><td>S / A</td></tr>
+        <tr><td>L / R</td><td>Q / W</td></tr>
+        <tr><td>Start / Select</td><td>Enter / Right Shift</td></tr>
+        <tr><td>Mega Drive A / B / C</td><td>A / Z / X</td></tr>
+      </table>
+      <table>
+        <tr><th>Emulator</th><th>Key</th></tr>
+        <tr><td>Save / load state</td><td>F2 / F4</td></tr>
+        <tr><td>Pause</td><td>P</td></tr>
+        <tr><td>Fullscreen</td><td>F11</td></tr>
+        <tr><td>This help</td><td>F1</td></tr>
+      </table>
+      <p class="note">In-game saves (battery saves) and save states are kept in this browser.</p>
+      <form method="dialog"><button>Close</button></form>
+    </dialog>
+  </body>
+</html>

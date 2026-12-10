@@ -2,6 +2,7 @@ import fs from 'fs';
 import util from './util.js';
 import format from './format.js';
 import render, { RequestContext } from './render.js';
+import roms from './roms.js';
 import sorting, { FileInfo } from './sorting.js';
 
 const BUILTIN_TEMPLATES = '/njs/templates';
@@ -14,7 +15,10 @@ const VIDEO_EXTS = ['mp4', 'webm', 'm4v', 'mov', 'ogv', 'mkv'];
 
 const THUMB_SIZES = ['small', 'large'];
 
-type FileKind = 'directory' | 'image' | 'video' | 'file';
+// Smaller than any ROM the player supports (SG-1000 and Vectrex carts start at 8 KiB)
+const MIN_ROM_SIZE = 4096;
+
+type FileKind = 'directory' | 'image' | 'video' | 'rom' | 'file';
 
 async function tryReaddir(r: NginxHTTPRequest, fsPath: string): Promise<string[] | undefined> {
   try {
@@ -60,13 +64,26 @@ function fileKind(name: string, isDir: boolean): FileKind {
   return 'file';
 }
 
-function makeActions(ctx: RequestContext, path: string, name: string): string {
+// Player URL for a ROM. `dirPath` is the decoded listing path (relative to the site root in
+// non-share views, where the root is '/'). The ROM param is the real URL path, percent-encoded
+// once (encodePath) and then encodeURIComponent'd again as a query value, so after the player's
+// URLSearchParams decoding it is a valid percent-encoded path for new URL(rom, location.origin).
+function makePlayUrl(dirPath: string, name: string, system: string): string {
+  const romPath = encodePath(util.joinUrl(dirPath, name));
+  return `/_jsindex-static/emu/?system=${system}&rom=${encodeURIComponent(romPath)}`;
+}
+
+function makeActions(ctx: RequestContext, path: string, name: string, playUrl?: string): string {
+  let out = '';
+  if (playUrl) {
+    out += `<a class="play-action" title="Play in browser" href="${util.htmlEncode(playUrl)}"><span class="icon icon-play">&nbsp;</span><span class="text">Play</span></a>`;
+  }
   if (!ctx.withShares) {
-    return '';
+    return out;
   }
   const isDir = path.endsWith('/');
   const shareMakeLink = `${encodePath(path.replace(/\/+$/, ''))}?mkshare=y&duration=3600`;
-  return `<a class="share-action" onclick="javascript:makeShare(event);" title="Create anonymous share link" data-name="${util.htmlEncode(name)}" data-dir="${isDir ? 'y' : 'n'}" href="${util.htmlEncode(shareMakeLink)}"><span class="icon icon-share">&nbsp;</span></a>`;
+  return out + `<a class="share-action" onclick="javascript:makeShare(event);" title="Create anonymous share link" data-name="${util.htmlEncode(name)}" data-dir="${isDir ? 'y' : 'n'}" href="${util.htmlEncode(shareMakeLink)}"><span class="icon icon-share">&nbsp;</span></a>`;
 }
 
 function makeThumb(ctx: RequestContext, kind: FileKind, url: string): string {
@@ -102,7 +119,12 @@ async function renderFile(r: NginxHTTPRequest, parentCtx: RequestContext, info: 
   const linkName = isDir ? `${info.name}/` : info.name;
   const encodedName = info.name === '..' ? '..' : encodeURIComponent(info.name);
   const fileUrl = isDir ? `${encodedName}/${parentCtx.dirQuery}` : encodedName;
-  const kind = fileKind(info.name, isDir);
+  // Only in the normal listing: withEmu is never set in anonymous share views
+  // The size floor keeps notes like a README.md in a Mega Drive folder from looking like ROMs
+  const isRom = parentCtx.withEmu && !isDir && info.name !== '..' && (info.stat?.size || 0) >= MIN_ROM_SIZE;
+  const system = isRom ? roms.romSystem(parentCtx.path, info.name) : null;
+  const playUrl = system ? makePlayUrl(parentCtx.path, info.name, system) : undefined;
+  const kind: FileKind = system && parentCtx.view === 'grid' ? 'rom' : fileKind(info.name, isDir);
 
   const ctx: RequestContext = {
     file_name: info.nameOverride || linkName,
@@ -111,10 +133,16 @@ async function renderFile(r: NginxHTTPRequest, parentCtx: RequestContext, info: 
     file_mtime: format.date(info.stat?.mtime),
     file_type: isDir ? 'directory' : 'file',
     file_kind: kind,
-    file_actions: info.noActions ? '' : makeActions(parentCtx, linkName, info.name),
+    file_actions: info.noActions ? '' : makeActions(parentCtx, linkName, info.name, playUrl),
   };
   if (parentCtx.view === 'grid') {
+    if (kind === 'rom' && playUrl) {
+      ctx.file_url = playUrl; // clicking the tile plays; download via list view
+    }
     ctx.file_thumb = makeThumb(parentCtx, kind, encodedName);
+    if (kind === 'rom' && system) {
+      ctx.file_thumb += `<span class="rom-system">${util.htmlEncode(roms.SYSTEM_LABELS[system] || system)}</span>`;
+    }
     ctx.file_media = makeMediaAttrs(parentCtx, kind, encodedName);
   }
   await render.send(r, ctx, template);
@@ -222,6 +250,7 @@ async function indexRaw(r: NginxHTTPRequest,
     withShares: !readOnly && r.variables.jsindex_shares === 'true',
     withGrid,
     withThumbs: r.variables.jsindex_thumbs === 'true',
+    withEmu: !readOnly && r.variables.jsindex_emu === 'true',
     view,
   };
   ctx.pathActions = readOnly ? '' : makeActions(ctx, relPath, relPath === '/' ? 'root directory' : relPath.replace(/\/+$/, '').split('/').pop() || relPath);

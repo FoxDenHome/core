@@ -15,6 +15,48 @@ let
   thumbnailer = pkgs.writers.writePython3Bin "nasweb-thumbnailer" {
     flakeIgnore = [ "E501" ];
   } (builtins.readFile ./nasweb-thumbnailer.py);
+  # Public like the rest of /_jsindex-static/ (auth only guards location /, so the ROMs stay behind it).
+  # ^~ beats the generic /_jsindex-static/ prefix and regex locations.
+  # add_header in a location drops the server's, so the cached locations repeat the security headers.
+  emuLocation = securityHeaderConfig: ''
+    location ^~ /_jsindex-static/emu/ {
+      alias /emu/;
+      gzip_static on;
+      default_type application/octet-stream;
+      types {
+        text/html html;
+        text/css css;
+        application/javascript js;
+        application/wasm wasm;
+        image/svg+xml svg;
+        image/png png;
+        text/plain LICENSE;
+      }
+      # The player itself inherits the server's headers (Cache-Control: no-cache)
+
+      # play.js puts the pinned versions into these URLs (?v=), so they can be cached long
+      location ^~ /_jsindex-static/emu/cores/ {
+        alias /emu/cores/;
+        gzip_static on;
+        types {
+          application/javascript js;
+          application/wasm wasm;
+        }
+        ${securityHeaderConfig}
+        add_header Cache-Control "public, max-age=2592000, immutable" always;
+      }
+
+      location = /_jsindex-static/emu/nostalgist.js {
+        alias /emu/nostalgist.js;
+        gzip_static on;
+        types {
+          application/javascript js;
+        }
+        ${securityHeaderConfig}
+        add_header Cache-Control "public, max-age=2592000, immutable" always;
+      }
+    }
+  '';
 in
 {
   options.foxDen.services.nasweb = {
@@ -22,6 +64,7 @@ in
       type = lib.types.path;
       description = "Root directory to serve files from";
     };
+    emulator.enable = lib.mkEnableOption "in-browser retro game emulation (Play buttons for ROMs)";
   }
   // (services.http.mkOptions {
     name = "NAS web interface";
@@ -53,7 +96,7 @@ in
             js_import shares from shares.js;
           '';
         extraConfig =
-          { ... }:
+          { securityHeaderConfig, ... }:
           ''
             set $jsindex_ignore "/tmp";
             set $jsindex_header "/njs/templates/custom/nasweb_header.html";
@@ -61,6 +104,7 @@ in
             set $jsindex_footer "/njs/templates/footer.html";
             set $jsindex_grid "true";
             set $jsindex_thumbs "true";
+            ${lib.optionalString svcConfig.emulator.enable ''set $jsindex_emu "true";''}
 
             root /data;
 
@@ -77,6 +121,8 @@ in
             include ${pkgs.foxden-jsindex}/lib/node_modules/foxden-jsindex/nginx.conf;
             include ${pkgs.foxden-jsindex}/lib/node_modules/foxden-jsindex/shares.conf;
 
+            ${lib.optionalString svcConfig.emulator.enable (emuLocation securityHeaderConfig)}
+
             # njs (files.thumb / shares.view) checks access, then redirects here
             location ^~ /_jsindex-static/_thumb/ {
               internal;
@@ -89,14 +135,16 @@ in
         systemd.services.nasweb = {
           confinement.packages = [
             pkgs.foxden-jsindex
-          ];
+          ]
+          ++ lib.optional svcConfig.emulator.enable pkgs.foxden-emu;
 
           serviceConfig = {
             BindReadOnlyPaths = [
               "${pkgs.foxden-jsindex}/lib/node_modules/foxden-jsindex:/njs"
               "${./templates}:/njs/templates/custom"
               "${svcConfig.root}:/data"
-            ];
+            ]
+            ++ lib.optional svcConfig.emulator.enable "${pkgs.foxden-emu}/share/foxden-emu:/emu";
           };
         };
       }
