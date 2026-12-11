@@ -1,5 +1,5 @@
 diff --git a/libretro/libretro-core.c b/libretro/libretro-core.c
-index 0f6797e..dd65281 100644
+index 0f6797e6..dd652811 100644
 --- a/libretro/libretro-core.c
 +++ b/libretro/libretro-core.c
 @@ -8928,3 +8928,15 @@ void retro_cheat_set(unsigned index, bool enabled, const char *code)
@@ -19,10 +19,10 @@ index 0f6797e..dd65281 100644
 +   set_config_changed();
 +}
 diff --git a/libretro/libretro-mapper.c b/libretro/libretro-mapper.c
-index 70df187..b25fb3e 100644
+index 70df1870..7ab3e038 100644
 --- a/libretro/libretro-mapper.c
 +++ b/libretro/libretro-mapper.c
-@@ -85,6 +85,97 @@ unsigned int turbo_pulse = 6;
+@@ -85,6 +85,166 @@ unsigned int turbo_pulse = 6;
  unsigned int turbo_state[RETRO_DEVICES] = {0};
  unsigned int turbo_toggle[RETRO_DEVICES] = {0};
  
@@ -32,19 +32,34 @@ index 70df187..b25fb3e 100644
 + * (sprite 0, drawing.c) was drawn, and sends the movement that closes the gap. The game
 + * only moves its pointer a frame or two later, so movement sent but not yet seen
 + * (inflight) counts as done. Without sprite 0 on screen, the physical mouse moves it as
-+ * usual. */
++ * usual.
++ *
++ * It sends the whole gap at once, so the pointer is where ours is as soon as the game
++ * shows it. Only a pointer that speeds up fast moves (Workbench's mouse acceleration)
++ * moves further than that: when it does, this sends less of the gap (gain), and creeps
++ * back to all of it while the pointer keeps to what was sent. */
 +extern bool foxden_sprite0_take(int *x, int *y, int *xscale, int *yscale);
 +
 +static bool foxden_absolute = false;
 +static bool foxden_tracking = false;
 +static bool foxden_have_last = false;
 +static int foxden_last[2], foxden_inflight[2], foxden_idle[2];
++/* Percent of the gap sent each frame, and frames since it last overshot */
++#define FOXDEN_GAIN_MIN 40
++#define FOXDEN_GAIN_RECOVER 50
++static int foxden_gain[2] = {100, 100}, foxden_calm[2];
++/* Whether the pointer is drawn where ours is, for clicks (foxden_mouse_buttons) */
++static bool foxden_arrived = true;
++/* The buttons as the Amiga has them while steering, and presses waiting to be sent */
++static bool foxden_down[2], foxden_pending[2];
++static int foxden_waited;
 +
 +void foxden_set_mouse_absolute(int on)
 +{
 +   foxden_absolute = !!on;
 +   foxden_have_last = false;
 +   foxden_inflight[0] = foxden_inflight[1] = 0;
++   foxden_gain[0] = foxden_gain[1] = 100;
 +}
 +
 +/* Whether the absolute mouse is steering the pointer: the player hides the host's then */
@@ -73,6 +88,9 @@ index 70df187..b25fb3e 100644
 +   {
 +      foxden_have_last = false;
 +      foxden_inflight[0] = foxden_inflight[1] = 0;
++      foxden_down[0] = foxden_down[1] = false;
++      foxden_pending[0] = foxden_pending[1] = false;
++      foxden_waited = 0;
 +      return false;
 +   }
 +
@@ -80,7 +98,23 @@ index 70df187..b25fb3e 100644
 +      for (i = 0; i < 2; i++)
 +      {
 +         int d = s[i] - foxden_last[i];
-+         foxden_inflight[i] = foxden_settle(foxden_inflight[i], d);
++         int expected = foxden_inflight[i];
++         /* Further than everything sent: the pointer speeds up, so send less */
++         if ((d > 0 && d > expected + scale[i]) || (d < 0 && d < expected - scale[i]))
++         {
++            foxden_gain[i] = foxden_gain[i] * 3 / 4;
++            if (foxden_gain[i] < FOXDEN_GAIN_MIN)
++               foxden_gain[i] = FOXDEN_GAIN_MIN;
++            foxden_calm[i] = 0;
++         }
++         else if (foxden_gain[i] < 100 && ++foxden_calm[i] >= FOXDEN_GAIN_RECOVER)
++         {
++            foxden_gain[i] += 5;
++            if (foxden_gain[i] > 100)
++               foxden_gain[i] = 100;
++            foxden_calm[i] = 0;
++         }
++         foxden_inflight[i] = foxden_settle(expected, d);
 +         /* What the game didn't take (its pointer at an edge, a game that limits how
 +          * fast it moves, a sprite 0 that isn't the pointer) is not coming: once the
 +          * pointer stops short for a couple of frames, send the rest again */
@@ -96,6 +130,7 @@ index 70df187..b25fb3e 100644
 +   foxden_last[1] = s[1];
 +   foxden_have_last = true;
 +
++   foxden_arrived = true;
 +   if (input_state_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_IS_OFFSCREEN))
 +      return true;
 +   target[0] = (int)((input_state_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_X) + 0x7fff) * retrow_crop / 0xffff + retrox_crop);
@@ -103,9 +138,10 @@ index 70df187..b25fb3e 100644
 +
 +   for (i = 0; i < 2; i++)
 +   {
++      if (target[i] - s[i] > scale[i] || target[i] - s[i] < -scale[i])
++         foxden_arrived = false;
 +      int gap = target[i] - s[i] - foxden_inflight[i];
-+      /* Most of the gap at once: Workbench speeds up fast moves, so all of it overshoots */
-+      int counts = gap * 3 / 4 / scale[i];
++      int counts = gap * foxden_gain[i] / 100 / scale[i];
 +      if (!counts && (gap >= scale[i] || gap <= -scale[i]))
 +         counts = gap > 0 ? 1 : -1;
 +      foxden_inflight[i] += counts * scale[i];
@@ -117,10 +153,43 @@ index 70df187..b25fb3e 100644
 +   return true;
 +}
 +
++/* A click made while the pointer is still on its way would land where the pointer is,
++ * not where it is going (the game shows it a frame or two after the move): a press
++ * waits until the pointer is drawn where ours is, at most FOXDEN_CLICK_WAIT frames
++ * (for a pointer the game keeps from getting there), and is held for a frame at least,
++ * even if ours let go meanwhile. */
++#define FOXDEN_CLICK_WAIT 10
++static void foxden_mouse_buttons(int16_t *button[2])
++{
++   bool pressed_now[2] = {false, false};
++   int b;
++
++   for (b = 0; b < 2; b++)
++      if (*button[b] && !foxden_down[b])
++         foxden_pending[b] = true;
++   if ((foxden_pending[0] || foxden_pending[1])
++         && (foxden_arrived || ++foxden_waited > FOXDEN_CLICK_WAIT))
++   {
++      for (b = 0; b < 2; b++)
++         if (foxden_pending[b])
++         {
++            foxden_down[b] = pressed_now[b] = true;
++            foxden_pending[b] = false;
++         }
++      foxden_waited = 0;
++   }
++   for (b = 0; b < 2; b++)
++   {
++      if (!*button[b] && foxden_down[b] && !pressed_now[b])
++         foxden_down[b] = false;
++      *button[b] = foxden_down[b];
++   }
++}
++
  int retro_ui_get_pointer_state(uint8_t port, int *px, int *py, uint8_t *pb)
  {
     int joyport_pointer_color = opt_joyport_pointer_color;
-@@ -2158,10 +2249,13 @@ void retro_poll_event()
+@@ -2158,10 +2318,13 @@ void retro_poll_event()
        }
     }
  
@@ -135,8 +204,19 @@ index 70df187..b25fb3e 100644
        {
           int phys_mouse_x = input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_X);
           int phys_mouse_y = input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_Y);
+@@ -2187,6 +2350,10 @@ void retro_poll_event()
+       }
+    }
+ 
++   /* FoxDen: clicks wait for the steered pointer to get there */
++   if (foxden_steered)
++      foxden_mouse_buttons((int16_t *[2]){&retro_mouse_l[0], &retro_mouse_r[0]});
++
+    /* Ports 1 & 2 */
+    for (j = 0; j < 2; j++)
+    {
 diff --git a/sources/src/custom.c b/sources/src/custom.c
-index 06b3f9c..cc6c603 100644
+index 06b3f9c6..cc6c603d 100644
 --- a/sources/src/custom.c
 +++ b/sources/src/custom.c
 @@ -146,6 +146,7 @@ static bool lof_lastline, lof_prev_lastline;
@@ -159,7 +239,7 @@ index 06b3f9c..cc6c603 100644
  
  			/* get left and right sprite edge if brdsprt enabled */
 diff --git a/sources/src/drawing.c b/sources/src/drawing.c
-index 53c17c3..7fc8b1e 100644
+index 53c17c36..7fc8b1eb 100644
 --- a/sources/src/drawing.c
 +++ b/sources/src/drawing.c
 @@ -5569,3 +5569,34 @@ int isvsync(void)
