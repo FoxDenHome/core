@@ -61,7 +61,6 @@ in
   # These units wheel may start/stop without a prompt (10-wheel-services.rules on Arch).
   security.polkit.extraConfig = ''
     const WHEEL_SERVICES = {
-      "fw-fanctrl.service": true,
       "lactd.service": true,
       "openlinkhub.service": true,
     };

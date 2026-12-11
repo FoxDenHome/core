@@ -47,6 +47,5 @@
   foxDen.sleep.enable = true;
 
   hardware.amdgpu.initrd.enable = true;
-  hardware.fw-fanctrl.enable = true;
   hardware.sensor.iio.enable = true;
 }
