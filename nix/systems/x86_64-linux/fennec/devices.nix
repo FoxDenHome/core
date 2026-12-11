@@ -26,6 +26,11 @@ in
       ENV{ID_USB_INTERFACE_NUM}=="00", TAG+="systemd", SYMLINK+="rgb/icuelink"
     SUBSYSTEM=="hidraw", ENV{ID_USB_VENDOR_ID}=="0b05", ENV{ID_USB_MODEL_ID}=="1aa6", \
       TAG+="systemd", SYMLINK+="rgb/aura"
+    # Lian Li SL wireless dongle (Strimer Wireless cables): vendor bulk devices, so the USB nodes
+    SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="0416", ATTR{idProduct}=="8040", \
+      TAG+="systemd", SYMLINK+="rgb/sl-tx"
+    SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="0416", ATTR{idProduct}=="8041", \
+      TAG+="systemd", SYMLINK+="rgb/sl-rx"
   '';
 
   networking.networkmanager.unmanaged = [ "interface-name:tmfifo_net0" ];

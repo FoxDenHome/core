@@ -1,0 +1,895 @@
+diff --git a/Controllers/LianLiController/LianLiControllerDetect.cpp b/Controllers/LianLiController/LianLiControllerDetect.cpp
+index 1fda0ed..8891bb6 100644
+--- a/Controllers/LianLiController/LianLiControllerDetect.cpp
++++ b/Controllers/LianLiController/LianLiControllerDetect.cpp
+@@ -12,6 +12,7 @@
+ #include <libusb.h>
+ #include "DetectionManager.h"
+ #include "ResourceManager.h"
++#include "LogManager.h"
+ 
+ /*---------------------------------------------------------*\
+ | LianLi USB Controller specific includes                   |
+@@ -34,6 +35,11 @@
+ #include "RGBController_LianLiGAIITrinity.h"
+ #include "LianLiUniversalScreenController.h"
+ #include "RGBController_LianLiUniversalScreen.h"
++#include "LianLiSLWirelessController.h"
++#include "RGBController_LianLiSLWireless.h"
++#include <chrono>
++#include <memory>
++#include <thread>
+ 
+ /*---------------------------------------------------------*\
+ | USB vendor IDs                                            |
+@@ -324,8 +330,82 @@ DetectedControllers DetectLianLiUniversalScreen()
+     return(detected_controllers);
+ }
+ 
++/*---------------------------------------------------------*\
++| The SL wireless controller is a TX/RX pair of vendor bulk |
++| devices. Every RF device bound to it becomes a controller |
++\*---------------------------------------------------------*/
++
++static libusb_device_handle* OpenLianLiSLWirelessHalf(uint16_t pid)
++{
++    libusb_device_handle* dev = libusb_open_device_with_vid_pid(NULL, LIANLI_SL_WIRELESS_VID, pid);
++
++    if(dev == NULL)
++    {
++        return NULL;
++    }
++
++    libusb_set_auto_detach_kernel_driver(dev, 1);
++
++    if(libusb_claim_interface(dev, 0) != 0)
++    {
++        libusb_close(dev);
++        return NULL;
++    }
++
++    return dev;
++}
++
++DetectedControllers DetectLianLiSLWireless()
++{
++    DetectedControllers detected_controllers;
++
++    if(libusb_init(NULL) < 0)
++    {
++        return(detected_controllers);
++    }
++
++    libusb_device_handle* tx = OpenLianLiSLWirelessHalf(LIANLI_SL_WIRELESS_TX_PID);
++
++    if(tx == NULL)
++    {
++        return(detected_controllers);
++    }
++
++    libusb_device_handle* rx = OpenLianLiSLWirelessHalf(LIANLI_SL_WIRELESS_RX_PID);
++
++    if(rx == NULL)
++    {
++        libusb_release_interface(tx, 0);
++        libusb_close(tx);
++        return(detected_controllers);
++    }
++
++    std::shared_ptr<LianLiSLWirelessController> controller = std::make_shared<LianLiSLWirelessController>(tx, rx);
++
++    if(!controller->Init())
++    {
++        LOG_WARNING("[Lian Li SL Wireless] Master did not answer on any RF channel");
++        return(detected_controllers);
++    }
++
++    std::this_thread::sleep_for(std::chrono::milliseconds(200));
++
++    for(const LianLiSLWirelessDevice& device : controller->QueryDevices())
++    {
++        if(!device.bound_to_us || device.led_count == 0)
++        {
++            continue;
++        }
++
++        detected_controllers.push_back(new RGBController_LianLiSLWireless(controller, device));
++    }
++
++    return(detected_controllers);
++}
++
+ REGISTER_DETECTOR("Lian Li Uni Hub",                            DetectLianLiUniHub);
+ REGISTER_DETECTOR("Lian Li Universal Screen",                   DetectLianLiUniversalScreen);
++REGISTER_DETECTOR("Lian Li SL Wireless",                        DetectLianLiSLWireless);
+ 
+ REGISTER_HID_DETECTOR_IPU("Lian Li Uni Hub - SL",               DetectLianLiUniHubSL,           ENE_USB_VID,        UNI_HUB_SL_PID,           0x01,   0xFF72, 0xA1);
+ REGISTER_HID_DETECTOR_IPU("Lian Li Uni Hub - AL",               DetectLianLiUniHubAL,           ENE_USB_VID,        UNI_HUB_AL_PID,           0x01,   0xFF72, 0xA1);
+@@ -339,3 +419,4 @@ REGISTER_HID_DETECTOR_I("Lian Li GA II Trinity Performance",    DetectLianLiGAII
+ 
+ REGISTER_CUSTOM_UDEV_RULE(lianli_uni_hub, "Lian Li Uni Hub", "SUBSYSTEMS==\"usb|hidraw\", ATTRS{idVendor}==\"0cf2\", ATTRS{idProduct}==\"7750\", TAG+=\"uaccess\", TAG+=\"Lian_Li_Uni_Hub\"");
+ REGISTER_CUSTOM_UDEV_RULE(lianli_universal_screen, "Lian Li Universal Screen", "SUBSYSTEMS==\"usb|hidraw\", ATTRS{idVendor}==\"0416\", ATTRS{idProduct}==\"8050\", TAG+=\"uaccess\", TAG+=\"Lian_Li_Universal_Screen\"");
++REGISTER_CUSTOM_UDEV_RULE(lianli_sl_wireless, "Lian Li SL Wireless", "SUBSYSTEMS==\"usb\", ATTRS{idVendor}==\"0416\", ATTRS{idProduct}==\"804[01]\", TAG+=\"uaccess\", TAG+=\"Lian_Li_SL_Wireless\"");
+diff --git a/Controllers/LianLiController/LianLiSLWirelessController/LianLiSLWirelessController.cpp b/Controllers/LianLiController/LianLiSLWirelessController/LianLiSLWirelessController.cpp
+new file mode 100644
+index 0000000..d0b82d4
+--- /dev/null
++++ b/Controllers/LianLiController/LianLiSLWirelessController/LianLiSLWirelessController.cpp
+@@ -0,0 +1,474 @@
++/*---------------------------------------------------------*\
++| LianLiSLWirelessController.cpp                            |
++|                                                           |
++|   Driver for the Lian Li SL wireless controller           |
++|   (TX 0416:8040, RX 0416:8041) and the RF devices         |
++|   bound to it                                             |
++|                                                           |
++|   Protocol after the Odin implementation in               |
++|   https://github.com/chrishayen/rice (led.odin). The LED  |
++|   effect payload is compressed with tinyuz                |
++|   (https://github.com/sisong/tinyuz).                     |
++|                                                           |
++|   This file is part of the OpenRGB project                |
++|   SPDX-License-Identifier: GPL-2.0-or-later               |
++\*---------------------------------------------------------*/
++
++#include <algorithm>
++#include <chrono>
++#include <cstring>
++#include <exception>
++#include <iomanip>
++#include <sstream>
++#include <thread>
++#include "LianLiSLWirelessController.h"
++#include "LogManager.h"
++#include "tuz_enc.h"
++
++#define USB_PACKET_SIZE             64
++#define RF_PACKET_SIZE              240
++#define RF_CHUNK_SIZE               60
++#define DEVICE_ENTRY_SIZE           42
++#define LED_PAYLOAD_PER_PACKET      220
++#define USB_TIMEOUT_MS              1000
++
++#define EP_OUT                      0x01
++#define EP_IN                       0x81
++
++#define CMD_QUERY_DEVICES           0x10
++#define CMD_QUERY_MASTER            0x11
++#define CMD_RF_SEND                 0x12
++
++#define SUBCMD_SAVE_CONFIG          0x15
++#define SUBCMD_LED_EFFECT           0x20
++
++#define DEV_MAC_OFFSET              0
++#define DEV_MASTER_MAC_OFFSET       6
++#define DEV_CHANNEL_OFFSET          12
++#define DEV_RX_TYPE_OFFSET          13
++#define DEV_TYPE_OFFSET             18
++#define DEV_FAN_NUM_OFFSET          19
++#define DEV_FAN_TYPES_OFFSET        24
++#define DEV_VALIDATION_OFFSET       41
++#define DEV_VALIDATION_VALUE        0x1C
++
++#define DEFAULT_CHANNEL             8
++static const uint8_t valid_channels[] = { 1, 7, 11, 15, 17, 21, 25, 29, 31, 33, 35, 39 };
++
++/*---------------------------------------------------------*\
++| In-memory streams for tuz_compress                        |
++\*---------------------------------------------------------*/
++struct tuz_mem_input
++{
++    hpatch_TStreamInput         stream;
++    const std::vector<uint8_t>* data;
++};
++
++struct tuz_mem_output
++{
++    hpatch_TStreamOutput        stream;
++    std::vector<uint8_t>*       data;
++};
++
++static hpatch_BOOL tuz_mem_read(const hpatch_TStreamInput* stream, hpatch_StreamPos_t pos, unsigned char* out, unsigned char* out_end)
++{
++    const tuz_mem_input* self = (const tuz_mem_input*)stream->streamImport;
++    size_t n = (size_t)(out_end - out);
++
++    if(pos > self->data->size() || self->data->size() - pos < n)
++    {
++        return hpatch_FALSE;
++    }
++
++    memcpy(out, self->data->data() + pos, n);
++    return hpatch_TRUE;
++}
++
++static hpatch_BOOL tuz_mem_write(const hpatch_TStreamOutput* stream, hpatch_StreamPos_t pos, const unsigned char* data, const unsigned char* data_end)
++{
++    tuz_mem_output* self = (tuz_mem_output*)stream->streamImport;
++    size_t n = (size_t)(data_end - data);
++
++    if(self->data->size() < pos + n)
++    {
++        self->data->resize(pos + n);
++    }
++
++    memcpy(self->data->data() + pos, data, n);
++    return hpatch_TRUE;
++}
++
++static bool tuz_compress_mem(const std::vector<uint8_t>& in, std::vector<uint8_t>& out)
++{
++    tuz_mem_input input;
++    input.data                      = &in;
++    input.stream.streamImport       = &input;
++    input.stream.streamSize         = in.size();
++    input.stream.read               = tuz_mem_read;
++    input.stream._private_reserved  = NULL;
++
++    out.clear();
++
++    tuz_mem_output output;
++    output.data                     = &out;
++    output.stream.streamImport      = &output;
++    output.stream.streamSize        = tuz_maxCompressedSize(in.size());
++    output.stream.read_writed       = NULL;
++    output.stream.write             = tuz_mem_write;
++
++    try
++    {
++        hpatch_StreamPos_t size = tuz_compress(&output.stream, &input.stream, &tuz_kDefaultCompressProps);
++        out.resize((size_t)size);
++    }
++    catch(const std::exception& e)
++    {
++        LOG_ERROR("[Lian Li SL Wireless] tinyuz compression failed: %s", e.what());
++        return false;
++    }
++
++    return true;
++}
++
++LianLiSLWirelessController::LianLiSLWirelessController(libusb_device_handle* tx, libusb_device_handle* rx)
++{
++    tx_dev          = tx;
++    rx_dev          = rx;
++    active_channel  = DEFAULT_CHANNEL;
++    fw_version      = 0;
++    memset(master_mac, 0, sizeof(master_mac));
++}
++
++LianLiSLWirelessController::~LianLiSLWirelessController()
++{
++    libusb_release_interface(tx_dev, 0);
++    libusb_close(tx_dev);
++    libusb_release_interface(rx_dev, 0);
++    libusb_close(rx_dev);
++}
++
++std::string LianLiSLWirelessController::MACToString(const lianli_sl_mac mac)
++{
++    std::stringstream ss;
++
++    for(int i = 0; i < 6; i++)
++    {
++        if(i > 0)
++        {
++            ss << ":";
++        }
++        ss << std::hex << std::setfill('0') << std::setw(2) << (int)mac[i];
++    }
++
++    return(ss.str());
++}
++
++std::string LianLiSLWirelessController::GetMasterMAC()
++{
++    return(MACToString(master_mac));
++}
++
++uint16_t LianLiSLWirelessController::GetFirmwareVersion()
++{
++    return(fw_version);
++}
++
++bool LianLiSLWirelessController::Init()
++{
++    std::lock_guard<std::mutex> lock(dev_mutex);
++
++    if(QueryMaster(DEFAULT_CHANNEL))
++    {
++        active_channel = DEFAULT_CHANNEL;
++        return true;
++    }
++
++    for(uint8_t channel : valid_channels)
++    {
++        if(QueryMaster(channel))
++        {
++            active_channel = channel;
++            return true;
++        }
++    }
++
++    return false;
++}
++
++bool LianLiSLWirelessController::QueryMaster(uint8_t channel)
++{
++    uint8_t buf[USB_PACKET_SIZE];
++    int     transferred = 0;
++
++    memset(buf, 0, sizeof(buf));
++    buf[0] = CMD_QUERY_MASTER;
++    buf[1] = channel;
++
++    if(libusb_bulk_transfer(tx_dev, EP_OUT, buf, sizeof(buf), &transferred, USB_TIMEOUT_MS) != 0)
++    {
++        return false;
++    }
++
++    memset(buf, 0, sizeof(buf));
++    if(libusb_bulk_transfer(tx_dev, EP_IN, buf, sizeof(buf), &transferred, USB_TIMEOUT_MS) != 0
++    || transferred < 13
++    || buf[0] != CMD_QUERY_MASTER)
++    {
++        return false;
++    }
++
++    memcpy(master_mac, &buf[1], 6);
++    fw_version = (uint16_t)((buf[11] << 8) | buf[12]);
++
++    return true;
++}
++
++std::vector<LianLiSLWirelessDevice> LianLiSLWirelessController::QueryDevices()
++{
++    std::lock_guard<std::mutex>         lock(dev_mutex);
++    std::vector<LianLiSLWirelessDevice> devices;
++
++    /*-----------------------------------------------------*\
++    | The first answer is sometimes prefixed or out of      |
++    | order, so retry                                       |
++    \*-----------------------------------------------------*/
++    for(int attempt = 0; attempt < 3; attempt++)
++    {
++        devices.clear();
++
++        if(QueryDevicesOnce(devices))
++        {
++            break;
++        }
++    }
++
++    return(devices);
++}
++
++bool LianLiSLWirelessController::QueryDevicesOnce(std::vector<LianLiSLWirelessDevice>& out)
++{
++    uint8_t query[USB_PACKET_SIZE];
++    uint8_t buf[USB_PACKET_SIZE * 4];
++    int     transferred = 0;
++
++    memset(query, 0, sizeof(query));
++    query[0] = CMD_QUERY_DEVICES;
++    query[1] = 1;
++
++    if(libusb_bulk_transfer(rx_dev, EP_OUT, query, sizeof(query), &transferred, USB_TIMEOUT_MS) != 0)
++    {
++        return false;
++    }
++
++    memset(buf, 0, sizeof(buf));
++    if(libusb_bulk_transfer(rx_dev, EP_IN, buf, sizeof(buf), &transferred, USB_TIMEOUT_MS) != 0
++    || transferred < 4
++    || buf[0] != CMD_QUERY_DEVICES)
++    {
++        return false;
++    }
++
++    int num    = buf[1];
++    int offset = 4;
++
++    for(int i = 0; i < num && offset + DEVICE_ENTRY_SIZE <= transferred; i++, offset += DEVICE_ENTRY_SIZE)
++    {
++        const uint8_t* entry = &buf[offset];
++
++        if(entry[DEV_VALIDATION_OFFSET] != DEV_VALIDATION_VALUE)
++        {
++            continue;
++        }
++
++        LianLiSLWirelessDevice dev;
++        memcpy(dev.mac,        &entry[DEV_MAC_OFFSET],        6);
++        memcpy(dev.master_mac, &entry[DEV_MASTER_MAC_OFFSET], 6);
++        memcpy(dev.fan_types,  &entry[DEV_FAN_TYPES_OFFSET],  4);
++        dev.channel     = entry[DEV_CHANNEL_OFFSET];
++        dev.rx_type     = entry[DEV_RX_TYPE_OFFSET];
++        dev.fan_num     = entry[DEV_FAN_NUM_OFFSET];
++        dev.dev_type    = (dev.fan_num > 0) ? dev.fan_types[0] : entry[DEV_TYPE_OFFSET];
++        dev.bound_to_us = (memcmp(dev.master_mac, master_mac, 6) == 0);
++
++        /*-------------------------------------------------*\
++        | The master sometimes lists itself                 |
++        \*-------------------------------------------------*/
++        if(memcmp(dev.mac, master_mac, 6) == 0)
++        {
++            continue;
++        }
++
++        switch(dev.dev_type)
++        {
++            case LIANLI_SL_WIRELESS_TYPE_STRIMER_3PCIE:
++                dev.led_count = 29 * 6;
++                break;
++
++            case LIANLI_SL_WIRELESS_TYPE_STRIMER_ATX:
++                dev.led_count = 22 * 6;
++                break;
++
++            default:
++                {
++                    unsigned int leds_per_fan = 40;
++
++                    for(uint8_t fan_type : dev.fan_types)
++                    {
++                        if(fan_type >= LIANLI_SL_WIRELESS_TYPE_TL_V2_FAN)
++                        {
++                            leds_per_fan = 26;
++                            break;
++                        }
++                    }
++
++                    dev.led_count = (uint8_t)(leds_per_fan * dev.fan_num);
++                }
++                break;
++        }
++
++        out.push_back(dev);
++    }
++
++    return true;
++}
++
++/*---------------------------------------------------------*\
++| An RF packet is 240 bytes, sent as 4 USB packets of 64:   |
++| 0x10, sequence, channel, RX type and 60 bytes of payload  |
++\*---------------------------------------------------------*/
++bool LianLiSLWirelessController::SendRFPacket(const uint8_t* data, uint8_t channel, uint8_t rx_type)
++{
++    uint8_t usb_buf[USB_PACKET_SIZE];
++    int     transferred = 0;
++
++    for(int seq = 0; seq < RF_PACKET_SIZE / RF_CHUNK_SIZE; seq++)
++    {
++        memset(usb_buf, 0, sizeof(usb_buf));
++        usb_buf[0] = 0x10;
++        usb_buf[1] = (uint8_t)seq;
++        usb_buf[2] = channel;
++        usb_buf[3] = rx_type;
++        memcpy(&usb_buf[4], &data[seq * RF_CHUNK_SIZE], RF_CHUNK_SIZE);
++
++        if(libusb_bulk_transfer(tx_dev, EP_OUT, usb_buf, sizeof(usb_buf), &transferred, USB_TIMEOUT_MS) != 0)
++        {
++            return false;
++        }
++
++        std::this_thread::sleep_for(std::chrono::microseconds(500));
++    }
++
++    return true;
++}
++
++bool LianLiSLWirelessController::SendRFPacketRepeat(const uint8_t* data, uint8_t channel, uint8_t rx_type, int repeats, unsigned int sleep_ms)
++{
++    for(int i = 0; i < repeats; i++)
++    {
++        if(!SendRFPacket(data, channel, rx_type))
++        {
++            return false;
++        }
++
++        std::this_thread::sleep_for(std::chrono::milliseconds(sleep_ms));
++    }
++
++    return true;
++}
++
++bool LianLiSLWirelessController::SetLEDEffect(const LianLiSLWirelessDevice& dev, const std::vector<uint8_t>& rgb_data, uint16_t frame_count, uint16_t interval)
++{
++    std::vector<uint8_t> compressed;
++
++    if(!tuz_compress_mem(rgb_data, compressed))
++    {
++        return false;
++    }
++
++    size_t  total_packets = (compressed.size() + LED_PAYLOAD_PER_PACKET - 1) / LED_PAYLOAD_PER_PACKET;
++    uint8_t meta[RF_PACKET_SIZE];
++
++    if(total_packets + 1 > 0xFF)
++    {
++        LOG_ERROR("[Lian Li SL Wireless] LED effect too large (%zu bytes compressed)", compressed.size());
++        return false;
++    }
++
++    /*-----------------------------------------------------*\
++    | The effect index tells effects apart: the time in ms  |
++    \*-----------------------------------------------------*/
++    uint32_t effect_index = (uint32_t)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
++    uint32_t clen         = (uint32_t)compressed.size();
++
++    memset(meta, 0, sizeof(meta));
++    meta[0]  = CMD_RF_SEND;
++    meta[1]  = SUBCMD_LED_EFFECT;
++    memcpy(&meta[2], dev.mac,        6);
++    memcpy(&meta[8], dev.master_mac, 6);
++    meta[14] = (uint8_t)(effect_index >> 24);
++    meta[15] = (uint8_t)(effect_index >> 16);
++    meta[16] = (uint8_t)(effect_index >> 8);
++    meta[17] = (uint8_t)(effect_index);
++    meta[18] = 0;
++    meta[19] = (uint8_t)(total_packets + 1);
++    meta[20] = (uint8_t)(clen >> 24);
++    meta[21] = (uint8_t)(clen >> 16);
++    meta[22] = (uint8_t)(clen >> 8);
++    meta[23] = (uint8_t)(clen);
++    meta[25] = (uint8_t)(frame_count >> 8);
++    meta[26] = (uint8_t)(frame_count);
++    meta[27] = dev.led_count;
++    meta[32] = (uint8_t)(interval >> 8);
++    meta[33] = (uint8_t)(interval);
++    meta[35] = (uint8_t)(interval >> 8);
++    meta[36] = (uint8_t)(interval);
++    meta[37] = 1;   /* isOuterMatchMax  */
++    meta[39] = 1;   /* total_sub_frame  */
++
++    std::lock_guard<std::mutex> lock(dev_mutex);
++
++    if(!SendRFPacketRepeat(meta, dev.channel, dev.rx_type, 4, 20))
++    {
++        return false;
++    }
++
++    for(size_t pkt_idx = 1; pkt_idx <= total_packets; pkt_idx++)
++    {
++        uint8_t data[RF_PACKET_SIZE];
++        size_t  offset = (pkt_idx - 1) * LED_PAYLOAD_PER_PACKET;
++        size_t  chunk  = std::min((size_t)LED_PAYLOAD_PER_PACKET, compressed.size() - offset);
++
++        memcpy(data, meta, 18);
++        memset(&data[18], 0, sizeof(data) - 18);
++        data[18] = (uint8_t)pkt_idx;
++        data[19] = (uint8_t)(total_packets + 1);
++        memcpy(&data[20], &compressed[offset], chunk);
++
++        if(!SendRFPacket(data, dev.channel, dev.rx_type))
++        {
++            return false;
++        }
++    }
++
++    return true;
++}
++
++/*---------------------------------------------------------*\
++| Broadcast: every device bound to us writes its current    |
++| effect to flash                                           |
++\*---------------------------------------------------------*/
++bool LianLiSLWirelessController::SaveConfig(uint8_t channel)
++{
++    uint8_t pkt[RF_PACKET_SIZE];
++
++    memset(pkt, 0, sizeof(pkt));
++    pkt[0] = CMD_RF_SEND;
++    pkt[1] = SUBCMD_SAVE_CONFIG;
++    memset(&pkt[2], 0xFF, 6);
++    memcpy(&pkt[8], master_mac, 6);
++    pkt[14] = 0xFF;
++
++    std::lock_guard<std::mutex> lock(dev_mutex);
++
++    return SendRFPacketRepeat(pkt, channel, 0xFF, 3, 200);
++}
+diff --git a/Controllers/LianLiController/LianLiSLWirelessController/LianLiSLWirelessController.h b/Controllers/LianLiController/LianLiSLWirelessController/LianLiSLWirelessController.h
+new file mode 100644
+index 0000000..202b49a
+--- /dev/null
++++ b/Controllers/LianLiController/LianLiSLWirelessController/LianLiSLWirelessController.h
+@@ -0,0 +1,89 @@
++/*---------------------------------------------------------*\
++| LianLiSLWirelessController.h                              |
++|                                                           |
++|   Driver for the Lian Li SL wireless controller           |
++|   (TX 0416:8040, RX 0416:8041) and the RF devices         |
++|   bound to it                                             |
++|                                                           |
++|   This file is part of the OpenRGB project                |
++|   SPDX-License-Identifier: GPL-2.0-or-later               |
++\*---------------------------------------------------------*/
++
++#pragma once
++
++#include <cstdint>
++#include <mutex>
++#include <string>
++#include <vector>
++#include <libusb.h>
++
++#define LIANLI_SL_WIRELESS_VID                  0x0416
++#define LIANLI_SL_WIRELESS_TX_PID               0x8040
++#define LIANLI_SL_WIRELESS_RX_PID               0x8041
++
++/*---------------------------------------------------------*\
++| Device types, as reported in an RF device entry           |
++\*---------------------------------------------------------*/
++enum
++{
++    LIANLI_SL_WIRELESS_TYPE_STRIMER_ATX         = 2,
++    LIANLI_SL_WIRELESS_TYPE_STRIMER_3PCIE       = 3,
++    LIANLI_SL_WIRELESS_TYPE_TL_V2_FAN           = 28,
++};
++
++typedef uint8_t lianli_sl_mac[6];
++
++struct LianLiSLWirelessDevice
++{
++    lianli_sl_mac   mac;
++    lianli_sl_mac   master_mac;
++    uint8_t         channel;
++    uint8_t         rx_type;
++    uint8_t         dev_type;
++    uint8_t         fan_num;
++    uint8_t         fan_types[4];
++    uint8_t         led_count;
++    bool            bound_to_us;
++};
++
++class LianLiSLWirelessController
++{
++public:
++    LianLiSLWirelessController(libusb_device_handle* tx, libusb_device_handle* rx);
++    ~LianLiSLWirelessController();
++
++    /*-----------------------------------------------------*\
++    | Finds the master on one of the RF channels, false     |
++    | when it doesn't answer on any                         |
++    \*-----------------------------------------------------*/
++    bool                                Init();
++
++    std::vector<LianLiSLWirelessDevice> QueryDevices();
++
++    /*-----------------------------------------------------*\
++    | rgb_data holds frame_count frames of led_count R,G,B  |
++    | triplets                                              |
++    \*-----------------------------------------------------*/
++    bool                                SetLEDEffect(const LianLiSLWirelessDevice& dev, const std::vector<uint8_t>& rgb_data, uint16_t frame_count, uint16_t interval);
++    bool                                SaveConfig(uint8_t channel);
++
++    std::string                         GetMasterMAC();
++    uint16_t                            GetFirmwareVersion();
++
++    static std::string                  MACToString(const lianli_sl_mac mac);
++
++private:
++    libusb_device_handle*               tx_dev;
++    libusb_device_handle*               rx_dev;
++    std::mutex                          dev_mutex;
++
++    lianli_sl_mac                       master_mac;
++    uint8_t                             active_channel;
++    uint16_t                            fw_version;
++
++    bool                                QueryMaster(uint8_t channel);
++    bool                                QueryDevicesOnce(std::vector<LianLiSLWirelessDevice>& out);
++
++    bool                                SendRFPacket(const uint8_t* data, uint8_t channel, uint8_t rx_type);
++    bool                                SendRFPacketRepeat(const uint8_t* data, uint8_t channel, uint8_t rx_type, int repeats, unsigned int sleep_ms);
++};
+diff --git a/Controllers/LianLiController/LianLiSLWirelessController/RGBController_LianLiSLWireless.cpp b/Controllers/LianLiController/LianLiSLWirelessController/RGBController_LianLiSLWireless.cpp
+new file mode 100644
+index 0000000..1f23deb
+--- /dev/null
++++ b/Controllers/LianLiController/LianLiSLWirelessController/RGBController_LianLiSLWireless.cpp
+@@ -0,0 +1,136 @@
++/*---------------------------------------------------------*\
++| RGBController_LianLiSLWireless.cpp                        |
++|                                                           |
++|   RGBController for an RF device bound to a Lian Li SL    |
++|   wireless controller                                     |
++|                                                           |
++|   This file is part of the OpenRGB project                |
++|   SPDX-License-Identifier: GPL-2.0-or-later               |
++\*---------------------------------------------------------*/
++
++#include "RGBController_LianLiSLWireless.h"
++
++/**------------------------------------------------------------------*\
++    @name Lian Li SL Wireless
++    @category LEDStrip
++    @type USB
++    @save :white_check_mark:
++    @direct :rotating_light:
++    @effects :x:
++    @detectors DetectLianLiSLWireless
++    @comment Every update sends the whole strip over RF as a compressed
++        effect, which takes ~100ms. Only the Strimer Wireless cables
++        have been tested; fans use the LED counts of the reference
++        implementation.
++\*-------------------------------------------------------------------*/
++
++/*---------------------------------------------------------*\
++| A static effect: llcontrol sends 2 identical frames 100ms |
++| apart, which the Strimer Wireless cables are known to     |
++| take                                                      |
++\*---------------------------------------------------------*/
++#define LIANLI_SL_WIRELESS_FRAMES       2
++#define LIANLI_SL_WIRELESS_INTERVAL     100
++
++RGBController_LianLiSLWireless::RGBController_LianLiSLWireless(std::shared_ptr<LianLiSLWirelessController> controller_ptr, const LianLiSLWirelessDevice& device_info)
++{
++    controller          = controller_ptr;
++    device              = device_info;
++
++    vendor              = "Lian Li";
++    location            = "RF: " + controller->GetMasterMAC();
++    serial              = LianLiSLWirelessController::MACToString(device.mac);
++
++    switch(device.dev_type)
++    {
++        case LIANLI_SL_WIRELESS_TYPE_STRIMER_ATX:
++            name        = "Lian Li Strimer Wireless 24-Pin";
++            type        = DEVICE_TYPE_LEDSTRIP;
++            break;
++
++        case LIANLI_SL_WIRELESS_TYPE_STRIMER_3PCIE:
++            name        = "Lian Li Strimer Wireless 3x8-Pin";
++            type        = DEVICE_TYPE_LEDSTRIP;
++            break;
++
++        default:
++            name        = "Lian Li SL Wireless Fans";
++            type        = DEVICE_TYPE_COOLER;
++            break;
++    }
++
++    description         = "Lian Li SL Wireless Device";
++
++    mode Direct;
++    Direct.name         = "Direct";
++    Direct.value        = 0;
++    Direct.flags        = MODE_FLAG_HAS_PER_LED_COLOR | MODE_FLAG_MANUAL_SAVE;
++    Direct.color_mode   = MODE_COLORS_PER_LED;
++    modes.push_back(Direct);
++
++    SetupZones();
++}
++
++RGBController_LianLiSLWireless::~RGBController_LianLiSLWireless()
++{
++    Shutdown();
++}
++
++void RGBController_LianLiSLWireless::SetupZones()
++{
++    zone new_zone;
++    new_zone.name       = name;
++    new_zone.type       = ZONE_TYPE_LINEAR;
++    new_zone.leds_min   = device.led_count;
++    new_zone.leds_max   = device.led_count;
++    new_zone.leds_count = device.led_count;
++    zones.push_back(new_zone);
++
++    for(unsigned int led_idx = 0; led_idx < device.led_count; led_idx++)
++    {
++        led new_led;
++        new_led.name    = "LED " + std::to_string(led_idx);
++        new_led.value   = led_idx;
++        leds.push_back(new_led);
++    }
++
++    SetupColors();
++}
++
++void RGBController_LianLiSLWireless::DeviceUpdateLEDs()
++{
++    std::vector<uint8_t> rgb_data;
++    rgb_data.reserve(LIANLI_SL_WIRELESS_FRAMES * colors.size() * 3);
++
++    for(unsigned int frame = 0; frame < LIANLI_SL_WIRELESS_FRAMES; frame++)
++    {
++        for(RGBColor color : colors)
++        {
++            rgb_data.push_back(RGBGetRValue(color));
++            rgb_data.push_back(RGBGetGValue(color));
++            rgb_data.push_back(RGBGetBValue(color));
++        }
++    }
++
++    controller->SetLEDEffect(device, rgb_data, LIANLI_SL_WIRELESS_FRAMES, LIANLI_SL_WIRELESS_INTERVAL);
++}
++
++void RGBController_LianLiSLWireless::DeviceUpdateZoneLEDs(int /*zone*/)
++{
++    DeviceUpdateLEDs();
++}
++
++void RGBController_LianLiSLWireless::DeviceUpdateSingleLED(int /*led*/)
++{
++    DeviceUpdateLEDs();
++}
++
++void RGBController_LianLiSLWireless::DeviceUpdateMode()
++{
++    DeviceUpdateLEDs();
++}
++
++void RGBController_LianLiSLWireless::DeviceSaveMode()
++{
++    controller->SaveConfig(device.channel);
++}
+diff --git a/Controllers/LianLiController/LianLiSLWirelessController/RGBController_LianLiSLWireless.h b/Controllers/LianLiController/LianLiSLWirelessController/RGBController_LianLiSLWireless.h
+new file mode 100644
+index 0000000..4c20ab5
+--- /dev/null
++++ b/Controllers/LianLiController/LianLiSLWirelessController/RGBController_LianLiSLWireless.h
+@@ -0,0 +1,35 @@
++/*---------------------------------------------------------*\
++| RGBController_LianLiSLWireless.h                          |
++|                                                           |
++|   RGBController for an RF device bound to a Lian Li SL    |
++|   wireless controller                                     |
++|                                                           |
++|   This file is part of the OpenRGB project                |
++|   SPDX-License-Identifier: GPL-2.0-or-later               |
++\*---------------------------------------------------------*/
++
++#pragma once
++
++#include <memory>
++#include "LianLiSLWirelessController.h"
++#include "RGBController.h"
++
++class RGBController_LianLiSLWireless : public RGBController
++{
++public:
++    RGBController_LianLiSLWireless(std::shared_ptr<LianLiSLWirelessController> controller_ptr, const LianLiSLWirelessDevice& device_info);
++    ~RGBController_LianLiSLWireless();
++
++    void SetupZones();
++
++    void DeviceUpdateLEDs();
++    void DeviceUpdateZoneLEDs(int zone);
++    void DeviceUpdateSingleLED(int led);
++
++    void DeviceUpdateMode();
++    void DeviceSaveMode();
++
++private:
++    std::shared_ptr<LianLiSLWirelessController> controller;
++    LianLiSLWirelessDevice                      device;
++};
+diff --git a/OpenRGB.pro b/OpenRGB.pro
+index 4ab5a3c..b625535 100644
+--- a/OpenRGB.pro
++++ b/OpenRGB.pro
+@@ -130,6 +130,20 @@ CONTROLLER_CPP         -= $$CONTROLLER_CPP_MACOS
+ 
+ HID_HOTPLUG_ENABLED = "false"
+ 
++#-----------------------------------------------------------------------------------------------#
++# tinyuz encoder (and the parts of HDiffPatch it uses), for the Lian Li SL wireless controller  #
++# https://github.com/sisong/tinyuz, https://github.com/sisong/HDiffPatch                        #
++#-----------------------------------------------------------------------------------------------#
++DEFINES += _IS_USED_MULTITHREAD=0
++INCLUDEPATH += dependencies/tinyuz/compress
++SOURCES +=                                                                                      \
++    dependencies/tinyuz/compress/tuz_enc.cpp                                                    \
++    dependencies/tinyuz/compress/tuz_enc_private/tuz_enc_clip.cpp                               \
++    dependencies/tinyuz/compress/tuz_enc_private/tuz_enc_code.cpp                               \
++    dependencies/tinyuz/compress/tuz_enc_private/tuz_enc_match.cpp                              \
++    dependencies/tinyuz/compress/tuz_enc_private/tuz_sstring.cpp                                \
++    dependencies/HDiffPatch/libHDiffPatch/HDiff/private_diff/libdivsufsort/divsufsort.cpp
++
+ #-----------------------------------------------------------------------------------------------#
+ # OpenRGB Common                                                                                #
+ #-----------------------------------------------------------------------------------------------#
