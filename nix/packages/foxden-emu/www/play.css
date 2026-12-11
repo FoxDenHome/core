@@ -94,6 +94,10 @@ button:disabled, select:disabled {
   height: 100%;
   outline: none;
 }
+/* The Amiga's pointer stands in for ours while it follows it (play.js) */
+#screen.amiga-pointer {
+  cursor: none;
+}
 
 .overlay {
   position: absolute;

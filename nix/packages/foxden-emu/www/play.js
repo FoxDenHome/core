@@ -628,6 +628,10 @@ async function start(game) {
         style: { width: '100%', height: '100%', backgroundColor: 'black' },
         resolveCoreJs: (core) => new URL(`cores/${core}_libretro.js?v=${CACHE_KEY}`, import.meta.url).href,
         resolveCoreWasm: (core) => new URL(`cores/${core}_libretro.wasm?v=${CACHE_KEY}`, import.meta.url).href,
+        // Drive sounds from the start: the toggle can only reach the core once it runs
+        retroarchCoreConfig: hasPuaeControls()
+            ? { puae_floppy_sound: String(drivesOn() ? DRIVE_VOLUME_ON : DRIVE_VOLUME_OFF) }
+            : {},
         retroarchConfig: {
             // F1 is our help; RetroArch's menu would only confuse (nothing in it persists)
             input_menu_toggle: 'nul',
@@ -641,12 +645,74 @@ async function start(game) {
     window.foxdenEmu = emu; // for poking at it from the console
     recordRecent();
     setupDisks(game.disks || []);
+    if (hasPuaeControls()) {
+        setupPuaeControls();
+    }
     $('overlay').hidden = true;
     for (const id of ['btn-save', 'btn-load', 'btn-pause', 'btn-reset', 'slot']) {
         $(id).disabled = false;
     }
     canvas.focus();
     setInterval(saveSram, SRAM_INTERVAL_MS);
+}
+
+/* ---------- Mouse and drive sounds (Amiga) ---------- */
+
+// The Amiga only counts how far the mouse moves. "follow": PUAE steers the Amiga's
+// pointer (hardware sprite 0, which Workbench and most games use) to ours and ours hides
+// while it does (patches/puae-foxden.patch). "capture", for games that draw their own
+// pointer: clicking the game hands it the mouse (pointer lock), Esc takes it back.
+const MOUSE_KEY = 'foxden-emu-amiga-mouse';
+const DRIVES_KEY = 'foxden-emu-amiga-drives';
+// PUAE's floppy volume (puae_floppy_sound): 100 is mute, its default 80 plays them at 20%
+const DRIVE_VOLUME_ON = 80;
+const DRIVE_VOLUME_OFF = 100;
+
+const hasPuaeControls = () => system?.core === 'puae';
+const mouseFollows = () => localStorage.getItem(MOUSE_KEY) !== 'capture';
+const drivesOn = () => localStorage.getItem(DRIVES_KEY) !== '0';
+// The core's own functions (package.nix exportedFunctions)
+const puae = () => emu?.getEmscripten().Module;
+
+function applyMouseMode() {
+    const follow = mouseFollows();
+    $('btn-mouse').textContent = follow ? 'Mouse: follow' : 'Mouse: capture';
+    puae()?._foxden_set_mouse_absolute(follow ? 1 : 0);
+    if (follow && document.pointerLockElement === canvas) {
+        document.exitPointerLock();
+    }
+}
+
+function applyDriveSounds() {
+    const on = drivesOn();
+    $('btn-drives').setAttribute('aria-pressed', String(on));
+    puae()?._foxden_set_floppy_volume(on ? DRIVE_VOLUME_ON : DRIVE_VOLUME_OFF);
+}
+
+function setupPuaeControls() {
+    $('btn-mouse').hidden = false;
+    $('btn-drives').hidden = false;
+    $('btn-mouse').addEventListener('click', () => {
+        localStorage.setItem(MOUSE_KEY, mouseFollows() ? 'capture' : 'follow');
+        applyMouseMode();
+        toast(mouseFollows() ? 'The Amiga pointer follows yours' : 'Click the game to capture the mouse, Esc to let go');
+    });
+    $('btn-drives').addEventListener('click', () => {
+        localStorage.setItem(DRIVES_KEY, drivesOn() ? '0' : '1');
+        applyDriveSounds();
+    });
+    canvas.addEventListener('mousedown', () => {
+        if (!mouseFollows() && document.pointerLockElement !== canvas) {
+            // A promise in Chrome, nothing in Firefox
+            canvas.requestPointerLock()?.catch?.(() => {});
+        }
+    });
+    // Ours hides only while the core finds the Amiga's to steer
+    setInterval(() => {
+        canvas.classList.toggle('amiga-pointer', mouseFollows() && !!puae()?._foxden_mouse_tracking());
+    }, 100);
+    applyMouseMode();
+    applyDriveSounds();
 }
 
 /* ---------- Disks (Amiga) ---------- */

@@ -105,6 +105,8 @@ let
       cmakeFlags ? [ ],
       patches ? [ ],
       postPatch ? "",
+      # The core's own functions for the page to call (Module._<name>)
+      exportedFunctions ? [ ],
     }:
     pkgs.stdenvNoCC.mkDerivation {
       pname = "libretro-${name}-emscripten";
@@ -149,6 +151,11 @@ let
         cp -r --preserve=timestamps ${retroarch} retroarch
         chmod -R u+w retroarch
         cp "$core" retroarch/libretro_emscripten.a
+        ${lib.optionalString (exportedFunctions != [ ]) ''
+          substituteInPlace retroarch/Makefile.emscripten --replace-fail \
+            'EXPORTED_FUNCTIONS = _main,' \
+            'EXPORTED_FUNCTIONS = _main,${lib.concatMapStrings (f: "_${f},") exportedFunctions}'
+        ''}
         # em++: the Emscripten of libretro's buildbot (3.1.x) linked C++ cores' libc++
         # with emcc too; since 6.0.6 that takes em++ (or -sDEFAULT_TO_CXX)
         emmake make -C retroarch -f Makefile.emscripten -j$NIX_BUILD_CORES LIBRETRO=${name} LD=em++ \

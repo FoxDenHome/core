@@ -1,0 +1,199 @@
+diff --git a/libretro/libretro-core.c b/libretro/libretro-core.c
+index 0f6797e..dd65281 100644
+--- a/libretro/libretro-core.c
++++ b/libretro/libretro-core.c
+@@ -8928,3 +8928,15 @@ void retro_cheat_set(unsigned index, bool enabled, const char *code)
+    (void)enabled;
+    (void)code;
+ }
++
++/* FoxDen: the web player's drive sound toggle (foxden-emu play.js). RetroArch's web build
++ * can't change core options while a game runs, so it sets the volume here: 100 is mute,
++ * 0 loudest, as puae_floppy_sound, which sets it at start. */
++void foxden_set_floppy_volume(int volume)
++{
++   if (!libretro_runloop_active)
++      return;
++   for (unsigned i = 0; i < MAX_FLOPPY_DRIVES; i++)
++      changed_prefs.dfxclickvolume_disk[i] = volume;
++   set_config_changed();
++}
+diff --git a/libretro/libretro-mapper.c b/libretro/libretro-mapper.c
+index 70df187..b25fb3e 100644
+--- a/libretro/libretro-mapper.c
++++ b/libretro/libretro-mapper.c
+@@ -85,6 +85,97 @@ unsigned int turbo_pulse = 6;
+ unsigned int turbo_state[RETRO_DEVICES] = {0};
+ unsigned int turbo_toggle[RETRO_DEVICES] = {0};
+ 
++/* FoxDen: absolute mouse, for the web player (foxden-emu play.js, which calls the
++ * functions below). The Amiga only counts mouse movement, so this steers it: each frame
++ * it compares where the host pointer is over the picture with where the Amiga's pointer
++ * (sprite 0, drawing.c) was drawn, and sends the movement that closes the gap. The game
++ * only moves its pointer a frame or two later, so movement sent but not yet seen
++ * (inflight) counts as done. Without sprite 0 on screen, the physical mouse moves it as
++ * usual. */
++extern bool foxden_sprite0_take(int *x, int *y, int *xscale, int *yscale);
++
++static bool foxden_absolute = false;
++static bool foxden_tracking = false;
++static bool foxden_have_last = false;
++static int foxden_last[2], foxden_inflight[2], foxden_idle[2];
++
++void foxden_set_mouse_absolute(int on)
++{
++   foxden_absolute = !!on;
++   foxden_have_last = false;
++   foxden_inflight[0] = foxden_inflight[1] = 0;
++}
++
++/* Whether the absolute mouse is steering the pointer: the player hides the host's then */
++int foxden_mouse_tracking(void)
++{
++   return foxden_absolute && foxden_tracking;
++}
++
++/* Movement still expected from what was sent, less what the pointer moved */
++static int foxden_settle(int inflight, int moved)
++{
++   if (inflight > 0)
++      return moved >= inflight ? 0 : (moved > 0 ? inflight - moved : inflight);
++   if (inflight < 0)
++      return moved <= inflight ? 0 : (moved < 0 ? inflight - moved : inflight);
++   return 0;
++}
++
++static bool foxden_mouse_step(int16_t *dx, int16_t *dy)
++{
++   int s[2], scale[2], target[2], i;
++   bool seen = foxden_sprite0_take(&s[0], &s[1], &scale[0], &scale[1]);
++
++   foxden_tracking = foxden_absolute && seen && !retro_vkbd;
++   if (!foxden_tracking)
++   {
++      foxden_have_last = false;
++      foxden_inflight[0] = foxden_inflight[1] = 0;
++      return false;
++   }
++
++   if (foxden_have_last)
++      for (i = 0; i < 2; i++)
++      {
++         int d = s[i] - foxden_last[i];
++         foxden_inflight[i] = foxden_settle(foxden_inflight[i], d);
++         /* What the game didn't take (its pointer at an edge, a game that limits how
++          * fast it moves, a sprite 0 that isn't the pointer) is not coming: once the
++          * pointer stops short for a couple of frames, send the rest again */
++         if (d || !foxden_inflight[i])
++            foxden_idle[i] = 0;
++         else if (++foxden_idle[i] > 2)
++         {
++            foxden_inflight[i] = 0;
++            foxden_idle[i] = 0;
++         }
++      }
++   foxden_last[0] = s[0];
++   foxden_last[1] = s[1];
++   foxden_have_last = true;
++
++   if (input_state_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_IS_OFFSCREEN))
++      return true;
++   target[0] = (int)((input_state_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_X) + 0x7fff) * retrow_crop / 0xffff + retrox_crop);
++   target[1] = (int)((input_state_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_Y) + 0x7fff) * retroh_crop / 0xffff + retroy_crop);
++
++   for (i = 0; i < 2; i++)
++   {
++      int gap = target[i] - s[i] - foxden_inflight[i];
++      /* Most of the gap at once: Workbench speeds up fast moves, so all of it overshoots */
++      int counts = gap * 3 / 4 / scale[i];
++      if (!counts && (gap >= scale[i] || gap <= -scale[i]))
++         counts = gap > 0 ? 1 : -1;
++      foxden_inflight[i] += counts * scale[i];
++      if (i == 0)
++         *dx = counts;
++      else
++         *dy = counts;
++   }
++   return true;
++}
++
+ int retro_ui_get_pointer_state(uint8_t port, int *px, int *py, uint8_t *pb)
+ {
+    int joyport_pointer_color = opt_joyport_pointer_color;
+@@ -2158,10 +2249,13 @@ void retro_poll_event()
+       }
+    }
+ 
++   /* FoxDen: the absolute mouse moves the first mouse in place of the physical one */
++   bool foxden_steered = foxden_mouse_step(&retro_mouse_x[0], &retro_mouse_y[0]);
++
+    /* Real mouse movement only when virtual keyboard hidden */
+    if (!retro_vkbd)
+    {
+-      if (opt_physicalmouse > 0 && !retro_mouse_x[0] && !retro_mouse_y[0])
++      if (opt_physicalmouse > 0 && !foxden_steered && !retro_mouse_x[0] && !retro_mouse_y[0])
+       {
+          int phys_mouse_x = input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_X);
+          int phys_mouse_y = input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_Y);
+diff --git a/sources/src/custom.c b/sources/src/custom.c
+index 06b3f9c..cc6c603 100644
+--- a/sources/src/custom.c
++++ b/sources/src/custom.c
+@@ -146,6 +146,7 @@ static bool lof_lastline, lof_prev_lastline;
+ static int lol, lol_prev;
+ static bool linetoggle;
+ static int next_lineno;
++extern void foxden_sprite0_record(int sprxp, int lineno);
+ static int linear_vpos;
+ static enum nln_how nextline_how;
+ static int lof_changed = 0, lof_changing = 0, interlace_changed = 0;
+@@ -6066,6 +6067,10 @@ static void decide_sprites_3(int hpos, bool quick, bool halfcycle/* = false*/)
+ 				s->datb[0] &= 0x7fff;
+ 			}
+ 
++			// FoxDen: where sprite 0 (the mouse pointer) is, for the absolute mouse
++			if (nr == 0) {
++				foxden_sprite0_record(posns[i], next_lineno);
++			}
+ 			record_sprite(nr, posns[i], s->data, s->datb, s->ctl);
+ 
+ 			/* get left and right sprite edge if brdsprt enabled */
+diff --git a/sources/src/drawing.c b/sources/src/drawing.c
+index 53c17c3..7fc8b1e 100644
+--- a/sources/src/drawing.c
++++ b/sources/src/drawing.c
+@@ -5569,3 +5569,34 @@ int isvsync(void)
+ 	else
+ 		return isvsync_chipset ();
+ }
++
++/* FoxDen: the absolute mouse of the libretro core (libretro-mapper.c) steers the Amiga's
++ * pointer to the host's. It finds the pointer as hardware sprite 0, which Intuition and
++ * most games use for it: custom.c records where sprite 0 starts each frame (its topmost
++ * line, as games may reuse it further down), and this turns that into a position in the
++ * output buffer, as drawing it would. */
++static int foxden_spr0_x, foxden_spr0_line = -1;
++
++void foxden_sprite0_record(int sprxp, int lineno)
++{
++	if (foxden_spr0_line < 0 || lineno < foxden_spr0_line) {
++		foxden_spr0_line = lineno;
++		foxden_spr0_x = sprxp;
++	}
++}
++
++/* The frame's sprite 0 in output buffer pixels, and output pixels per mouse count (a
++ * lores pixel across, a line down); false if sprite 0 wasn't shown. Starts the next frame. */
++bool foxden_sprite0_take(int *x, int *y, int *xscale, int *yscale)
++{
++	bool seen = foxden_spr0_line >= 0;
++	if (seen) {
++		*x = foxden_spr0_x - ((DISPLAY_LEFT_SHIFT - DIW_DDF_OFFSET) << sprite_buffer_res) - visible_left_border;
++		*y = foxden_spr0_line - thisframe_y_adjust_real;
++	}
++	*xscale = 1 << currprefs.gfx_resolution;
++	*yscale = 1 << linedbl;
++	foxden_spr0_line = -1;
++	return seen;
++}
++

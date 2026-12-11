@@ -117,7 +117,17 @@ let
       hash = "sha256-+hEo6B42Bdvx4+IPHdDXJanMMevdzkc9b/7m1J8wIVA=";
       # Its stubs for unused features (input recording, bridgeboard, sound cards)
       # disagree with the real functions' signatures, which traps in wasm
-      patches = [ ./patches/puae-signatures.patch ];
+      # The player's absolute mouse and drive sound toggle (play.js), which it calls
+      # directly: RetroArch's web build can't change core options while a game runs
+      patches = [
+        ./patches/puae-signatures.patch
+        ./patches/puae-foxden.patch
+      ];
+      exportedFunctions = [
+        "foxden_set_mouse_absolute"
+        "foxden_mouse_tracking"
+        "foxden_set_floppy_volume"
+      ];
       # An archive: its emscripten target otherwise links a .bc that Emscripten 6
       # makes a finished module of
       makeFlags = [ "STATIC_LINKING_LINK=1" ];
