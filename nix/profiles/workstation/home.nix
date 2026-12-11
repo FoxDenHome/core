@@ -70,7 +70,8 @@
           vscode
           # Firefox-style tab dragging: reorder in the tab bar, drop onto another
           # window to move the tab there, drop outside every window to split it
-          # out into its own (native Wayland drag-and-drop; X11 only reorders)
+          # out into its own, with a preview of the tab under the pointer
+          # (native Wayland drag-and-drop; X11 only reorders)
           (wezterm.overrideAttrs (old: {
             patches = (old.patches or [ ]) ++ [ ./wezterm-tab-drag.patch ];
           }))
