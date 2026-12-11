@@ -137,6 +137,7 @@
           ninja
           meson
           pkg-config
+          platformio
           autoconf
           automake
           libtool
