@@ -2,15 +2,23 @@
 
 It makes an LED class device through uleds (rgb::kbd_backlight). UPower takes any LED
 named *kbd_backlight* as a keyboard backlight, so Plasma gets a slider and the keyboard
-brightness keys for it. Every brightness written to it (0-100) goes to:
+brightness keys for it.
 
-- OpenRGB: the colours of the base profile (and the colours of its modes), scaled,
-  written as another profile, which the SDK server is then told to load. OpenRGB's
-  startup and resume profile is that one, so it comes back dimmed by itself.
-- OpenLinkHub: each device's brightness slider. Its profiles are reset on every start,
-  so the slider is checked again every few seconds.
+The level (0-255) is a gain on the calibrated colours, which keeps their relative
+intensities. The default level is the dimmest calibrated peak (the brightest channel of
+a colour), and there the colours are exactly as calibrated. Lower levels scale every
+colour down by the same factor; higher ones scale them up until a colour's brightest
+channel reaches 255, where that colour stays. At 255 everything is at full intensity.
 
-The last brightness is kept in the state file and set again at startup.
+- OpenRGB: the calibrated colours are the base profile's (LEDs and modes). They are
+  scaled into another profile, which the SDK server is then told to load. OpenRGB's
+  startup and resume profile is that one, so it comes back at the level by itself.
+- OpenLinkHub: each device is set to its full-intensity colour, and its calibrated peak
+  is given here (--openlinkhub-device ID=PEAK). The gain goes to its brightness slider
+  (0-100 % of that colour). Its profiles are reset on every start, so the slider is
+  checked again every few seconds.
+
+The last level is kept in the state file and set again at startup.
 """
 
 import argparse
@@ -24,7 +32,7 @@ import sys
 import time
 import urllib.request
 
-LED_MAX = 100
+LED_MAX = 255
 APPLY_INTERVAL = 0.25  # at most this often while the slider moves
 CHECK_INTERVAL = 10.0
 
@@ -37,27 +45,59 @@ def log(msg):
     print(msg, file=sys.stderr, flush=True)
 
 
-def scale_color(color, brightness):
-    """Scales an OpenRGB colour (0x00BBGGRR), keeping lit channels lit above 0."""
+def peak(color):
+    return max((color >> shift) & 0xFF for shift in (0, 8, 16))
+
+
+def scale_color(color, gain):
+    """Scales an OpenRGB colour (0x00BBGGRR) by gain, until its peak is 255. Lit
+    channels stay lit above 0."""
+    p = peak(color)
+    if not p:
+        return color
+    factor = min(gain, 255 / p)
     out = 0
     for shift in (0, 8, 16):
         v = (color >> shift) & 0xFF
-        s = (v * brightness + LED_MAX // 2) // LED_MAX
-        if v and brightness and not s:
+        if not v:
+            continue
+        s = min(255, round(v * factor))
+        if gain and not s:
             s = 1
         out |= s << shift
     return out
 
 
-def scale_profile(base, brightness, name):
+def profile_peaks(profile):
+    """The peaks of the colours a profile shows: its LEDs and its active modes."""
+    peaks = set()
+    for ctrl in profile.get("controllers", []):
+        colors = list(ctrl.get("colors", []))
+        modes = ctrl.get("modes", [])
+        active = ctrl.get("active_mode", -1)
+        if 0 <= active < len(modes):
+            colors += modes[active].get("colors", [])
+        peaks.update(peak(c) for c in colors)
+    peaks.discard(0)
+    return peaks
+
+
+def scale_profile(base, gain, name):
     profile = copy.deepcopy(base)
     profile["profile_name"] = name
     for ctrl in profile.get("controllers", []):
-        ctrl["colors"] = [scale_color(c, brightness) for c in ctrl.get("colors", [])]
+        ctrl["colors"] = [scale_color(c, gain) for c in ctrl.get("colors", [])]
         for mode in ctrl.get("modes", []):
             if "colors" in mode:
-                mode["colors"] = [scale_color(c, brightness) for c in mode["colors"]]
+                mode["colors"] = [scale_color(c, gain) for c in mode["colors"]]
     return profile
+
+
+def olh_slider(calibrated_peak, gain):
+    """OpenLinkHub's brightness slider (% of the full-intensity colour) for a gain."""
+    if not gain:
+        return 0
+    return max(1, min(100, round(calibrated_peak * gain * 100 / 255)))
 
 
 class OpenRGB:
@@ -124,7 +164,7 @@ class OpenRGB:
 class OpenLinkHub:
     def __init__(self, url, devices):
         self.url = url.rstrip("/")
-        self.devices = devices
+        self.devices = devices  # id -> calibrated peak
 
     def _request(self, path, body=None):
         req = urllib.request.Request(self.url + path)
@@ -152,7 +192,8 @@ class Daemon:
         with open(args.openrgb_base) as f:
             self.base = json.load(f)
         self.openrgb = OpenRGB(args.openrgb_host, args.openrgb_port)
-        self.olh = OpenLinkHub(args.openlinkhub_url, args.openlinkhub_device)
+        self.olh = OpenLinkHub(args.openlinkhub_url, dict(args.openlinkhub_device))
+        self.default = min(profile_peaks(self.base) | set(self.olh.devices.values()))
         self.brightness = self.load_state()
         self.applied = {"openrgb": None, "openlinkhub": None}
         self.failed = set()  # retried after the next check, not on every tick
@@ -164,7 +205,7 @@ class Daemon:
             with open(self.args.state) as f:
                 return max(0, min(LED_MAX, int(f.read().strip())))
         except (OSError, ValueError):
-            return LED_MAX
+            return self.default
 
     def save_state(self):
         tmp = self.args.state + ".tmp"
@@ -177,13 +218,16 @@ class Daemon:
         path = os.path.join(self.args.openrgb_profiles, name + ".json")
         tmp = path + ".tmp"
         with open(tmp, "w") as f:
-            json.dump(scale_profile(self.base, self.brightness, name), f, indent=4)
+            json.dump(scale_profile(self.base, self.gain(), name), f, indent=4)
         os.replace(tmp, path)
         self.openrgb.load_profile(name)
 
     def apply_openlinkhub(self):
-        for device in self.olh.devices:
-            self.olh.set(device, self.brightness)
+        for device, calibrated in self.olh.devices.items():
+            self.olh.set(device, olh_slider(calibrated, self.gain()))
+
+    def gain(self):
+        return self.brightness / self.default
 
     def pending(self):
         return any(
@@ -202,7 +246,7 @@ class Daemon:
             try:
                 fn()
                 self.applied[target] = self.brightness
-                log(f"{target}: brightness {self.brightness}")
+                log(f"{target}: level {self.brightness} (gain {self.gain():.2f})")
             except Exception as e:  # noqa: BLE001 - retried after the next check
                 self.failed.add(target)
                 log(f"{target}: {e}")
@@ -219,8 +263,8 @@ class Daemon:
             log(f"openrgb: {e}")
             self.applied["openrgb"] = None
         try:
-            for device in self.olh.devices:
-                if self.olh.slider(device) != self.brightness:
+            for device, calibrated in self.olh.devices.items():
+                if self.olh.slider(device) != olh_slider(calibrated, self.gain()):
                     self.applied["openlinkhub"] = None
         except Exception as e:  # noqa: BLE001
             log(f"openlinkhub: {e}")
@@ -260,6 +304,14 @@ def notify(msg):
         s.sendto(msg.encode(), addr)
 
 
+def olh_device(arg):
+    device, _, calibrated = arg.partition("=")
+    calibrated = int(calibrated)
+    if not 0 < calibrated <= 255:
+        raise ValueError(arg)
+    return device, calibrated
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--led-name", default="rgb::kbd_backlight")
@@ -270,7 +322,14 @@ def main():
     p.add_argument("--openrgb-host", default="127.0.0.1")
     p.add_argument("--openrgb-port", type=int, default=6742)
     p.add_argument("--openlinkhub-url", default="http://127.0.0.1:27003")
-    p.add_argument("--openlinkhub-device", action="append", default=[])
+    p.add_argument(
+        "--openlinkhub-device",
+        action="append",
+        default=[],
+        type=olh_device,
+        metavar="ID=PEAK",
+        help="device and the peak (0-255) its full-intensity colour is calibrated to",
+    )
     Daemon(p.parse_args()).run()
 
 

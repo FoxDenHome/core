@@ -1292,9 +1292,9 @@
             "brightness": 1,
             "smoothness": 20,
             "start": {
-                "red": 10,
+                "red": 128,
                 "green": 0,
-                "blue": 20,
+                "blue": 255,
                 "brightness": 1,
                 "position": 0,
                 "temperature": 0,
