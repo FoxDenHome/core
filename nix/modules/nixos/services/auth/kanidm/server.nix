@@ -162,6 +162,11 @@ in
                 displayName = "Doridian";
                 mailAddresses = [ "doridian@foxden.network" ];
               };
+              doridian2 = {
+                present = true;
+                displayName = "Doridian2";
+                mailAddresses = [ "doridian2@foxden.network" ];
+              };
               wizzy = {
                 present = true;
                 enableUnix = true;
