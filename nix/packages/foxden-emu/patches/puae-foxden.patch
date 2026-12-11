@@ -22,7 +22,7 @@ diff --git a/libretro/libretro-mapper.c b/libretro/libretro-mapper.c
 index 70df1870..7ab3e038 100644
 --- a/libretro/libretro-mapper.c
 +++ b/libretro/libretro-mapper.c
-@@ -85,6 +85,166 @@ unsigned int turbo_pulse = 6;
+@@ -85,6 +85,303 @@ unsigned int turbo_pulse = 6;
  unsigned int turbo_state[RETRO_DEVICES] = {0};
  unsigned int turbo_toggle[RETRO_DEVICES] = {0};
  
@@ -30,36 +30,55 @@ index 70df1870..7ab3e038 100644
 + * functions below). The Amiga only counts mouse movement, so this steers it: each frame
 + * it compares where the host pointer is over the picture with where the Amiga's pointer
 + * (sprite 0, drawing.c) was drawn, and sends the movement that closes the gap. The game
-+ * only moves its pointer a frame or two later, so movement sent but not yet seen
-+ * (inflight) counts as done. Without sprite 0 on screen, the physical mouse moves it as
-+ * usual.
++ * only moves its pointer a few frames later (PUAE feeds a frame's movement in over the
++ * next frame), so movement sent but not yet seen (inflight) counts as done.
++ * Without sprite 0 on screen, the physical mouse moves it as usual.
 + *
-+ * It sends the whole gap at once, so the pointer is where ours is as soon as the game
-+ * shows it. Only a pointer that speeds up fast moves (Workbench's mouse acceleration)
-+ * moves further than that: when it does, this sends less of the gap (gain), and creeps
-+ * back to all of it while the pointer keeps to what was sent. */
++ * How far a count moves the pointer is up to the game: a lores pixel in many games,
++ * half of one in Intuition on Kickstart 1.3, which also doubles a frame's movement past
++ * 2 counts when its mouse acceleration is on. So this learns it (ratio, output pixels a
++ * count), apart for frames of up to 2 counts and of more, starting at a lores pixel:
++ * - while the pointer moves, from how far it went in the last frames against how far
++ *   what was sent before them should have moved it, when that is far off;
++ * - when it comes to rest with nothing in flight, from what was sent since it last did
++ *   against how far it went;
++ * - at once, when it moves further than everything in flight.
++ * A pointer held at an edge looks like one that moves less a count, so when what is sent
++ * at rest doesn't move it at all, the ratio goes back to the one it last arrived with. */
 +extern bool foxden_sprite0_take(int *x, int *y, int *xscale, int *yscale);
++
++#define FOXDEN_Q 256        /* ratio is in 1/256 px */
++#define FOXDEN_SMALL 2      /* Intuition accelerates more than this many counts a frame */
++#define FOXDEN_MAX 64       /* counts a frame: the Amiga's counters wrap past 127 between reads */
++#define FOXDEN_REST 3       /* frames with nothing sent or seen for the pointer to be at rest */
++#define FOXDEN_LAG 3        /* frames from sending movement to seeing the pointer move */
++#define FOXDEN_WINDOW 8     /* frames compared while it moves */
++#define FOXDEN_HIST 16      /* >= FOXDEN_WINDOW + FOXDEN_LAG */
 +
 +static bool foxden_absolute = false;
 +static bool foxden_tracking = false;
 +static bool foxden_have_last = false;
-+static int foxden_last[2], foxden_inflight[2], foxden_idle[2];
-+/* Percent of the gap sent each frame, and frames since it last overshot */
-+#define FOXDEN_GAIN_MIN 40
-+#define FOXDEN_GAIN_RECOVER 50
-+static int foxden_gain[2] = {100, 100}, foxden_calm[2];
++static int foxden_last[2], foxden_inflight[2], foxden_scale[2];
++/* Per axis, [0] for a frame of up to FOXDEN_SMALL counts, [1] for more; held is the
++ * ratio the pointer last arrived with */
++static int foxden_ratio[2][2], foxden_held[2][2];
++static bool foxden_pending_big[2];                 /* large frames in flight */
++static int foxden_sent[2][2], foxden_moved[2];     /* counts and px since it last came to rest */
++static int foxden_still[2], foxden_quiet[2];       /* frames since it moved, since one was sent */
++/* The last frames: how far what was sent should move the pointer, how far it moved */
++static int foxden_hist_px[2][FOXDEN_HIST], foxden_hist_moved[2][FOXDEN_HIST];
++static int foxden_hist_at, foxden_hist_len;
 +/* Whether the pointer is drawn where ours is, for clicks (foxden_mouse_buttons) */
 +static bool foxden_arrived = true;
 +/* The buttons as the Amiga has them while steering, and presses waiting to be sent */
-+static bool foxden_down[2], foxden_pending[2];
++static bool foxden_down[2], foxden_press[2];
 +static int foxden_waited;
 +
 +void foxden_set_mouse_absolute(int on)
 +{
 +   foxden_absolute = !!on;
 +   foxden_have_last = false;
-+   foxden_inflight[0] = foxden_inflight[1] = 0;
-+   foxden_gain[0] = foxden_gain[1] = 100;
++   foxden_scale[0] = foxden_scale[1] = 0;
 +}
 +
 +/* Whether the absolute mouse is steering the pointer: the player hides the host's then */
@@ -68,88 +87,206 @@ index 70df1870..7ab3e038 100644
 +   return foxden_absolute && foxden_tracking;
 +}
 +
-+/* Movement still expected from what was sent, less what the pointer moved */
-+static int foxden_settle(int inflight, int moved)
++static int foxden_clamp(int v, int lo, int hi)
 +{
-+   if (inflight > 0)
-+      return moved >= inflight ? 0 : (moved > 0 ? inflight - moved : inflight);
-+   if (inflight < 0)
-+      return moved <= inflight ? 0 : (moved < 0 ? inflight - moved : inflight);
-+   return 0;
++   return v < lo ? lo : v > hi ? hi : v;
++}
++
++static int foxden_px(int counts, int ratio)
++{
++   int p = counts * ratio;
++   return (p >= 0 ? p + FOXDEN_Q / 2 : p - FOXDEN_Q / 2) / FOXDEN_Q;
++}
++
++/* Set an axis' ratio for small or large frames (cls), keeping the large one at least
++ * the small one, as acceleration only ever moves the pointer further */
++static void foxden_set_ratio(int i, int cls, int ratio)
++{
++   int *r = foxden_ratio[i];
++   r[cls] = foxden_clamp(ratio, foxden_scale[i] * FOXDEN_Q / 8, foxden_scale[i] * FOXDEN_Q * 8);
++   if (r[1] < r[0])
++      r[cls ? 0 : 1] = r[cls];
++}
++
++/* While moving: the last FOXDEN_WINDOW frames' movement against what was sent
++ * FOXDEN_LAG frames before each. Off by more than 3/2 or 2/3: scale the ratio to match. */
++static void foxden_learn_moving(int i)
++{
++   int expected = 0, moved = 0, k, at;
++
++   if (foxden_hist_len < FOXDEN_WINDOW + FOXDEN_LAG)
++      return;
++   for (k = 0; k < FOXDEN_WINDOW; k++)
++   {
++      at = (foxden_hist_at + FOXDEN_HIST - 1 - k) % FOXDEN_HIST;
++      moved += foxden_hist_moved[i][at];
++      expected += foxden_hist_px[i][(at + FOXDEN_HIST - FOXDEN_LAG) % FOXDEN_HIST];
++   }
++   if (abs(expected) < 8 * foxden_scale[i] || (moved > 0) != (expected > 0) || !moved)
++      return;
++   int m = abs(moved), e = abs(expected);
++   if (m * 2 <= e * 3 && m * 3 >= e * 2)
++      return;
++   foxden_set_ratio(i, 0, foxden_ratio[i][0] * m / e);
++   foxden_set_ratio(i, 1, foxden_ratio[i][1] * m / e);
++   foxden_inflight[i] = foxden_inflight[i] * m / e;
++   /* Start over, so the same frames don't count twice */
++   for (k = 0; k < FOXDEN_HIST; k++)
++      foxden_hist_px[i][k] = foxden_hist_moved[i][k] = 0;
++}
++
++/* At rest: what was sent since it last came to rest against how far it went */
++static void foxden_learn_rest(int i, bool arrived)
++{
++   int *r = foxden_ratio[i];
++   int moved = foxden_moved[i], small = foxden_sent[i][0], big = foxden_sent[i][1];
++
++   if (!small && !big)
++      return;
++   if (!moved)
++   {
++      /* Didn't move at all: held where it is (an edge, the game), which may be why the
++       * ratio was learnt short */
++      r[0] = foxden_held[i][0];
++      r[1] = foxden_held[i][1];
++      return;
++   }
++   if ((moved > 0) != (small + big > 0))
++      return;
++   if (big > FOXDEN_SMALL || big < -FOXDEN_SMALL)
++      foxden_set_ratio(i, 1, (moved * FOXDEN_Q - small * r[0]) / big);
++   else if (!big && (small > 1 || small < -1))
++      foxden_set_ratio(i, 0, moved * FOXDEN_Q / small);
++   if (arrived)
++   {
++      foxden_held[i][0] = r[0];
++      foxden_held[i][1] = r[1];
++   }
 +}
 +
 +static bool foxden_mouse_step(int16_t *dx, int16_t *dy)
 +{
-+   int s[2], scale[2], target[2], i;
++   int s[2], scale[2], target[2], gap[2], counts[2], cls, i;
 +   bool seen = foxden_sprite0_take(&s[0], &s[1], &scale[0], &scale[1]);
++   bool offscreen;
 +
 +   foxden_tracking = foxden_absolute && seen && !retro_vkbd;
 +   if (!foxden_tracking)
 +   {
 +      foxden_have_last = false;
-+      foxden_inflight[0] = foxden_inflight[1] = 0;
 +      foxden_down[0] = foxden_down[1] = false;
-+      foxden_pending[0] = foxden_pending[1] = false;
++      foxden_press[0] = foxden_press[1] = false;
 +      foxden_waited = 0;
 +      return false;
 +   }
 +
-+   if (foxden_have_last)
-+      for (i = 0; i < 2; i++)
++   offscreen = input_state_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_IS_OFFSCREEN);
++   target[0] = (int)((input_state_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_X) + 0x7fff) * retrow_crop / 0xffff + retrox_crop);
++   target[1] = (int)((input_state_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_Y) + 0x7fff) * retroh_crop / 0xffff + retroy_crop);
++
++   if (!foxden_have_last)
++      foxden_hist_at = foxden_hist_len = 0;
++   for (i = 0; i < 2; i++)
++   {
++      if (scale[i] != foxden_scale[i])
 +      {
-+         int d = s[i] - foxden_last[i];
-+         int expected = foxden_inflight[i];
-+         /* Further than everything sent: the pointer speeds up, so send less */
-+         if ((d > 0 && d > expected + scale[i]) || (d < 0 && d < expected - scale[i]))
-+         {
-+            foxden_gain[i] = foxden_gain[i] * 3 / 4;
-+            if (foxden_gain[i] < FOXDEN_GAIN_MIN)
-+               foxden_gain[i] = FOXDEN_GAIN_MIN;
-+            foxden_calm[i] = 0;
-+         }
-+         else if (foxden_gain[i] < 100 && ++foxden_calm[i] >= FOXDEN_GAIN_RECOVER)
-+         {
-+            foxden_gain[i] += 5;
-+            if (foxden_gain[i] > 100)
-+               foxden_gain[i] = 100;
-+            foxden_calm[i] = 0;
-+         }
-+         foxden_inflight[i] = foxden_settle(expected, d);
-+         /* What the game didn't take (its pointer at an edge, a game that limits how
-+          * fast it moves, a sprite 0 that isn't the pointer) is not coming: once the
-+          * pointer stops short for a couple of frames, send the rest again */
-+         if (d || !foxden_inflight[i])
-+            foxden_idle[i] = 0;
-+         else if (++foxden_idle[i] > 2)
-+         {
-+            foxden_inflight[i] = 0;
-+            foxden_idle[i] = 0;
-+         }
++         foxden_scale[i] = scale[i];
++         foxden_ratio[i][0] = foxden_ratio[i][1] = scale[i] * FOXDEN_Q;
++         foxden_held[i][0] = foxden_held[i][1] = scale[i] * FOXDEN_Q;
 +      }
++      if (!foxden_have_last)
++      {
++         foxden_inflight[i] = foxden_moved[i] = 0;
++         foxden_sent[i][0] = foxden_sent[i][1] = 0;
++         foxden_pending_big[i] = false;
++         foxden_still[i] = foxden_quiet[i] = FOXDEN_REST;
++         continue;
++      }
++      int d = s[i] - foxden_last[i];
++      int inf = foxden_inflight[i];
++      foxden_hist_moved[i][foxden_hist_at] = d;
++      foxden_moved[i] += d;
++      foxden_still[i] = d ? 0 : foxden_still[i] + 1;
++      if (inf && ((inf > 0 && d > inf + scale[i]) || (inf < 0 && d < inf - scale[i])))
++      {
++         /* Further than everything in flight: it moves further a count than thought */
++         cls = foxden_pending_big[i] ? 1 : 0;
++         foxden_set_ratio(i, cls, foxden_ratio[i][cls] * d / inf);
++      }
++      else if (d)
++         foxden_learn_moving(i);
++      inf = foxden_inflight[i];
++      /* Movement still expected from what was sent, less what the pointer moved */
++      if (inf > 0)
++         inf = d >= inf ? 0 : (d > 0 ? inf - d : inf);
++      else if (inf < 0)
++         inf = d <= inf ? 0 : (d < 0 ? inf - d : inf);
++      /* At rest with nothing sent for as long: whatever didn't arrive isn't coming */
++      if (foxden_still[i] >= FOXDEN_REST && foxden_quiet[i] >= FOXDEN_REST)
++      {
++         foxden_learn_rest(i, !offscreen && abs(target[i] - s[i]) <= scale[i]);
++         foxden_sent[i][0] = foxden_sent[i][1] = foxden_moved[i] = 0;
++         inf = 0;
++      }
++      if (!inf)
++         foxden_pending_big[i] = false;
++      foxden_inflight[i] = inf;
++   }
 +   foxden_last[0] = s[0];
 +   foxden_last[1] = s[1];
 +   foxden_have_last = true;
 +
++   /* Counts for the gap at the ratio for small frames; if that makes a large one, at
++    * the ratio for those, unless that makes it small again: then a small one */
 +   foxden_arrived = true;
-+   if (input_state_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_IS_OFFSCREEN))
-+      return true;
-+   target[0] = (int)((input_state_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_X) + 0x7fff) * retrow_crop / 0xffff + retrox_crop);
-+   target[1] = (int)((input_state_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_Y) + 0x7fff) * retroh_crop / 0xffff + retroy_crop);
-+
 +   for (i = 0; i < 2; i++)
 +   {
-+      if (target[i] - s[i] > scale[i] || target[i] - s[i] < -scale[i])
-+         foxden_arrived = false;
-+      int gap = target[i] - s[i] - foxden_inflight[i];
-+      int counts = gap * foxden_gain[i] / 100 / scale[i];
-+      if (!counts && (gap >= scale[i] || gap <= -scale[i]))
-+         counts = gap > 0 ? 1 : -1;
-+      foxden_inflight[i] += counts * scale[i];
-+      if (i == 0)
-+         *dx = counts;
-+      else
-+         *dy = counts;
++      gap[i] = 0;
++      if (!offscreen)
++      {
++         if (abs(target[i] - s[i]) > scale[i])
++            foxden_arrived = false;
++         gap[i] = target[i] - s[i] - foxden_inflight[i];
++         if (abs(gap[i]) < scale[i])
++            gap[i] = 0;
++      }
++      counts[i] = gap[i] * FOXDEN_Q / foxden_ratio[i][0];
++      if (!counts[i] && gap[i])
++         counts[i] = gap[i] > 0 ? 1 : -1;
 +   }
++   cls = 0;
++   if (abs(counts[0]) > FOXDEN_SMALL || abs(counts[1]) > FOXDEN_SMALL)
++   {
++      int big[2];
++      for (i = 0; i < 2; i++)
++         big[i] = gap[i] * FOXDEN_Q / foxden_ratio[i][1];
++      if (abs(big[0]) > FOXDEN_SMALL || abs(big[1]) > FOXDEN_SMALL)
++      {
++         cls = 1;
++         counts[0] = big[0];
++         counts[1] = big[1];
++      }
++      else
++         for (i = 0; i < 2; i++)
++            counts[i] = foxden_clamp(counts[i], -FOXDEN_SMALL, FOXDEN_SMALL);
++   }
++   for (i = 0; i < 2; i++)
++   {
++      int px;
++      counts[i] = foxden_clamp(counts[i], -FOXDEN_MAX, FOXDEN_MAX);
++      px = foxden_px(counts[i], foxden_ratio[i][cls]);
++      foxden_inflight[i] += px;
++      foxden_hist_px[i][foxden_hist_at] = px;
++      foxden_sent[i][cls] += counts[i];
++      if (counts[i] && cls)
++         foxden_pending_big[i] = true;
++      foxden_quiet[i] = counts[i] ? 0 : foxden_quiet[i] + 1;
++   }
++   foxden_hist_at = (foxden_hist_at + 1) % FOXDEN_HIST;
++   if (foxden_hist_len < FOXDEN_HIST)
++      foxden_hist_len++;
++   *dx = counts[0];
++   *dy = counts[1];
 +   return true;
 +}
 +
@@ -166,15 +303,15 @@ index 70df1870..7ab3e038 100644
 +
 +   for (b = 0; b < 2; b++)
 +      if (*button[b] && !foxden_down[b])
-+         foxden_pending[b] = true;
-+   if ((foxden_pending[0] || foxden_pending[1])
++         foxden_press[b] = true;
++   if ((foxden_press[0] || foxden_press[1])
 +         && (foxden_arrived || ++foxden_waited > FOXDEN_CLICK_WAIT))
 +   {
 +      for (b = 0; b < 2; b++)
-+         if (foxden_pending[b])
++         if (foxden_press[b])
 +         {
 +            foxden_down[b] = pressed_now[b] = true;
-+            foxden_pending[b] = false;
++            foxden_press[b] = false;
 +         }
 +      foxden_waited = 0;
 +   }
@@ -189,7 +326,7 @@ index 70df1870..7ab3e038 100644
  int retro_ui_get_pointer_state(uint8_t port, int *px, int *py, uint8_t *pb)
  {
     int joyport_pointer_color = opt_joyport_pointer_color;
-@@ -2158,10 +2318,13 @@ void retro_poll_event()
+@@ -2158,10 +2455,13 @@ void retro_poll_event()
        }
     }
  
@@ -204,7 +341,7 @@ index 70df1870..7ab3e038 100644
        {
           int phys_mouse_x = input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_X);
           int phys_mouse_y = input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_Y);
-@@ -2187,6 +2350,10 @@ void retro_poll_event()
+@@ -2187,6 +2487,10 @@ void retro_poll_event()
        }
     }
  
