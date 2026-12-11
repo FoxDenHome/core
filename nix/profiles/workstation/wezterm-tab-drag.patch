@@ -1,0 +1,796 @@
+diff --git a/wezterm-gui/src/termwindow/mod.rs b/wezterm-gui/src/termwindow/mod.rs
+index 5bf7e05f6..431bcac56 100644
+--- a/wezterm-gui/src/termwindow/mod.rs
++++ b/wezterm-gui/src/termwindow/mod.rs
+@@ -83,6 +83,7 @@ pub mod render;
+ pub mod resize;
+ mod selection;
+ pub mod spawn;
++mod tabdrag;
+ pub mod webgpu;
+ use crate::spawn::SpawnWhere;
+ use prevcursor::PrevCursorPos;
+@@ -444,6 +445,7 @@ pub struct TermWindow {
+ 
+     ui_items: Vec<UIItem>,
+     dragging: Option<(UIItem, MouseEvent)>,
++    tab_drag: Option<tabdrag::TabDrag>,
+ 
+     modal: RefCell<Option<Rc<dyn Modal>>>,
+ 
+@@ -788,6 +790,7 @@ impl TermWindow {
+             semantic_zones: HashMap::new(),
+             ui_items: vec![],
+             dragging: None,
++            tab_drag: None,
+             last_ui_item: None,
+             is_click_to_focus_window: false,
+             key_table_state: KeyTableState::default(),
+@@ -1061,6 +1064,18 @@ impl TermWindow {
+                 Ok(true)
+             }
+             WindowEvent::DraggedFile(_) => Ok(true),
++            WindowEvent::TabDragMotion(coords) => {
++                self.tab_drag_motion(coords);
++                Ok(true)
++            }
++            WindowEvent::TabDropped(coords) => {
++                self.tab_dropped(coords);
++                Ok(true)
++            }
++            WindowEvent::TabDragEnded { detach } => {
++                self.tab_drag_ended(detach);
++                Ok(true)
++            }
+         }
+     }
+ 
+diff --git a/wezterm-gui/src/termwindow/mouseevent.rs b/wezterm-gui/src/termwindow/mouseevent.rs
+index f7fefd068..38ca652e7 100644
+--- a/wezterm-gui/src/termwindow/mouseevent.rs
++++ b/wezterm-gui/src/termwindow/mouseevent.rs
+@@ -119,6 +119,10 @@ impl super::TermWindow {
+ 
+         self.last_mouse_coords = (x, y);
+ 
++        if self.tab_drag_mouse_event(&event) {
++            return;
++        }
++
+         let mut capture_mouse = false;
+ 
+         match event.kind {
+@@ -463,6 +467,7 @@ impl super::TermWindow {
+             WMEK::Press(MousePress::Left) => match item {
+                 TabBarItem::Tab { tab_idx, .. } => {
+                     self.activate_tab(tab_idx as isize).ok();
++                    self.tab_drag_press(tab_idx, &event);
+                 }
+                 TabBarItem::NewTabButton { .. } => {
+                     self.do_new_tab_button_click(MousePress::Left);
+diff --git a/wezterm-gui/src/termwindow/tabdrag.rs b/wezterm-gui/src/termwindow/tabdrag.rs
+new file mode 100644
+index 000000000..4348d399d
+--- /dev/null
++++ b/wezterm-gui/src/termwindow/tabdrag.rs
+@@ -0,0 +1,285 @@
++//! Dragging tabs the way browsers do: within the tab bar to reorder them,
++//! onto another window to move them there, and out of every window to split
++//! them out into a new window of their own.
++//!
++//! Where the window backend has a native drag (`WindowOps::start_tab_drag`,
++//! on Wayland), the drag goes through it, so that every window of this
++//! process hears about it (`TabDragMotion`, `TabDropped`) and the one it
++//! came from learns where it ended (`TabDragEnded`). Elsewhere a tab can
++//! still be reordered within its own tab bar.
++use crate::tabbar::TabBarItem;
++use crate::termwindow::{UIItem, UIItemType};
++use ::window::{MouseButtons, MouseEvent, MouseEventKind as WMEK, MousePress, Point, WindowOps};
++use mux::tab::TabId;
++use mux::Mux;
++use std::cell::Cell;
++
++/// How far, in pixels, the mouse has to move with the button held on a tab
++/// before that becomes a drag rather than a click.
++const DRAG_THRESHOLD: isize = 8;
++
++thread_local! {
++    /// The tab being dragged natively, until a window takes the drop or the
++    /// drag ends. Shared by all windows: the drag can end on any of them.
++    static DRAGGED_TAB: Cell<Option<TabId>> = Cell::new(None);
++}
++
++pub enum TabDrag {
++    /// The left button went down on this tab; it becomes a drag once the
++    /// mouse has moved far enough.
++    Pending { tab_id: TabId, start: Point },
++    /// A native drag of this tab is in flight.
++    Native,
++    /// The backend has no native drag: reorder the tab within the tab bar.
++    Local { tab_id: TabId },
++}
++
++impl super::TermWindow {
++    /// The left button went down on the tab at `tab_idx`.
++    pub(super) fn tab_drag_press(&mut self, tab_idx: usize, event: &MouseEvent) {
++        let mux = Mux::get();
++        self.tab_drag = mux
++            .get_window(self.mux_window_id)
++            .and_then(|window| window.get_tab_at_idx(tab_idx).map(|tab| tab.tab_id()))
++            .map(|tab_id| TabDrag::Pending {
++                tab_id,
++                start: event.coords,
++            });
++    }
++
++    /// Lets a tab drag see a mouse event first. Returns true if the drag
++    /// consumed it.
++    pub(super) fn tab_drag_mouse_event(&mut self, event: &MouseEvent) -> bool {
++        let Some(drag) = self.tab_drag.as_ref() else {
++            return false;
++        };
++        match (drag, &event.kind) {
++            (TabDrag::Pending { tab_id, start }, WMEK::Move) => {
++                if !event.mouse_buttons.contains(MouseButtons::LEFT) {
++                    self.tab_drag = None;
++                    return false;
++                }
++                let distance = (event.coords.x - start.x)
++                    .abs()
++                    .max((event.coords.y - start.y).abs());
++                if distance < DRAG_THRESHOLD {
++                    return false;
++                }
++                let tab_id = *tab_id;
++                let native = self
++                    .window
++                    .as_ref()
++                    .map(|window| window.start_tab_drag())
++                    .unwrap_or(false);
++                if native {
++                    DRAGGED_TAB.with(|dragged| dragged.set(Some(tab_id)));
++                    self.tab_drag = Some(TabDrag::Native);
++                    // The drag takes the button release: we won't see it
++                    self.current_mouse_capture = None;
++                    self.current_mouse_buttons
++                        .retain(|press| *press != MousePress::Left);
++                } else {
++                    self.tab_drag = Some(TabDrag::Local { tab_id });
++                    self.tab_drag_over(tab_id, event.coords);
++                }
++                true
++            }
++            (TabDrag::Local { tab_id }, WMEK::Move) => {
++                let tab_id = *tab_id;
++                self.tab_drag_over(tab_id, event.coords);
++                true
++            }
++            (TabDrag::Native, WMEK::Move) if event.mouse_buttons.contains(MouseButtons::LEFT) => {
++                // Until the compositor takes the pointer over
++                true
++            }
++            (TabDrag::Native, WMEK::Move | WMEK::Release(MousePress::Left)) => {
++                // We see the mouse again with the button up, so the native
++                // drag never started (or ended without telling us)
++                DRAGGED_TAB.with(|dragged| dragged.set(None));
++                self.tab_drag = None;
++                false
++            }
++            (_, WMEK::Release(MousePress::Left)) => {
++                self.tab_drag = None;
++                false
++            }
++            _ => false,
++        }
++    }
++
++    /// A tab drag is over this window at `coords`.
++    pub(super) fn tab_drag_motion(&mut self, coords: Point) {
++        if let Some(tab_id) = DRAGGED_TAB.with(|dragged| dragged.get()) {
++            self.tab_drag_over(tab_id, coords);
++        }
++    }
++
++    /// A tab drag was dropped onto this window at `coords`: move the tab
++    /// here, unless it already is (it was reordered on the way).
++    pub(super) fn tab_dropped(&mut self, coords: Point) {
++        let Some(tab_id) = DRAGGED_TAB.with(|dragged| dragged.take()) else {
++            return;
++        };
++        let mux = Mux::get();
++        let Some(src_window_id) = mux.window_containing_tab(tab_id) else {
++            return;
++        };
++        if src_window_id == self.mux_window_id {
++            return;
++        }
++        let Some(tab) = mux.get_tab(tab_id) else {
++            return;
++        };
++
++        let idx = self.tab_at(coords).map(|(idx, item)| {
++            if coords.x > (item.x + item.width / 2) as isize {
++                idx + 1
++            } else {
++                idx
++            }
++        });
++
++        // One window lock at a time: they all share the mux's
++        match mux.get_window_mut(src_window_id) {
++            Some(mut src) => src.remove_tab_id(tab_id),
++            None => return,
++        }
++        match mux.get_window_mut(self.mux_window_id) {
++            Some(mut window) => {
++                let count = window.count_tabs();
++                let idx = idx.unwrap_or(count).min(count);
++                window.insert_tab_at_idx(idx, &tab);
++                window.remember_and_set_active_tab_idx(idx);
++            }
++            None => {
++                // Our window went away under us: put the tab back
++                if let Some(mut src) = mux.get_window_mut(src_window_id) {
++                    src.push_tab(&tab);
++                }
++                return;
++            }
++        }
++        tab.resize(self.terminal_size);
++        // Closes the window it came from if that was its last tab
++        mux.prune_dead_windows();
++
++        if let Some(pane) = self.get_active_pane_or_overlay() {
++            pane.focus_changed(true);
++        }
++        self.update_title();
++        self.update_scrollbar();
++        if let Some(window) = self.window.as_ref() {
++            window.invalidate();
++        }
++    }
++
++    /// The native tab drag this window started is over. If it ended outside
++    /// of every window (`detach`) and no window took the tab, split it out
++    /// into a new window.
++    pub(super) fn tab_drag_ended(&mut self, detach: bool) {
++        self.tab_drag = None;
++        let Some(tab_id) = DRAGGED_TAB.with(|dragged| dragged.take()) else {
++            return;
++        };
++        if !detach {
++            return;
++        }
++
++        let mux = Mux::get();
++        let Some(src_window_id) = mux.window_containing_tab(tab_id) else {
++            return;
++        };
++        let workspace = match mux.get_window(src_window_id) {
++            // A window's only tab has nowhere to split out of
++            Some(src) if src.count_tabs() > 1 => src.get_workspace().to_string(),
++            _ => return,
++        };
++        let Some(tab) = mux.get_tab(tab_id) else {
++            return;
++        };
++
++        // The gui window appears once the builder is dropped, with the tab
++        let builder = mux.new_empty_window(Some(workspace), None);
++        if let Some(mut src) = mux.get_window_mut(src_window_id) {
++            src.remove_tab_id(tab_id);
++        }
++        if let Err(err) = mux.add_tab_to_window(&tab, *builder) {
++            log::error!("moving tab {tab_id} to a new window: {err:#}");
++            if let Some(mut src) = mux.get_window_mut(src_window_id) {
++                src.push_tab(&tab);
++            }
++        }
++        drop(builder);
++
++        self.update_title();
++        self.update_scrollbar();
++        if let Some(window) = self.window.as_ref() {
++            window.invalidate();
++        }
++    }
++
++    /// The index and ui item of the tab in this window's tab bar at `coords`.
++    fn tab_at(&self, coords: Point) -> Option<(usize, UIItem)> {
++        self.ui_items.iter().find_map(|item| match item.item_type {
++            UIItemType::TabBar(TabBarItem::Tab { tab_idx, .. })
++                if item.hit_test(coords.x, coords.y) =>
++            {
++                Some((tab_idx, item.clone()))
++            }
++            _ => None,
++        })
++    }
++
++    /// The tab with `tab_id` is dragged over `coords` of this window: if it
++    /// is one of this window's tabs and over another of them, move it there.
++    fn tab_drag_over(&mut self, tab_id: TabId, coords: Point) {
++        let Some((over_idx, over)) = self.tab_at(coords) else {
++            return;
++        };
++        let mux = Mux::get();
++        let Some(mut window) = mux.get_window_mut(self.mux_window_id) else {
++            return;
++        };
++        let Some(from_idx) = window.get_tab_idx_for_id(tab_id) else {
++            return;
++        };
++        if over_idx == from_idx {
++            return;
++        }
++
++        // Move only once the pointer would be over the dragged tab in its new
++        // place: tabs of different widths would otherwise swap back and forth
++        let dragged_width = self
++            .ui_items
++            .iter()
++            .find_map(|item| match item.item_type {
++                UIItemType::TabBar(TabBarItem::Tab { tab_idx, .. }) if tab_idx == from_idx => {
++                    Some(item.width as isize)
++                }
++                _ => None,
++            })
++            .unwrap_or(0);
++        let left = over.x as isize;
++        let right = (over.x + over.width) as isize;
++        let fits = if over_idx > from_idx {
++            coords.x >= right - dragged_width
++        } else {
++            coords.x < left + dragged_width
++        };
++        if !fits {
++            return;
++        }
++
++        let tab = window.remove_tab_idx(from_idx);
++        window.insert_tab_at_idx(over_idx, &tab);
++        window.set_active_tab_idx_without_saving(over_idx);
++        drop(window);
++
++        self.update_title();
++        self.update_scrollbar();
++        if let Some(window) = self.window.as_ref() {
++            window.invalidate();
++        }
++    }
++}
+diff --git a/window/examples/async.rs b/window/examples/async.rs
+index 67f19a56c..3982096e5 100644
+--- a/window/examples/async.rs
++++ b/window/examples/async.rs
+@@ -89,6 +89,9 @@ impl MyWindow {
+             | WindowEvent::DroppedString(_)
+             | WindowEvent::PerformKeyAssignment(_)
+             | WindowEvent::MouseLeave
++            | WindowEvent::TabDragMotion(_)
++            | WindowEvent::TabDropped(_)
++            | WindowEvent::TabDragEnded { .. }
+             | WindowEvent::SetInnerSizeCompleted => {}
+         }
+     }
+diff --git a/window/src/lib.rs b/window/src/lib.rs
+index 22de40ad1..7b295780b 100644
+--- a/window/src/lib.rs
++++ b/window/src/lib.rs
+@@ -208,6 +208,20 @@ pub enum WindowEvent {
+     PerformKeyAssignment(config::keyassignment::KeyAssignment),
+ 
+     AdviseModifiersLedStatus(Modifiers, KeyboardLedStatus),
++
++    /// A tab drag that a window of this process started with
++    /// `WindowOps::start_tab_drag` is over this window, at these coordinates
++    TabDragMotion(Point),
++
++    /// That tab drag was dropped onto this window, at these coordinates
++    TabDropped(Point),
++
++    /// Sent to the window that started a tab drag once the drag is over.
++    /// `detach` is true when it was dropped outside of every window of
++    /// this process (or cancelled).
++    TabDragEnded {
++        detach: bool,
++    },
+ }
+ 
+ pub struct WindowEventSender {
+@@ -284,6 +298,15 @@ pub trait WindowOps {
+     /// window movement on the server side (Wayland).
+     fn request_drag_move(&self) {}
+ 
++    /// Starts a native drag-and-drop of a tab out of this window.
++    /// Call it while the left mouse button is held down.
++    /// Returns false if this backend can't; otherwise the windows of this
++    /// process get `TabDragMotion` and `TabDropped` while it goes on, and
++    /// this one gets `TabDragEnded` when it is over.
++    fn start_tab_drag(&self) -> bool {
++        false
++    }
++
+     /// Signal to the windowing system that the mouse is over
+     /// a window dragging area.
+     ///
+diff --git a/window/src/os/wayland/data_device.rs b/window/src/os/wayland/data_device.rs
+index b4520a209..e6c7d7c13 100644
+--- a/window/src/os/wayland/data_device.rs
++++ b/window/src/os/wayland/data_device.rs
+@@ -11,7 +11,7 @@ use crate::wayland::pointer::PointerUserData;
+ use crate::wayland::SurfaceUserData;
+ 
+ use super::copy_and_paste::write_selection_to_pipe;
+-use super::drag_and_drop::{DragAndDropSession, WindowAndPipe};
++use super::drag_and_drop::{tab_mime_type, DragAndDropSession, WindowAndPipe};
+ use super::state::WaylandState;
+ 
+ pub(super) const TEXT_MIME_TYPE: &str = "text/plain;charset=utf-8";
+@@ -23,8 +23,8 @@ impl DataDeviceHandler for WaylandState {
+         _conn: &wayland_client::Connection,
+         _qh: &wayland_client::QueueHandle<Self>,
+         data_device: &WlDataDevice,
+-        _x: f64,
+-        _y: f64,
++        x: f64,
++        y: f64,
+         _surface: &WlSurface,
+     ) {
+         let data = match self.data_device {
+@@ -45,15 +45,28 @@ impl DataDeviceHandler for WaylandState {
+             None => return,
+         };
+ 
+-        drag_offer.with_mime_types(|mime_types| {
++        let tab_mime = tab_mime_type();
++        let is_tab = drag_offer.with_mime_types(|mime_types| {
+             log::trace!("Data offer mime_types: {:?}", mime_types);
+-
+-            if let Some(mime) = mime_types.iter().find(|s| *s == URI_MIME_TYPE) {
+-                drag_offer.accept_mime_type(*self.last_serial.borrow(), Some(mime.clone()));
+-            }
++            mime_types.iter().any(|s| *s == tab_mime)
+         });
+ 
+-        drag_offer.set_actions(DndAction::None | DndAction::Copy, DndAction::None);
++        if is_tab {
++            // A tab dragged out of one of our own windows: take it wherever
++            // it is dropped on any of them, so that only a drop outside of
++            // them cancels it (which detaches the tab into a new window)
++            drag_offer.accept_mime_type(drag_offer.serial, Some(tab_mime));
++            drag_offer.set_actions(DndAction::Move, DndAction::Move);
++            DragAndDropSession::dispatch_tab_drag(window_id, (x, y), false);
++        } else {
++            drag_offer.with_mime_types(|mime_types| {
++                if let Some(mime) = mime_types.iter().find(|s| *s == URI_MIME_TYPE) {
++                    drag_offer.accept_mime_type(*self.last_serial.borrow(), Some(mime.clone()));
++                }
++            });
++
++            drag_offer.set_actions(DndAction::None | DndAction::Copy, DndAction::None);
++        }
+ 
+         let pointer = self.pointer.as_mut().unwrap();
+         let mut pstate = pointer
+@@ -67,6 +80,8 @@ impl DataDeviceHandler for WaylandState {
+         pstate.drag_and_drop_session = Some(DragAndDropSession {
+             window_id,
+             drag_offer,
++            is_tab,
++            position: (x, y),
+         });
+         log::trace!("DnD: session started for window_id={}", window_id);
+     }
+@@ -96,9 +111,25 @@ impl DataDeviceHandler for WaylandState {
+         _conn: &wayland_client::Connection,
+         _qh: &wayland_client::QueueHandle<Self>,
+         _data_device: &WlDataDevice,
+-        _x: f64,
+-        _y: f64,
++        x: f64,
++        y: f64,
+     ) {
++        let Some(pointer) = self.pointer.as_mut() else {
++            return;
++        };
++        let mut pstate = pointer
++            .pointer()
++            .data::<PointerUserData>()
++            .unwrap()
++            .state
++            .lock()
++            .unwrap();
++        if let Some(session) = pstate.drag_and_drop_session.as_mut() {
++            session.position = (x, y);
++            if session.is_tab {
++                DragAndDropSession::dispatch_tab_drag(session.window_id, (x, y), false);
++            }
++        }
+     }
+ 
+     fn selection(
+@@ -144,6 +175,16 @@ impl DataDeviceHandler for WaylandState {
+             log::warn!("DnD: in drop_performed but no session active");
+             return;
+         };
++        if dnd_session.is_tab {
++            dnd_session.drag_offer.finish();
++            dnd_session.drag_offer.destroy();
++            DragAndDropSession::dispatch_tab_drag(
++                dnd_session.window_id,
++                dnd_session.position,
++                true,
++            );
++            return;
++        }
+         if let Some(WindowAndPipe { window_id, read }) = dnd_session.create_pipe_for_drop() {
+             std::thread::spawn(move || {
+                 if let Some(paths) = DragAndDropSession::read_paths_from_pipe(read) {
+@@ -212,6 +253,9 @@ impl DataSourceHandler for WaylandState {
+         _qh: &wayland_client::QueueHandle<Self>,
+         source: &wayland_client::protocol::wl_data_source::WlDataSource,
+     ) {
++        if self.end_tab_drag(source, true) {
++            return;
++        }
+         self.copy_paste_source.take();
+         source.destroy();
+     }
+@@ -228,8 +272,9 @@ impl DataSourceHandler for WaylandState {
+         &mut self,
+         _conn: &wayland_client::Connection,
+         _qh: &wayland_client::QueueHandle<Self>,
+-        _source: &wayland_client::protocol::wl_data_source::WlDataSource,
++        source: &wayland_client::protocol::wl_data_source::WlDataSource,
+     ) {
++        self.end_tab_drag(source, false);
+     }
+ 
+     fn action(
+diff --git a/window/src/os/wayland/drag_and_drop.rs b/window/src/os/wayland/drag_and_drop.rs
+index a788ca1df..25e15f76e 100644
+--- a/window/src/os/wayland/drag_and_drop.rs
++++ b/window/src/os/wayland/drag_and_drop.rs
+@@ -6,7 +6,13 @@ use toolkit::data_device_manager::ReadPipe;
+ use url::Url;
+ 
+ use super::data_device::URI_MIME_TYPE;
++use super::pointer::PointerUserData;
++use super::state::WaylandState;
+ use super::WaylandConnection;
++use anyhow::{anyhow, Context};
++use wayland_client::protocol::wl_data_device_manager::DndAction;
++use wayland_client::protocol::wl_data_source::WlDataSource;
++use wayland_client::{Proxy, QueueHandle};
+ 
+ /// Represents an active drag-and-drop session for a window.
+ ///
+@@ -15,6 +21,18 @@ use super::WaylandConnection;
+ pub struct DragAndDropSession {
+     pub window_id: usize,
+     pub drag_offer: DragOffer,
++    /// Whether this offer is a tab dragged out of a window of this process
++    /// (see `tab_mime_type`) rather than files.
++    pub is_tab: bool,
++    /// Surface-local position of the drag, as of the last enter or motion.
++    pub position: (f64, f64),
++}
++
++/// The mime type of a tab dragged by `WindowOps::start_tab_drag`.
++/// It names our pid so that only windows of this process accept it: the tab
++/// itself never goes through the offer, the gui knows which one is dragged.
++pub fn tab_mime_type() -> String {
++    format!("application/x-wezterm-tab;pid={}", std::process::id())
+ }
+ 
+ /// A window ID paired with a read pipe for receiving drag-and-drop'ed content data.
+@@ -67,6 +85,15 @@ impl DragAndDropSession {
+             .into()
+     }
+ 
++    /// Tells the window a tab drag is over it (`dropped == false`) or was
++    /// dropped onto it, at the surface-local position `(x, y)`.
++    pub fn dispatch_tab_drag(window_id: usize, (x, y): (f64, f64), dropped: bool) {
++        WaylandConnection::with_window_inner(window_id, move |inner| {
++            inner.dispatch_tab_drag(x, y, dropped);
++            Ok(())
++        });
++    }
++
+     pub fn dispatch_dropped_files(window_id: usize, paths: Vec<PathBuf>) {
+         WaylandConnection::with_window_inner(window_id, move |inner| {
+             inner.dispatch_dropped_files(paths);
+@@ -74,3 +101,59 @@ impl DragAndDropSession {
+         });
+     }
+ }
++
++impl WaylandState {
++    /// Starts dragging a tab out of the window, as a drag of our own
++    /// `tab_mime_type` that only windows of this process accept.
++    /// Must happen while the button that started it is still held.
++    pub(super) fn start_tab_drag(
++        &mut self,
++        window_id: usize,
++        qh: &QueueHandle<WaylandState>,
++    ) -> anyhow::Result<()> {
++        let surface = self
++            .window_by_id(window_id)
++            .ok_or_else(|| anyhow!("no window {window_id}"))?
++            .borrow()
++            .surface()
++            .clone();
++        let data_device = self.data_device.as_ref().context("no data device (yet)")?;
++        // The implicit grab of the button press the drag starts from
++        let serial = self
++            .pointer
++            .as_ref()
++            .context("no pointer")?
++            .pointer()
++            .data::<PointerUserData>()
++            .context("no pointer data")?
++            .state
++            .lock()
++            .unwrap()
++            .serial();
++        let source = self.data_device_manager_state.create_drag_and_drop_source(
++            qh,
++            [tab_mime_type()],
++            DndAction::Move,
++        );
++        source.start_drag(data_device, &surface, None, serial);
++        // Dropping an earlier source cancels its drag
++        self.tab_drag_source.replace((source, window_id));
++        Ok(())
++    }
++
++    /// Ends the tab drag if `source` is its data source, and tells the
++    /// window it came from. Returns false if it isn't.
++    pub(super) fn end_tab_drag(&mut self, source: &WlDataSource, detach: bool) -> bool {
++        match &self.tab_drag_source {
++            Some((drag_source, _)) if drag_source.inner() == source => {}
++            _ => return false,
++        }
++        // Dropping the DragSource destroys the wl_data_source
++        let (_, window_id) = self.tab_drag_source.take().unwrap();
++        WaylandConnection::with_window_inner(window_id, move |inner| {
++            inner.dispatch_tab_drag_ended(detach);
++            Ok(())
++        });
++        true
++    }
++}
+diff --git a/window/src/os/wayland/pointer.rs b/window/src/os/wayland/pointer.rs
+index 136f5f18b..a3985f9a9 100644
+--- a/window/src/os/wayland/pointer.rs
++++ b/window/src/os/wayland/pointer.rs
+@@ -84,6 +84,13 @@ pub struct PointerState {
+     pub drag_and_drop_session: Option<DragAndDropSession>,
+ }
+ 
++impl PointerState {
++    /// The serial of the last enter, leave, press or release
++    pub(super) fn serial(&self) -> u32 {
++        self.serial
++    }
++}
++
+ impl PointerDataExt for PointerUserData {
+     fn pointer_data(&self) -> &PointerData {
+         &self.pdata
+diff --git a/window/src/os/wayland/state.rs b/window/src/os/wayland/state.rs
+index 6178c6a65..87e8507e4 100644
+--- a/window/src/os/wayland/state.rs
++++ b/window/src/os/wayland/state.rs
+@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
+ 
+ use smithay_client_toolkit::compositor::{CompositorState, SurfaceData};
+ use smithay_client_toolkit::data_device_manager::data_device::DataDevice;
+-use smithay_client_toolkit::data_device_manager::data_source::CopyPasteSource;
++use smithay_client_toolkit::data_device_manager::data_source::{CopyPasteSource, DragSource};
+ use smithay_client_toolkit::data_device_manager::DataDeviceManagerState;
+ use smithay_client_toolkit::globals::GlobalData;
+ use smithay_client_toolkit::output::{OutputHandler, OutputState};
+@@ -86,6 +86,8 @@ pub(super) struct WaylandState {
+     /// Outgoing primary selection: our source while we own primary selection.
+     /// Dropped when another client takes ownership.
+     pub(super) primary_selection_source: Option<(PrimarySelectionSource, String)>,
++    /// Our data source while a tab dragged out of a window (its id) is in flight.
++    pub(super) tab_drag_source: Option<(DragSource, usize)>,
+ 
+     pub(super) shm: Shm,
+     pub(super) mem_pool: RefCell<SlotPool>,
+@@ -137,6 +139,7 @@ impl WaylandState {
+             primary_selection_manager: PrimarySelectionManagerState::bind(globals, qh).ok(),
+             primary_selection_device: None,
+             primary_selection_source: None,
++            tab_drag_source: None,
+             shm,
+             mem_pool: RefCell::new(mem_pool),
+             kde_blur_manager,
+diff --git a/window/src/os/wayland/window.rs b/window/src/os/wayland/window.rs
+index d7ffc62b1..b6da54e54 100644
+--- a/window/src/os/wayland/window.rs
++++ b/window/src/os/wayland/window.rs
+@@ -488,6 +488,27 @@ impl WindowOps for WaylandWindow {
+         future
+     }
+ 
++    fn start_tab_drag(&self) -> bool {
++        let window_id = self.0;
++        promise::spawn::spawn_into_main_thread(async move {
++            let conn = crate::Connection::get().unwrap().wayland();
++            let qh = conn.event_queue.borrow().handle();
++            let started = conn
++                .wayland_state
++                .borrow_mut()
++                .start_tab_drag(window_id, &qh);
++            if let Err(err) = started {
++                log::error!("start_tab_drag: {:#}", err);
++                WaylandConnection::with_window_inner(window_id, |inner| {
++                    inner.dispatch_tab_drag_ended(false);
++                    Ok(())
++                });
++            }
++        })
++        .detach();
++        true
++    }
++
+     fn set_clipboard(&self, clipboard: Clipboard, text: String) {
+         promise::spawn::spawn_into_main_thread(async move {
+             let conn = crate::Connection::get().unwrap().wayland();
+@@ -719,6 +740,24 @@ impl WaylandWindowInner {
+         self.dimensions.pixels_to_surface(pixels)
+     }
+ 
++    pub(super) fn dispatch_tab_drag(&mut self, x: f64, y: f64, dropped: bool) {
++        let coords = Point::new(
++            self.surface_to_pixels(x as i32) as isize,
++            self.surface_to_pixels(y as i32) as isize,
++        );
++        self.events.dispatch(if dropped {
++            WindowEvent::TabDropped(coords)
++        } else {
++            WindowEvent::TabDragMotion(coords)
++        });
++    }
++
++    pub(super) fn dispatch_tab_drag_ended(&mut self, detach: bool) {
++        // The drag took the button release, so we never saw it
++        self.mouse_buttons = MouseButtons::NONE;
++        self.events.dispatch(WindowEvent::TabDragEnded { detach });
++    }
++
+     pub(super) fn dispatch_dropped_files(&mut self, paths: Vec<PathBuf>) {
+         self.events.dispatch(WindowEvent::DroppedFile(paths));
+     }
+@@ -1132,7 +1171,7 @@ impl WaylandWindowInner {
+         Ok(())
+     }
+ 
+-    fn surface(&self) -> &WlSurface {
++    pub(super) fn surface(&self) -> &WlSurface {
+         self.window
+             .as_ref()
+             .expect("Window should exist")
+diff --git a/window/src/os/x_and_wayland.rs b/window/src/os/x_and_wayland.rs
+index e91566f8a..278c2d0a7 100644
+--- a/window/src/os/x_and_wayland.rs
++++ b/window/src/os/x_and_wayland.rs
+@@ -370,6 +370,14 @@ impl WindowOps for Window {
+         }
+     }
+ 
++    fn start_tab_drag(&self) -> bool {
++        match self {
++            Self::X11(x) => x.start_tab_drag(),
++            #[cfg(feature = "wayland")]
++            Self::Wayland(w) => w.start_tab_drag(),
++        }
++    }
++
+     fn set_window_drag_position(&self, coords: ScreenPoint) {
+         match self {
+             Self::X11(x) => x.set_window_drag_position(coords),

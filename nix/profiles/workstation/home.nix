@@ -68,7 +68,12 @@
           thunderbird
           vlc
           vscode
-          wezterm
+          # Firefox-style tab dragging: reorder in the tab bar, drop onto another
+          # window to move the tab there, drop outside every window to split it
+          # out into its own (native Wayland drag-and-drop; X11 only reorders)
+          (wezterm.overrideAttrs (old: {
+            patches = (old.patches or [ ]) ++ [ ./wezterm-tab-drag.patch ];
+          }))
 
           # Making things
           kicad
