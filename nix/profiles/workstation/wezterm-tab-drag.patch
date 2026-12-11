@@ -1,5 +1,5 @@
 diff --git a/wezterm-gui/src/termwindow/mod.rs b/wezterm-gui/src/termwindow/mod.rs
-index 5bf7e05..51b4206 100644
+index 5bf7e05f6..51b420660 100644
 --- a/wezterm-gui/src/termwindow/mod.rs
 +++ b/wezterm-gui/src/termwindow/mod.rs
 @@ -83,6 +83,7 @@ pub mod render;
@@ -57,7 +57,7 @@ index 5bf7e05..51b4206 100644
      }
  
 diff --git a/wezterm-gui/src/termwindow/mouseevent.rs b/wezterm-gui/src/termwindow/mouseevent.rs
-index f7fefd0..38ca652 100644
+index f7fefd068..38ca652e7 100644
 --- a/wezterm-gui/src/termwindow/mouseevent.rs
 +++ b/wezterm-gui/src/termwindow/mouseevent.rs
 @@ -119,6 +119,10 @@ impl super::TermWindow {
@@ -80,7 +80,7 @@ index f7fefd0..38ca652 100644
                  TabBarItem::NewTabButton { .. } => {
                      self.do_new_tab_button_click(MousePress::Left);
 diff --git a/wezterm-gui/src/termwindow/render/paint.rs b/wezterm-gui/src/termwindow/render/paint.rs
-index 3136f28..84310b7 100644
+index 3136f28e2..84310b71e 100644
 --- a/wezterm-gui/src/termwindow/render/paint.rs
 +++ b/wezterm-gui/src/termwindow/render/paint.rs
 @@ -106,6 +106,7 @@ impl crate::TermWindow {
@@ -93,7 +93,7 @@ index 3136f28..84310b7 100644
              "paint_impl elapsed={:?}, fps={}",
 diff --git a/wezterm-gui/src/termwindow/tabdrag.rs b/wezterm-gui/src/termwindow/tabdrag.rs
 new file mode 100644
-index 0000000..08857f0
+index 000000000..08857f00b
 --- /dev/null
 +++ b/wezterm-gui/src/termwindow/tabdrag.rs
 @@ -0,0 +1,445 @@
@@ -543,7 +543,7 @@ index 0000000..08857f0
 +    Image::from_raw(width, height, data)
 +}
 diff --git a/window/examples/async.rs b/window/examples/async.rs
-index 67f19a5..3982096 100644
+index 67f19a56c..3982096e5 100644
 --- a/window/examples/async.rs
 +++ b/window/examples/async.rs
 @@ -89,6 +89,9 @@ impl MyWindow {
@@ -557,7 +557,7 @@ index 67f19a5..3982096 100644
          }
      }
 diff --git a/window/src/lib.rs b/window/src/lib.rs
-index 22de40a..1b918bf 100644
+index 22de40ad1..1b918bf8c 100644
 --- a/window/src/lib.rs
 +++ b/window/src/lib.rs
 @@ -208,6 +208,31 @@ pub enum WindowEvent {
@@ -615,7 +615,7 @@ index 22de40a..1b918bf 100644
      /// a window dragging area.
      ///
 diff --git a/window/src/os/wayland/data_device.rs b/window/src/os/wayland/data_device.rs
-index b4520a2..96398a9 100644
+index b4520a209..1d6c2ddf1 100644
 --- a/window/src/os/wayland/data_device.rs
 +++ b/window/src/os/wayland/data_device.rs
 @@ -11,7 +11,7 @@ use crate::wayland::pointer::PointerUserData;
@@ -729,11 +729,15 @@ index b4520a2..96398a9 100644
      }
  
      fn selection(
-@@ -144,6 +181,19 @@ impl DataDeviceHandler for WaylandState {
+@@ -144,6 +181,22 @@ impl DataDeviceHandler for WaylandState {
              log::warn!("DnD: in drop_performed but no session active");
              return;
          };
 +        if dnd_session.is_tab {
++            drop(pstate);
++            if let Some(drag) = self.tab_drag.as_mut() {
++                drag.dropped_on_us = true;
++            }
 +            let surface = dnd_session.drag_offer.surface.clone();
 +            dnd_session.drag_offer.finish();
 +            dnd_session.drag_offer.destroy();
@@ -742,36 +746,52 @@ index b4520a2..96398a9 100644
 +                dnd_session.position,
 +                true,
 +            );
-+            drop(pstate);
 +            self.activate_tab_drop_target(&surface);
 +            return;
 +        }
          if let Some(WindowAndPipe { window_id, read }) = dnd_session.create_pipe_for_drop() {
              std::thread::spawn(move || {
                  if let Some(paths) = DragAndDropSession::read_paths_from_pipe(read) {
-@@ -212,6 +262,9 @@ impl DataSourceHandler for WaylandState {
+@@ -212,6 +265,10 @@ impl DataSourceHandler for WaylandState {
          _qh: &wayland_client::QueueHandle<Self>,
          source: &wayland_client::protocol::wl_data_source::WlDataSource,
      ) {
-+        if self.end_tab_drag(source, true) {
++        // A tab drop that nothing took: it splits out
++        if self.end_tab_drag(source, None) {
 +            return;
 +        }
          self.copy_paste_source.take();
          source.destroy();
      }
-@@ -228,8 +281,9 @@ impl DataSourceHandler for WaylandState {
+@@ -220,16 +277,24 @@ impl DataSourceHandler for WaylandState {
          &mut self,
          _conn: &wayland_client::Connection,
          _qh: &wayland_client::QueueHandle<Self>,
 -        _source: &wayland_client::protocol::wl_data_source::WlDataSource,
 +        source: &wayland_client::protocol::wl_data_source::WlDataSource,
      ) {
-+        self.end_tab_drag(source, false);
++        // The button was released. Unless that was over one of our windows,
++        // the tab splits out now, whether or not whatever is under the pointer
++        // (the Plasma desktop, a panel, another app, ...) took the drop: those
++        // may finish it, cancel it, or never answer at all
++        if self.tab_drag_dropped_elsewhere(source) {
++            self.end_tab_drag(source, Some(true));
++        }
+     }
+ 
+     fn dnd_finished(
+         &mut self,
+         _conn: &wayland_client::Connection,
+         _qh: &wayland_client::QueueHandle<Self>,
+-        _source: &wayland_client::protocol::wl_data_source::WlDataSource,
++        source: &wayland_client::protocol::wl_data_source::WlDataSource,
+     ) {
++        self.end_tab_drag(source, None);
      }
  
      fn action(
 diff --git a/window/src/os/wayland/drag_and_drop.rs b/window/src/os/wayland/drag_and_drop.rs
-index a788ca1..2f63807 100644
+index a788ca1df..36093161e 100644
 --- a/window/src/os/wayland/drag_and_drop.rs
 +++ b/window/src/os/wayland/drag_and_drop.rs
 @@ -6,7 +6,21 @@ use toolkit::data_device_manager::ReadPipe;
@@ -831,7 +851,7 @@ index a788ca1..2f63807 100644
      pub fn dispatch_dropped_files(window_id: usize, paths: Vec<PathBuf>) {
          WaylandConnection::with_window_inner(window_id, move |inner| {
              inner.dispatch_dropped_files(paths);
-@@ -74,3 +109,218 @@ impl DragAndDropSession {
+@@ -74,3 +109,253 @@ impl DragAndDropSession {
          });
      }
  }
@@ -849,6 +869,8 @@ index a788ca1..2f63807 100644
 +    /// An activation token, asked for when the drag started, for the window
 +    /// the tab ends up in
 +    pub(super) token: Option<String>,
++    /// Whether one of our windows got the drop
++    pub(super) dropped_on_us: bool,
 +}
 +
 +impl WaylandState {
@@ -939,6 +961,7 @@ index a788ca1..2f63807 100644
 +            icon,
 +            icon_visible,
 +            token: None,
++            dropped_on_us: false,
 +        });
 +        Ok(())
 +    }
@@ -1002,14 +1025,46 @@ index a788ca1..2f63807 100644
 +        surface.commit();
 +    }
 +
++    /// Whether `source` is the tab drag in flight and its drop, which just
++    /// happened, wasn't onto one of our windows. The compositor tells the
++    /// window under the pointer and the source of the drop at the same time,
++    /// in no set order, so: neither did a window of ours get it, nor is one
++    /// of ours the one the drag is over (which it will get it then).
++    pub(super) fn tab_drag_dropped_elsewhere(&self, source: &WlDataSource) -> bool {
++        match &self.tab_drag {
++            Some(drag) if drag.source.inner() == source => {
++                if drag.dropped_on_us {
++                    return false;
++                }
++            }
++            _ => return false,
++        }
++        let over_us = self
++            .pointer
++            .as_ref()
++            .and_then(|pointer| pointer.pointer().data::<PointerUserData>())
++            .map_or(false, |data| {
++                data.state
++                    .lock()
++                    .unwrap()
++                    .drag_and_drop_session
++                    .as_ref()
++                    .map_or(false, |session| session.is_tab)
++            });
++        !over_us
++    }
++
 +    /// Ends the tab drag if `source` is its data source, and tells the
-+    /// window it came from. Returns false if it isn't.
-+    pub(super) fn end_tab_drag(&mut self, source: &WlDataSource, detach: bool) -> bool {
++    /// window it came from. With `detach` None, the tab splits out unless
++    /// one of our windows got the drop. Returns false if it isn't.
++    pub(super) fn end_tab_drag(&mut self, source: &WlDataSource, detach: Option<bool>) -> bool {
 +        match &self.tab_drag {
 +            Some(drag) if drag.source.inner() == source => {}
 +            _ => return false,
 +        }
 +        let mut drag = self.tab_drag.take().unwrap();
++        let detach = detach.unwrap_or(!drag.dropped_on_us);
++        log::trace!("tab drag ended, detach={detach}");
 +        if detach {
 +            // For the window the tab splits out into
 +            self.split_out_token = drag.token.take().map(|token| (token, Instant::now()));
@@ -1051,7 +1106,7 @@ index a788ca1..2f63807 100644
 +    }
 +}
 diff --git a/window/src/os/wayland/pointer.rs b/window/src/os/wayland/pointer.rs
-index 136f5f1..a3985f9 100644
+index 136f5f18b..e16a769a5 100644
 --- a/window/src/os/wayland/pointer.rs
 +++ b/window/src/os/wayland/pointer.rs
 @@ -84,6 +84,13 @@ pub struct PointerState {
@@ -1068,8 +1123,22 @@ index 136f5f1..a3985f9 100644
  impl PointerDataExt for PointerUserData {
      fn pointer_data(&self) -> &PointerData {
          &self.pdata
+@@ -113,8 +120,12 @@ impl PendingMouse {
+     pub(super) fn queue(&mut self, evt: &PointerEvent) -> bool {
+         match evt.kind {
+             PointerEventKind::Enter { .. } => {
++                // Where the pointer came in: a press before any motion
++                // (like on a window that just opened under it) is there,
++                // not at the top left corner
+                 self.in_window = true;
+-                false
++                self.surface_coords.replace(evt.position);
++                true
+             }
+             PointerEventKind::Leave { .. } => {
+                 let changed = self.in_window;
 diff --git a/window/src/os/wayland/state.rs b/window/src/os/wayland/state.rs
-index 6178c6a..6585ff8 100644
+index 6178c6a65..6585ff828 100644
 --- a/window/src/os/wayland/state.rs
 +++ b/window/src/os/wayland/state.rs
 @@ -3,6 +3,7 @@ use std::collections::HashMap;
@@ -1143,7 +1212,7 @@ index 6178c6a..6585ff8 100644
  
  delegate_shm!(WaylandState);
 diff --git a/window/src/os/wayland/window.rs b/window/src/os/wayland/window.rs
-index d7ffc62..5576bcd 100644
+index d7ffc62b1..5576bcd44 100644
 --- a/window/src/os/wayland/window.rs
 +++ b/window/src/os/wayland/window.rs
 @@ -56,8 +56,8 @@ use crate::wayland::WaylandConnection;
@@ -1247,7 +1316,7 @@ index d7ffc62..5576bcd 100644
              .as_ref()
              .expect("Window should exist")
 diff --git a/window/src/os/x_and_wayland.rs b/window/src/os/x_and_wayland.rs
-index e91566f..d9a742f 100644
+index e91566f8a..d9a742f33 100644
 --- a/window/src/os/x_and_wayland.rs
 +++ b/window/src/os/x_and_wayland.rs
 @@ -10,7 +10,7 @@ use crate::os::x11::window::XWindow;
