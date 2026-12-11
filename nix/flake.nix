@@ -194,6 +194,10 @@
         flake-utils.follows = "flake-utils";
       };
     };
+    plsrdp = {
+      url = "git+https://git.foxden.network/FoxDen/plsrdp";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
     sheetfox = {
       url = "git+https://git.foxden.network/FoxDen/SheetFox";
       inputs = {
