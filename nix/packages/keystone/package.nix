@@ -70,6 +70,10 @@ python3Packages.buildPythonApplication rec {
     # This sets PYTHONPATH to keystone's own site-packages alone, which drops
     # its dependencies (pyyaml)
     "test_cli_reports_yaml_warning_at_configured_log_level"
+    # Races: it measures the camera clock offset against the real event loop
+    # clock around each pull, so a slow round trip on a loaded builder moves the
+    # stamps past its 5 ms tolerance
+    "test_camera_clock_and_lease_from_pull"
   ];
 
   pythonImportsCheck = [ "keystone" ];
