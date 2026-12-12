@@ -3,7 +3,7 @@
 # nothing forwards to it, and the firewall only lets the FoxDen ranges in.
 { plsrdp, ... }:
 let
-  port = 443;
+  port = 3433;
 in
 {
   imports = [ plsrdp.nixosModules.default ];
