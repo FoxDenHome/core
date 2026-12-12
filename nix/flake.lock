@@ -656,11 +656,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797049056,
-        "narHash": "sha256-PD+46E3Yxqlc3Av0MR+E9n0NDmRwP6U5oG2HagSC7/U=",
+        "lastModified": 1797051542,
+        "narHash": "sha256-Yi76henFUs7MU+vzSrZPw+C+xVKA3a6vqIC/0R2LTQo=",
         "ref": "refs/heads/main",
-        "rev": "bc09cdb825ed7d0d64699829bfb88a3943f760cf",
-        "revCount": 32,
+        "rev": "bca56e052a975089d0792c49abcc78579784d5c8",
+        "revCount": 33,
         "type": "git",
         "url": "https://git.foxden.network/FoxDen/plsrdp"
       },
