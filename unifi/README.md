@@ -122,7 +122,7 @@ from `http://mailer.foxden.network:9002/dkim.json`.
   (`10.<vlan>.1.1`, `.1.2`, ...) don't exist on it: DNS and NTP servers the
   plan points at them are handed out as the gateway, and the two routers'
   DHCP pools become one range. VLAN 1 (`mgmt`) is the console's default
-  network. VLANs without IPv4 (`wolnet`) are unmanaged (layer 2 only).
+  network. VLANs without IPv4 are unmanaged (layer 2 only).
 - **IPv6.** Static ULA per VLAN with SLAAC, which is what every host in nix is
   addressed from. There's no public IPv6 (as on the routers), so clients have
   no IPv6 internet. A delegated prefix from the ISP on top is the way back.

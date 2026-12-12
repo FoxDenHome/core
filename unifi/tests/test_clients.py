@@ -7,7 +7,6 @@ from tests.fakes import FakeClient
 NETWORKS = [
     {"_id": "net-mgmt", "name": "mgmt", "ip_subnet": "10.1.0.1/16"},
     {"_id": "net-lan", "name": "lan", "ip_subnet": "10.2.0.1/16"},
-    {"_id": "net-wol", "name": "wolnet"},
 ]
 
 

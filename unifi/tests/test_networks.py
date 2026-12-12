@@ -76,18 +76,6 @@ class TestDesired(unittest.TestCase):
     def test_ipv4_only(self) -> None:
         self.assertNotIn("ipv6_interface_type", self.wanted["7"])
 
-    def test_layer2_only(self) -> None:
-        self.assertEqual(
-            self.wanted["666"],
-            {
-                "name": "wolnet",
-                "enabled": True,
-                "vlan_enabled": True,
-                "vlan": 666,
-                "purpose": "vlan-only",
-            },
-        )
-
 
 class TestPlan(unittest.TestCase):
     def test_adopts_default_network_and_prunes_strays(self) -> None:
@@ -115,7 +103,6 @@ class TestPlan(unittest.TestCase):
             actions,
             [
                 (sync.CREATE, "vlan 2 (lan)"),
-                (sync.CREATE, "vlan 666 (wolnet)"),
                 (sync.CREATE, "vlan 7 (retro)"),
                 (sync.DELETE, "vlan 99 (old)"),
                 (sync.UPDATE, "vlan 1 (mgmt)"),

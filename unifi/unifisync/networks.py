@@ -111,7 +111,7 @@ def desired_network(
         base["vlan"] = vlan_id
     ipv4 = vlan["ipv4"]
     if ipv4 is None:
-        # Layer 2 only (wolnet), the gateway has no address on it
+        # Layer 2 only, the gateway has no address on it
         return {**base, "purpose": "vlan-only"}
 
     gw4 = gateway(vlan, "ipv4")

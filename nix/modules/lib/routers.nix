@@ -158,23 +158,6 @@ let
         pool = if router.index == 1 then "100.68.41.200-100.68.41.250" else null;
       }) routers;
     }
-    # Wake-on-LAN only, no addresses
-    {
-      name = "wolnet";
-      vlanId = 666;
-      mtu = 1500;
-      native = false;
-      leaseTime = null;
-      interfaceList = null;
-      ipv4 = null;
-      ipv6 = null;
-      vips = [ ];
-      routers = lib.mapAttrs (_: _: {
-        ipv4 = null;
-        ipv6 = null;
-        pool = null;
-      }) routers;
-    }
   ];
 
   # Addresses on the routers' non-VLAN interfaces. "local" ones are in the
