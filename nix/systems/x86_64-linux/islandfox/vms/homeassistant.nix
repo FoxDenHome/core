@@ -59,6 +59,10 @@
       mac = "52:54:00:e9:7e:50";
       addresses = [
         "10.2.12.2/16"
+        # Set by hand in HAOS. Without an AAAA the gateway forwards AAAA
+        # queries to public DNS, whose CNAME to wan then makes clients resolve
+        # the WAN address for A, too
+        "fd2c:f4cb:63be:2::c02/64"
       ];
     };
   };

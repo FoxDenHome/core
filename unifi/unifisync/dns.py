@@ -9,6 +9,12 @@ the routers blackholed are blocked by firewall.py instead), no wildcards (the
 console refuses *.<name> as an invalid hostname, so those are skipped with a
 warning and resolve through public DNS).
 
+The console answers only the record types it has for a name and forwards the
+rest to public DNS. A name with an A but no AAAA here whose public record is a
+CNAME gets that CNAME for AAAA, and clients (systemd-resolved, glibc) then
+follow it for A too, past the local A. plan() warns about those names: give
+them the missing family in nix.
+
 Every static DNS record nix doesn't declare is deleted.
 """
 
@@ -169,11 +175,40 @@ def desired(dns: dict[str, Any]) -> tuple[dict[str, dict[str, Any]], list[str]]:
                 "value": server,
             }
             out[key(body)] = body
+    warnings += _family_leaks(dns, out)
     if skipped.get("NS"):
         warnings.append(
             f"skipped {skipped['NS']} NS records (UniFi's NS records are forwarders)"
         )
     return out, warnings
+
+
+def _family_leaks(dns: dict[str, Any], wanted: dict[str, dict[str, Any]]) -> list[str]:
+    """Names served here for one address family whose other family public
+    DNS answers (directly or through a CNAME/ALIAS), see the module doc"""
+    local: dict[str, set[str]] = {}
+    for body in wanted.values():
+        local.setdefault(body["key"].lower(), set()).add(body["record_type"])
+    public: dict[str, set[str]] = {}
+    for zone, zone_records in dns["records"].get("external", {}).items():
+        if zone in EXCLUDED_ZONES:
+            continue
+        for record in zone_records:
+            public.setdefault(_fqdn(record, zone).lower(), set()).add(
+                record["type"].upper()
+            )
+    out: list[str] = []
+    for name, types in sorted(local.items()):
+        if "CNAME" in types or not types & {"A", "AAAA"}:
+            continue
+        theirs = public.get(name, set())
+        for family in ("A", "AAAA"):
+            if family not in types and theirs & {family, "CNAME", "ALIAS"}:
+                out.append(
+                    f"{name} has no local {family}: it resolves through public"
+                    f" DNS ({'/'.join(sorted(theirs & {family, 'CNAME', 'ALIAS'}))})"
+                )
+    return out
 
 
 def plan(client: Client, dns: dict[str, Any]) -> sync.Plan:

@@ -7,6 +7,7 @@
 }:
 let
   mainIPv4 = "167.114.157.101";
+  mainIPv6 = "2607:5300:60:7065::1";
   defaultRouteV4 = {
     Destination = "0.0.0.0/0";
     GatewayOnLink = true;
@@ -39,7 +40,7 @@ let
   ifcfg = {
     addresses = [
       "${mainIPv4}/32"
-      "2607:5300:60:7065::1/112"
+      "${mainIPv6}/112"
     ];
     nameservers = [
       "213.186.33.99"
@@ -280,6 +281,15 @@ in
       type = "A";
       ttl = 3600;
       value = mainIPv4;
+      horizon = "internal";
+    }
+    # Without it the gateway forwards AAAA queries to public DNS, whose CNAME
+    # to icefox then makes clients resolve the internal icefox for A, too
+    {
+      fqdn = "ext-icefox.foxden.network";
+      type = "AAAA";
+      ttl = 3600;
+      value = mainIPv6;
       horizon = "internal";
     }
     {

@@ -152,3 +152,28 @@ class TestPlan(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestFamilyLeaks(unittest.TestCase):
+    def test_warns_about_family_public_dns_answers(self) -> None:
+        records = {
+            "foxden.network": [
+                rec("leaky", "A", "10.2.12.2"),
+                rec("both", "A", "10.2.0.5"),
+                rec("both", "AAAA", "fd2c:f4cb:63be:2::5"),
+                rec("v4only", "A", "10.2.0.6"),
+            ]
+        }
+        external = {
+            "foxden.network": [
+                rec("leaky", "CNAME", "wan.foxden.network."),
+                rec("both", "CNAME", "wan.foxden.network."),
+                rec("v4only", "A", "1.2.3.4"),
+            ]
+        }
+        _, warnings = dns.desired(
+            {"records": {"internal": records, "external": external}}
+        )
+        leaks = [w for w in warnings if "no local" in w]
+        self.assertEqual(len(leaks), 1, leaks)
+        self.assertIn("leaky.foxden.network has no local AAAA", leaks[0])
