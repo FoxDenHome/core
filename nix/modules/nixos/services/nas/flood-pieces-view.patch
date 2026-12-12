@@ -1,0 +1,1785 @@
+diff --git a/client/src/javascript/actions/TorrentActions.ts b/client/src/javascript/actions/TorrentActions.ts
+index dd556e9..7e497ac 100644
+--- a/client/src/javascript/actions/TorrentActions.ts
++++ b/client/src/javascript/actions/TorrentActions.ts
+@@ -28,6 +28,7 @@ import {
+ } from '@shared/types/api/torrents';
+ import type {TorrentContent} from '@shared/types/TorrentContent';
+ import type {TorrentPeer} from '@shared/types/TorrentPeer';
++import type {TorrentPieces} from '@shared/types/TorrentPieces';
+ import type {TorrentTracker} from '@shared/types/TorrentTracker';
+ import type {TorrentProperties} from '@shared/types/Torrent';
+ 
+@@ -139,6 +140,11 @@ const TorrentActions = {
+       () => null,
+     ),
+ 
++  fetchTorrentPieces: (hash: TorrentProperties['hash'], withFiles: boolean): Promise<TorrentPieces> =>
++    axios
++      .get<TorrentPieces>(`${baseURI}api/torrents/${hash}/pieces`, {params: withFiles ? {files: '1'} : {}})
++      .then((res) => res.data),
++
+   fetchTorrentTrackers: (hash: TorrentProperties['hash']): Promise<Array<TorrentTracker> | null> =>
+     axios.get<Array<TorrentTracker>>(`${baseURI}api/torrents/${hash}/trackers`).then(
+       (res) => res.data,
+diff --git a/client/src/javascript/components/modals/torrent-details-modal/TorrentDetailsModal.tsx b/client/src/javascript/components/modals/torrent-details-modal/TorrentDetailsModal.tsx
+index 9a7ef39..e5e3491 100644
+--- a/client/src/javascript/components/modals/torrent-details-modal/TorrentDetailsModal.tsx
++++ b/client/src/javascript/components/modals/torrent-details-modal/TorrentDetailsModal.tsx
+@@ -10,6 +10,7 @@ import TorrentContents from './TorrentContents';
+ import TorrentGeneralInfo from './TorrentGeneralInfo';
+ import TorrentHeading from './TorrentHeading';
+ import TorrentPeers from './TorrentPeers';
++import TorrentPieces from './TorrentPieces';
+ import TorrentTrackers from './TorrentTrackers';
+ 
+ const TorrentDetailsModal: FC = observer(() => {
+@@ -30,6 +31,10 @@ const TorrentDetailsModal: FC = observer(() => {
+       content: TorrentPeers,
+       label: i18n._('torrents.details.peers'),
+     },
++    'torrent-pieces': {
++      content: TorrentPieces,
++      label: 'Pieces',
++    },
+     'torrent-trackers': {
+       content: TorrentTrackers,
+       label: i18n._('torrents.details.trackers'),
+diff --git a/client/src/javascript/components/modals/torrent-details-modal/TorrentPieces.tsx b/client/src/javascript/components/modals/torrent-details-modal/TorrentPieces.tsx
+new file mode 100644
+index 0000000..1cdf151
+--- /dev/null
++++ b/client/src/javascript/components/modals/torrent-details-modal/TorrentPieces.tsx
+@@ -0,0 +1,226 @@
++import {CSSProperties, FC, useEffect, useRef, useState} from 'react';
++
++import TorrentActions from '@client/actions/TorrentActions';
++import UIStore from '@client/stores/UIStore';
++
++import type {TorrentPieces as TorrentPiecesData, TorrentPiecesFile} from '@shared/types/TorrentPieces';
++
++import {formatBytes, PIECE_COLORS, PieceCounts, PieceField, PieceFieldHover, PieceState} from './pieceField';
++
++const POLL_MS = 1000;
++
++const LEGEND: Array<{state: PieceState; label: string}> = [
++  {state: 'done', label: 'Done'},
++  {state: 'downloading', label: 'Downloading'},
++  {state: 'available', label: 'Available'},
++  {state: 'missing', label: 'No peer has it'},
++  {state: 'skipped', label: 'Skipped'},
++];
++
++const styles: Record<string, CSSProperties> = {
++  section: {display: 'flex', flexDirection: 'column', gap: '10px'},
++  header: {display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: '6px 18px'},
++  percent: {fontSize: '28px', fontWeight: 700, fontVariantNumeric: 'tabular-nums', lineHeight: 1},
++  stat: {fontSize: '12px', opacity: 0.8, fontVariantNumeric: 'tabular-nums'},
++  legend: {display: 'flex', flexWrap: 'wrap', gap: '4px 14px', fontSize: '11px', opacity: 0.85},
++  legendItem: {display: 'inline-flex', alignItems: 'center', gap: '5px', fontVariantNumeric: 'tabular-nums'},
++  swatch: {width: '10px', height: '10px', borderRadius: '2px', display: 'inline-block'},
++  screen: {
++    position: 'relative',
++    width: '100%',
++    height: 'clamp(300px, 58vh, 560px)',
++    borderRadius: '8px',
++    overflow: 'hidden',
++    background: '#090c14',
++    boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.06), 0 8px 30px rgba(0,0,0,0.25)',
++  },
++  canvas: {position: 'absolute', inset: 0, width: '100%', height: '100%', cursor: 'crosshair'},
++  tooltip: {
++    position: 'absolute',
++    pointerEvents: 'none',
++    maxWidth: '280px',
++    padding: '7px 9px',
++    borderRadius: '6px',
++    background: 'rgba(12, 16, 28, 0.94)',
++    border: '1px solid rgba(140, 170, 255, 0.25)',
++    color: '#dfe6f8',
++    fontSize: '11px',
++    lineHeight: 1.45,
++    boxShadow: '0 6px 20px rgba(0,0,0,0.4)',
++    zIndex: 1,
++  },
++  tooltipTitle: {fontWeight: 700, marginBottom: '2px'},
++  tooltipFile: {opacity: 0.75, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'},
++  message: {padding: '40px 0', textAlign: 'center', opacity: 0.7},
++};
++
++const describeCounts = (counts: PieceCounts): string =>
++  LEGEND.filter(({state}) => counts[state] > 0)
++    .map(({state, label}) => (counts[state] > 1 ? `${counts[state]} ${label.toLowerCase()}` : label.toLowerCase()))
++    .join(', ');
++
++const Tooltip: FC<{hover: NonNullable<PieceFieldHover>; width: number}> = ({hover, width}) => {
++  const flip = hover.x > width - 300;
++  const position: CSSProperties = flip
++    ? {right: width - hover.x + 14, top: hover.y + 14}
++    : {left: hover.x + 14, top: hover.y + 14};
++
++  if (hover.kind === 'peer') {
++    const {peer} = hover;
++    return (
++      <div style={{...styles.tooltip, ...position}}>
++        <div style={styles.tooltipTitle}>
++          {peer.country ? `${peer.country} · ` : ''}
++          {peer.address}
++        </div>
++        <div>{peer.clientVersion || 'Unknown client'}</div>
++        <div>
++          {peer.isSeed ? 'Seed' : `Has ${(peer.progress * 100).toFixed(1)}%`} · ↓ {formatBytes(peer.downloadRate, true)}{' '}
++          · ↑ {formatBytes(peer.uploadRate, true)}
++        </div>
++      </div>
++    );
++  }
++
++  const single = hover.firstPiece === hover.lastPiece;
++  return (
++    <div style={{...styles.tooltip, ...position}}>
++      <div style={styles.tooltipTitle}>
++        {single
++          ? `Piece #${hover.firstPiece.toLocaleString()}`
++          : `Pieces #${hover.firstPiece.toLocaleString()}–#${hover.lastPiece.toLocaleString()}`}
++      </div>
++      <div>{describeCounts(hover.counts)}</div>
++      <div style={{opacity: 0.75}}>
++        {formatBytes(hover.byteStart)} – {formatBytes(hover.byteEnd)}
++      </div>
++      {hover.files.map((file) => (
++        <div key={file} style={styles.tooltipFile} title={file}>
++          {file}
++        </div>
++      ))}
++      {hover.moreFiles > 0 ? <div style={{opacity: 0.6}}>+{hover.moreFiles} more files</div> : null}
++    </div>
++  );
++};
++
++const TorrentPieces: FC = () => {
++  const screenRef = useRef<HTMLDivElement>(null);
++  const canvasRef = useRef<HTMLCanvasElement>(null);
++  const fieldRef = useRef<PieceField | null>(null);
++  const filesRef = useRef<Array<TorrentPiecesFile> | undefined>(undefined);
++  const [data, setData] = useState<TorrentPiecesData | null>(null);
++  const [counts, setCounts] = useState<PieceCounts | null>(null);
++  const [hover, setHover] = useState<PieceFieldHover>(null);
++  const [error, setError] = useState<string | null>(null);
++
++  useEffect(() => {
++    const canvas = canvasRef.current;
++    const screen = screenRef.current;
++    if (canvas == null || screen == null) {
++      return undefined;
++    }
++    let field: PieceField;
++    try {
++      field = new PieceField(canvas, setHover);
++    } catch {
++      setError('Your browser cannot draw this view.');
++      return undefined;
++    }
++    fieldRef.current = field;
++    const observer = new ResizeObserver(() => field.resize());
++    observer.observe(screen);
++    return () => {
++      observer.disconnect();
++      field.destroy();
++      fieldRef.current = null;
++    };
++  }, []);
++
++  useEffect(() => {
++    let cancelled = false;
++    let timer: ReturnType<typeof setTimeout> | undefined;
++
++    const poll = async () => {
++      const modal = UIStore.activeModal;
++      if (modal?.id !== 'torrent-details') {
++        return;
++      }
++      try {
++        const result = await TorrentActions.fetchTorrentPieces(modal.hash, filesRef.current == null);
++        if (cancelled) {
++          return;
++        }
++        // Without metadata the file list is empty: ask again once it's known
++        if (result.files != null && result.pieceCount > 0) {
++          filesRef.current = result.files;
++        }
++        const field = fieldRef.current;
++        if (field != null) {
++          setCounts(field.update(result, filesRef.current, POLL_MS));
++        }
++        setData(result);
++        setError(null);
++      } catch (err) {
++        if (cancelled) {
++          return;
++        }
++        const status = (err as {response?: {status?: number}}).response?.status;
++        if (status === 501) {
++          setError('The torrent client does not report pieces.');
++          return;
++        }
++        setError('Could not load pieces.');
++      }
++      timer = setTimeout(poll, POLL_MS);
++    };
++
++    poll();
++    return () => {
++      cancelled = true;
++      clearTimeout(timer);
++    };
++  }, []);
++
++  const screenWidth = screenRef.current?.clientWidth ?? 0;
++
++  return (
++    <div className="torrent-details__section torrent-details__section--pieces" style={styles.section}>
++      <div style={styles.header}>
++        <span style={styles.percent}>{data != null ? `${data.progress.toFixed(1)}%` : '—'}</span>
++        {data != null ? (
++          <>
++            <span style={styles.stat}>
++              ↓ {formatBytes(data.downloadRate, true)} · ↑ {formatBytes(data.uploadRate, true)}
++            </span>
++            {data.pieceCount > 0 ? (
++              <span style={styles.stat}>
++                {data.pieceCount.toLocaleString()} pieces × {formatBytes(data.pieceLength)}
++              </span>
++            ) : null}
++            <span style={styles.stat}>
++              {data.state} · {data.peers.length} {data.peers.length === 1 ? 'peer' : 'peers'}
++            </span>
++          </>
++        ) : null}
++      </div>
++      {counts != null && data != null && data.pieceCount > 0 ? (
++        <div style={styles.legend}>
++          {LEGEND.filter(({state}) => state !== 'skipped' || counts.skipped > 0).map(({state, label}) => (
++            <span key={state} style={styles.legendItem}>
++              <span style={{...styles.swatch, background: PIECE_COLORS[state]}} />
++              {label} {counts[state].toLocaleString()}
++            </span>
++          ))}
++        </div>
++      ) : null}
++      {error != null ? <div style={styles.message}>{error}</div> : null}
++      <div ref={screenRef} style={{...styles.screen, display: error != null && data == null ? 'none' : 'block'}}>
++        <canvas ref={canvasRef} style={styles.canvas} />
++        {hover != null ? <Tooltip hover={hover} width={screenWidth} /> : null}
++      </div>
++    </div>
++  );
++};
++
++export default TorrentPieces;
+diff --git a/client/src/javascript/components/modals/torrent-details-modal/pieceField.ts b/client/src/javascript/components/modals/torrent-details-modal/pieceField.ts
+new file mode 100644
+index 0000000..ad4835b
+--- /dev/null
++++ b/client/src/javascript/components/modals/torrent-details-modal/pieceField.ts
+@@ -0,0 +1,1297 @@
++import type {TorrentPieces, TorrentPiecesFile, TorrentPiecesPeer} from '@shared/types/TorrentPieces';
++
++// Canvas renderer for the Pieces tab: every piece of the torrent as a cell,
++// the peers in a column beside them, and dots flying between the two as data
++// moves. The cells that change sit on a cached base layer, so a frame costs
++// the moving parts only, even with tens of thousands of pieces.
++
++export type PieceState = 'missing' | 'available' | 'downloading' | 'done' | 'skipped';
++
++export interface PieceCounts {
++  done: number;
++  downloading: number;
++  available: number;
++  missing: number;
++  skipped: number;
++}
++
++export type PieceFieldHover =
++  | {
++      kind: 'cell';
++      x: number;
++      y: number;
++      firstPiece: number;
++      lastPiece: number;
++      counts: PieceCounts;
++      byteStart: number;
++      byteEnd: number;
++      files: Array<string>;
++      moreFiles: number;
++    }
++  | {
++      kind: 'peer';
++      x: number;
++      y: number;
++      peer: TorrentPiecesPeer;
++    }
++  | null;
++
++type RGB = [number, number, number];
++
++const BG = '#090c14';
++const COLOR_MISSING: RGB = [52, 30, 48];
++const COLOR_AVAILABLE: RGB = [32, 44, 70];
++const COLOR_SKIPPED: RGB = [17, 19, 26];
++const COLOR_DOWNLOADING: RGB = [255, 180, 70];
++const COLOR_DOWN_PARTICLE: RGB = [120, 255, 214];
++const COLOR_UP_PARTICLE: RGB = [255, 96, 196];
++const COLOR_SEED: RGB = [255, 214, 102];
++const COLOR_RING: RGB = [110, 220, 255];
++
++export const PIECE_COLORS: Record<PieceState, string> = {
++  done: 'linear-gradient(135deg, rgb(46, 230, 166), rgb(150, 110, 255))',
++  downloading: `rgb(${COLOR_DOWNLOADING.join(',')})`,
++  available: `rgb(${COLOR_AVAILABLE.map((c) => c + 30).join(',')})`,
++  missing: `rgb(${COLOR_MISSING.map((c) => c + 30).join(',')})`,
++  skipped: `rgb(${COLOR_SKIPPED.map((c) => c + 25).join(',')})`,
++};
++
++const MIN_CELL = 3;
++const MAX_CELL = 48;
++const PEER_COLUMN_WIDTH = 168;
++const PEER_ROW_HEIGHT = 64;
++const PEER_SLOT = 38;
++const MAX_PARTICLES = 1200;
++const MAX_COMPLETION_PARTICLES = 180;
++const TARGET_PARTICLES_PER_SECOND = 90;
++const BLOCK_SIZE = 16 * 1024;
++const INTRO_MS = 1100;
++const FLASH_MS = 900;
++
++const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
++const mix = (a: RGB, b: RGB, t: number): RGB => [
++  a[0] + (b[0] - a[0]) * t,
++  a[1] + (b[1] - a[1]) * t,
++  a[2] + (b[2] - a[2]) * t,
++];
++const rgb = (c: RGB, scale = 1) =>
++  `rgb(${Math.round(clamp(c[0] * scale, 0, 255))},${Math.round(clamp(c[1] * scale, 0, 255))},${Math.round(clamp(c[2] * scale, 0, 255))})`;
++const rgba = (c: RGB, a: number) =>
++  `rgba(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2])},${clamp(a, 0, 1)})`;
++const smoothstep = (t: number) => t * t * (3 - 2 * t);
++
++const hslToRgb = (h: number, s: number, l: number): RGB => {
++  const k = (n: number) => (n + h / 30) % 12;
++  const a = s * Math.min(l, 1 - l);
++  const f = (n: number) => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
++  return [f(0) * 255, f(8) * 255, f(4) * 255];
++};
++
++// Done pieces sweep from teal through blue to violet across the torrent.
++const doneColor = (position: number): RGB => hslToRgb(160 + 110 * position, 0.78, 0.55);
++
++export const formatBytes = (bytes: number, speed = false): string => {
++  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
++  let value = bytes;
++  let unit = 0;
++  while (value >= 1024 && unit < units.length - 1) {
++    value /= 1024;
++    unit += 1;
++  }
++  const text = `${value >= 100 || unit === 0 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`;
++  return speed ? `${text}/s` : text;
++};
++
++interface Particle {
++  // Start and end points; control point bends the path.
++  x0: number;
++  y0: number;
++  cx: number;
++  cy: number;
++  x1: number;
++  y1: number;
++  start: number;
++  duration: number;
++  color: RGB;
++  size: number;
++  // On arrival: a cell to flash (completion), a cell to warm, or a peer to pulse.
++  completeCell: number;
++  heatCell: number;
++  peerKey: string | null;
++}
++
++interface PeerOrb {
++  peer: TorrentPiecesPeer;
++  slot: number;
++  y: number;
++  x: number;
++  alpha: number;
++  leaving: boolean;
++  pulse: number;
++  downAcc: number;
++  upAcc: number;
++  phase: number;
++}
++
++interface Layout {
++  width: number;
++  height: number;
++  // Peers: a column on the left, or a row on top when narrow.
++  peersVertical: boolean;
++  peerSlots: number;
++  gridX: number;
++  gridY: number;
++  gridW: number;
++  gridH: number;
++  cell: number;
++  gap: number;
++  cols: number;
++  rows: number;
++}
++
++const peerKey = (peer: TorrentPiecesPeer) => peer.address;
++
++export class PieceField {
++  private canvas: HTMLCanvasElement;
++  private ctx: CanvasRenderingContext2D;
++  private base: HTMLCanvasElement;
++  private baseCtx: CanvasRenderingContext2D;
++  private onHover: (hover: PieceFieldHover) => void;
++  private reducedMotion: boolean;
++  private dpr = 1;
++  private font = 'sans-serif';
++  private frame = 0;
++  private lastTime = 0;
++  private destroyed = false;
++
++  private layout: Layout | null = null;
++
++  // Per piece
++  private pieceCount = 0;
++  private pieceLength = 0;
++  private totalSize = 0;
++  private states = new Uint8Array(0);
++  private skipped = new Uint8Array(0);
++  private files: Array<TorrentPiecesFile> = [];
++  private fileStarts: Array<number> = [];
++  private allDone = false;
++  private hasData = false;
++
++  // Per cell (a cell holds `bucket` pieces when there are too many to show one each)
++  private bucket = 1;
++  private cellCount = 0;
++  private cellTotal = new Uint32Array(0);
++  private cellDone = new Uint32Array(0);
++  private cellShownDone = new Uint32Array(0);
++  private cellAvail = new Uint32Array(0);
++  private cellDownloading = new Uint32Array(0);
++  private cellSkipped = new Uint32Array(0);
++  private cellStripe = new Uint8Array(0);
++  private flashStart = new Float64Array(0);
++  private heat = new Float32Array(0);
++  private hotCells = new Set<number>();
++  private flashingCells = new Set<number>();
++  private downloadingCells: Array<number> = [];
++  private doneCells: Array<number> = [];
++  private pendingFlashes: Array<{cell: number; at: number}> = [];
++  private particles: Array<Particle> = [];
++
++  private orbs = new Map<string, PeerOrb>();
++  private hiddenPeers = 0;
++  private downloadRate = 0;
++  private uploadRate = 0;
++  private introStart = 0;
++  private pollMs = 1000;
++
++  private hover: {x: number; y: number} | null = null;
++  private hoverCell = -1;
++
++  constructor(canvas: HTMLCanvasElement, onHover: (hover: PieceFieldHover) => void) {
++    this.canvas = canvas;
++    this.onHover = onHover;
++    const ctx = canvas.getContext('2d');
++    this.base = document.createElement('canvas');
++    const baseCtx = this.base.getContext('2d');
++    if (ctx == null || baseCtx == null) {
++      throw new Error('Canvas 2D is not available');
++    }
++    this.ctx = ctx;
++    this.baseCtx = baseCtx;
++    this.reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
++
++    canvas.addEventListener('pointermove', this.handlePointerMove);
++    canvas.addEventListener('pointerleave', this.handlePointerLeave);
++    this.resize();
++    this.frame = requestAnimationFrame(this.tick);
++  }
++
++  destroy() {
++    this.destroyed = true;
++    cancelAnimationFrame(this.frame);
++    this.canvas.removeEventListener('pointermove', this.handlePointerMove);
++    this.canvas.removeEventListener('pointerleave', this.handlePointerLeave);
++  }
++
++  resize() {
++    const rect = this.canvas.getBoundingClientRect();
++    const width = Math.max(1, Math.floor(rect.width));
++    const height = Math.max(1, Math.floor(rect.height));
++    this.dpr = window.devicePixelRatio || 1;
++    this.font = getComputedStyle(this.canvas).fontFamily || 'sans-serif';
++    this.canvas.width = Math.round(width * this.dpr);
++    this.canvas.height = Math.round(height * this.dpr);
++    this.computeLayout(width, height);
++  }
++
++  update(data: TorrentPieces, files: Array<TorrentPiecesFile> | undefined, pollMs: number): PieceCounts {
++    const now = performance.now();
++    this.pollMs = pollMs;
++    this.downloadRate = data.downloadRate;
++    this.uploadRate = data.uploadRate;
++
++    const piecesChanged = data.pieceCount !== this.pieceCount || data.pieceLength !== this.pieceLength;
++    const filesChanged = files != null && files !== this.files;
++
++    this.pieceCount = data.pieceCount;
++    this.pieceLength = data.pieceLength;
++    this.totalSize = data.totalSize;
++    this.allDone = data.pieces == null && data.pieceCount > 0;
++
++    if (piecesChanged) {
++      this.states = new Uint8Array(this.pieceCount);
++      this.skipped = new Uint8Array(this.pieceCount);
++    }
++    if (data.pieces != null) {
++      const {pieces} = data;
++      const n = Math.min(pieces.length, this.pieceCount);
++      for (let i = 0; i < n; i += 1) {
++        this.states[i] = pieces.charCodeAt(i) - 48;
++      }
++    } else {
++      this.states.fill(3);
++    }
++
++    if (filesChanged || piecesChanged) {
++      this.files = files ?? [];
++      this.fileStarts = this.files.map((file) => file.offset);
++      this.computeSkipped();
++    }
++
++    this.updatePeers(data.peers);
++
++    const firstData = !this.hasData;
++    this.hasData = true;
++    if (piecesChanged || filesChanged || firstData) {
++      this.rebuildCells(true);
++      if (firstData || piecesChanged) {
++        this.introStart = now;
++      }
++    } else {
++      this.aggregateCells(now);
++    }
++
++    return this.countPieces();
++  }
++
++  private countPieces(): PieceCounts {
++    const counts: PieceCounts = {done: 0, downloading: 0, available: 0, missing: 0, skipped: 0};
++    for (let i = 0; i < this.pieceCount; i += 1) {
++      const state = this.states[i];
++      if (state === 3) {
++        counts.done += 1;
++      } else if (this.skipped[i]) {
++        counts.skipped += 1;
++      } else if (state === 2) {
++        counts.downloading += 1;
++      } else if (state === 1) {
++        counts.available += 1;
++      } else {
++        counts.missing += 1;
++      }
++    }
++    return counts;
++  }
++
++  // A piece is skipped when no wanted file has a byte in it.
++  private computeSkipped() {
++    this.skipped.fill(0);
++    if (this.files.length === 0 || this.pieceLength <= 0 || !this.files.some((file) => file.isSkipped)) {
++      return;
++    }
++    const wanted = new Uint8Array(this.pieceCount);
++    for (const file of this.files) {
++      if (file.isSkipped || file.size <= 0) {
++        continue;
++      }
++      const first = Math.floor(file.offset / this.pieceLength);
++      const last = Math.min(this.pieceCount - 1, Math.floor((file.offset + file.size - 1) / this.pieceLength));
++      wanted.fill(1, first, last + 1);
++    }
++    for (let i = 0; i < this.pieceCount; i += 1) {
++      this.skipped[i] = wanted[i] ? 0 : 1;
++    }
++  }
++
++  private fileIndexAt(byte: number): number {
++    // Last file starting at or before byte
++    let lo = 0;
++    let hi = this.fileStarts.length - 1;
++    let found = -1;
++    while (lo <= hi) {
++      const mid = (lo + hi) >> 1;
++      if (this.fileStarts[mid] <= byte) {
++        found = mid;
++        lo = mid + 1;
++      } else {
++        hi = mid - 1;
++      }
++    }
++    return found;
++  }
++
++  private computeLayout(width: number, height: number) {
++    const peersVertical = width >= 560;
++    const pad = 14;
++    let gridX = pad;
++    let gridY = pad;
++    let gridW = width - pad * 2;
++    let gridH = height - pad * 2;
++    let peerSlots: number;
++    if (peersVertical) {
++      gridX = PEER_COLUMN_WIDTH + pad * 2;
++      gridW = width - gridX - pad;
++      peerSlots = Math.max(1, Math.floor((height - pad * 2 - 18) / PEER_SLOT));
++    } else {
++      gridY = PEER_ROW_HEIGHT + pad;
++      gridH = height - gridY - pad;
++      peerSlots = Math.max(1, Math.floor((width - pad * 2) / 44));
++    }
++    this.layout = {
++      width,
++      height,
++      peersVertical,
++      peerSlots,
++      gridX,
++      gridY,
++      gridW: Math.max(10, gridW),
++      gridH: Math.max(10, gridH),
++      cell: 0,
++      gap: 0,
++      cols: 0,
++      rows: 0,
++    };
++    this.rebuildCells(false);
++    this.reslotPeers();
++  }
++
++  // Sizes the grid for the piece count and recomputes every cell.
++  private rebuildCells(keepShown: boolean) {
++    const layout = this.layout;
++    if (layout == null) {
++      return;
++    }
++    const n = this.pieceCount;
++    const maxCells = Math.max(1, Math.floor(layout.gridW / MIN_CELL) * Math.floor(layout.gridH / MIN_CELL));
++    const bucket = n > maxCells ? Math.ceil(n / maxCells) : 1;
++    const cellCount = n > 0 ? Math.ceil(n / bucket) : 0;
++
++    let cell = cellCount > 0 ? Math.floor(Math.sqrt((layout.gridW * layout.gridH) / cellCount)) : MIN_CELL;
++    cell = clamp(cell, MIN_CELL, MAX_CELL);
++    let cols = Math.max(1, Math.floor(layout.gridW / cell));
++    let rows = Math.ceil(cellCount / cols);
++    while (cell > MIN_CELL && rows * cell > layout.gridH) {
++      cell -= 1;
++      cols = Math.max(1, Math.floor(layout.gridW / cell));
++      rows = Math.ceil(cellCount / cols);
++    }
++    if (rows === 1) {
++      cols = cellCount;
++    }
++    layout.cell = cell;
++    layout.gap = cell >= 6 ? Math.max(1, Math.round(cell * 0.14)) : cell >= 4 ? 1 : 0;
++    layout.cols = cols;
++    layout.rows = rows;
++    // Center the grid in its area
++    const usedW = cols * cell;
++    const usedH = rows * cell;
++    const areaX = layout.peersVertical ? PEER_COLUMN_WIDTH + 28 : 14;
++    const areaY = layout.peersVertical ? 14 : PEER_ROW_HEIGHT + 14;
++    layout.gridX = Math.round(areaX + Math.max(0, (layout.gridW - usedW) / 2));
++    layout.gridY = Math.round(areaY + Math.max(0, (layout.gridH - usedH) / 2));
++
++    const sameCells = cellCount === this.cellCount && bucket === this.bucket;
++    const previousShown = this.cellShownDone;
++    this.bucket = bucket;
++    this.cellCount = cellCount;
++    this.cellTotal = new Uint32Array(cellCount);
++    this.cellDone = new Uint32Array(cellCount);
++    this.cellAvail = new Uint32Array(cellCount);
++    this.cellDownloading = new Uint32Array(cellCount);
++    this.cellSkipped = new Uint32Array(cellCount);
++    this.cellStripe = new Uint8Array(cellCount);
++    if (!sameCells) {
++      this.flashStart = new Float64Array(cellCount);
++      this.heat = new Float32Array(cellCount);
++      this.hotCells.clear();
++      this.flashingCells.clear();
++      this.pendingFlashes = [];
++      this.particles = this.particles.filter((p) => p.completeCell < 0 && p.heatCell < 0);
++    }
++    this.fillCells();
++    this.cellShownDone = keepShown && sameCells ? previousShown : Uint32Array.from(this.cellDone);
++
++    this.base.width = Math.max(1, Math.round(cols * cell * this.dpr));
++    this.base.height = Math.max(1, Math.round(rows * cell * this.dpr));
++    this.drawBase();
++  }
++
++  private fillCells() {
++    const {bucket} = this;
++    const stripes = this.files.length > 1 && this.pieceLength > 0;
++    for (let i = 0; i < this.pieceCount; i += 1) {
++      const c = Math.floor(i / bucket);
++      this.cellTotal[c] += 1;
++      const state = this.states[i];
++      if (this.skipped[i] && state !== 3) {
++        this.cellSkipped[c] += 1;
++      } else if (state === 3) {
++        this.cellDone[c] += 1;
++      } else if (state === 2) {
++        this.cellDownloading[c] += 1;
++        this.cellAvail[c] += 1;
++      } else if (state === 1) {
++        this.cellAvail[c] += 1;
++      }
++    }
++    if (stripes) {
++      for (let c = 0; c < this.cellCount; c += 1) {
++        this.cellStripe[c] = this.fileIndexAt(c * bucket * this.pieceLength) & 1;
++      }
++    }
++    this.collectCellLists();
++  }
++
++  private collectCellLists() {
++    this.downloadingCells = [];
++    this.doneCells = [];
++    for (let c = 0; c < this.cellCount; c += 1) {
++      if (this.cellDownloading[c] > 0) {
++        this.downloadingCells.push(c);
++      }
++      if (this.cellDone[c] > 0) {
++        this.doneCells.push(c);
++      }
++    }
++  }
++
++  // New poll with the same geometry: work out which cells gained pieces and
++  // let them land over the next poll interval instead of all at once.
++  private aggregateCells(now: number) {
++    const previousDone = this.cellDone;
++    this.cellTotal.fill(0);
++    this.cellDone = new Uint32Array(this.cellCount);
++    this.cellAvail.fill(0);
++    this.cellDownloading.fill(0);
++    this.cellSkipped.fill(0);
++    this.fillCells();
++
++    const gained: Array<number> = [];
++    for (let c = 0; c < this.cellCount; c += 1) {
++      const done = this.cellDone[c];
++      if (done > this.cellShownDone[c] && done > previousDone[c]) {
++        gained.push(c);
++      } else if (done < this.cellShownDone[c]) {
++        // Recheck or data loss: just show it
++        this.cellShownDone[c] = done;
++        this.drawBaseCell(c);
++      }
++    }
++    // Shuffle so a capped batch doesn't favour the start of the torrent
++    for (let i = gained.length - 1; i > 0; i -= 1) {
++      const j = Math.floor(Math.random() * (i + 1));
++      [gained[i], gained[j]] = [gained[j], gained[i]];
++    }
++
++    const sources = [...this.orbs.values()].filter((orb) => !orb.leaving);
++    const weights = sources.map((orb) => orb.peer.downloadRate + 1);
++    const weightSum = weights.reduce((a, b) => a + b, 0);
++    const spread = this.pollMs * 0.85;
++
++    gained.forEach((cell, i) => {
++      const start = now + Math.random() * spread;
++      if (!this.reducedMotion && i < MAX_COMPLETION_PARTICLES && this.particles.length < MAX_PARTICLES) {
++        let source: PeerOrb | null = null;
++        if (sources.length > 0) {
++          let r = Math.random() * weightSum;
++          for (let k = 0; k < sources.length; k += 1) {
++            r -= weights[k];
++            if (r <= 0) {
++              source = sources[k];
++              break;
++            }
++          }
++          source = source ?? sources[sources.length - 1];
++        }
++        this.spawnToCell(source, cell, start, true);
++      } else {
++        this.pendingFlashes.push({cell, at: start});
++      }
++    });
++  }
++
++  private updatePeers(peers: Array<TorrentPiecesPeer>) {
++    const layout = this.layout;
++    const slots = layout?.peerSlots ?? 8;
++    // Busiest first; seeds and further-along peers break ties
++    const ranked = [...peers].sort(
++      (a, b) =>
++        b.downloadRate + b.uploadRate - (a.downloadRate + a.uploadRate) ||
++        Number(b.isSeed) - Number(a.isSeed) ||
++        b.progress - a.progress,
++    );
++    const shown = ranked.slice(0, slots);
++    this.hiddenPeers = Math.max(0, peers.length - shown.length);
++    const shownKeys = new Set(shown.map(peerKey));
++
++    for (const [key, orb] of this.orbs) {
++      if (!shownKeys.has(key)) {
++        orb.leaving = true;
++      }
++    }
++    // Keep peers in their slot while they stay; newcomers take free ones
++    const used = new Set<number>();
++    for (const peer of shown) {
++      const orb = this.orbs.get(peerKey(peer));
++      if (orb != null && !orb.leaving && orb.slot < slots) {
++        orb.peer = peer;
++        used.add(orb.slot);
++      }
++    }
++    let nextSlot = 0;
++    for (const peer of shown) {
++      const key = peerKey(peer);
++      const orb = this.orbs.get(key);
++      if (orb != null && !orb.leaving && orb.slot < slots) {
++        continue;
++      }
++      while (used.has(nextSlot)) {
++        nextSlot += 1;
++      }
++      used.add(nextSlot);
++      const pos = this.slotPosition(nextSlot);
++      this.orbs.set(key, {
++        peer,
++        slot: nextSlot,
++        x: pos.x,
++        y: pos.y,
++        alpha: 0,
++        leaving: false,
++        pulse: 1,
++        downAcc: Math.random(),
++        upAcc: Math.random(),
++        phase: Math.random() * Math.PI * 2,
++      });
++    }
++  }
++
++  private reslotPeers() {
++    for (const orb of this.orbs.values()) {
++      if (this.layout != null && orb.slot >= this.layout.peerSlots) {
++        orb.leaving = true;
++      }
++    }
++  }
++
++  private slotPosition(slot: number): {x: number; y: number} {
++    const layout = this.layout;
++    if (layout == null) {
++      return {x: 0, y: 0};
++    }
++    if (layout.peersVertical) {
++      return {x: 30, y: 14 + PEER_SLOT / 2 + slot * PEER_SLOT};
++    }
++    return {x: 14 + 22 + slot * 44, y: 26};
++  }
++
++  private cellRect(c: number): {x: number; y: number; s: number} {
++    const layout = this.layout as Layout;
++    const col = c % layout.cols;
++    const row = Math.floor(c / layout.cols);
++    return {x: layout.gridX + col * layout.cell, y: layout.gridY + row * layout.cell, s: layout.cell - layout.gap};
++  }
++
++  private cellRestColor(c: number): RGB {
++    const total = this.cellTotal[c] || 1;
++    if (this.cellSkipped[c] >= total) {
++      return COLOR_SKIPPED;
++    }
++    const wanted = total - this.cellSkipped[c];
++    const done = Math.min(this.cellShownDone[c], wanted);
++    const availFraction = wanted > 0 ? this.cellAvail[c] / Math.max(1, wanted - this.cellDone[c]) : 0;
++    const empty = mix(COLOR_MISSING, COLOR_AVAILABLE, clamp(availFraction, 0, 1));
++    const position = this.cellCount > 1 ? c / (this.cellCount - 1) : 0;
++    const color = mix(empty, doneColor(position), wanted > 0 ? done / wanted : 0);
++    return this.cellStripe[c] ? mix(color, [0, 0, 0], 0.22) : color;
++  }
++
++  private drawBase() {
++    const ctx = this.baseCtx;
++    const layout = this.layout;
++    ctx.setTransform(1, 0, 0, 1, 0, 0);
++    ctx.clearRect(0, 0, this.base.width, this.base.height);
++    if (layout == null) {
++      return;
++    }
++    for (let c = 0; c < this.cellCount; c += 1) {
++      this.drawBaseCell(c);
++    }
++  }
++
++  private drawBaseCell(c: number) {
++    const layout = this.layout;
++    if (layout == null) {
++      return;
++    }
++    const ctx = this.baseCtx;
++    const col = c % layout.cols;
++    const row = Math.floor(c / layout.cols);
++    const d = this.dpr;
++    const x = Math.round(col * layout.cell * d);
++    const y = Math.round(row * layout.cell * d);
++    const s = Math.max(1, Math.round((layout.cell - layout.gap) * d));
++    ctx.clearRect(x, y, Math.round(layout.cell * d), Math.round(layout.cell * d));
++    ctx.fillStyle = rgb(this.cellRestColor(c));
++    ctx.fillRect(x, y, s, s);
++  }
++
++  private landCell(c: number, now: number) {
++    if (c >= this.cellCount) {
++      return;
++    }
++    this.cellShownDone[c] = this.cellDone[c];
++    this.drawBaseCell(c);
++    if (!this.reducedMotion) {
++      this.flashStart[c] = now;
++      this.flashingCells.add(c);
++    }
++  }
++
++  private spawnToCell(source: PeerOrb | null, cell: number, start: number, completes: boolean) {
++    const layout = this.layout;
++    if (layout == null) {
++      return;
++    }
++    const from =
++      source != null
++        ? this.orbAnchor(source)
++        : {x: layout.gridX - 40, y: layout.gridY + (layout.rows * layout.cell) / 2};
++    const rect = this.cellRect(cell);
++    const x1 = rect.x + rect.s / 2;
++    const y1 = rect.y + rect.s / 2;
++    const bend = (Math.random() - 0.5) * 0.9;
++    const mx = (from.x + x1) / 2;
++    const my = (from.y + y1) / 2;
++    this.particles.push({
++      x0: from.x,
++      y0: from.y,
++      cx: mx - (y1 - from.y) * bend,
++      cy: my + (x1 - from.x) * bend,
++      x1,
++      y1,
++      start,
++      duration: 650 + Math.random() * 500,
++      color: completes ? [200, 255, 240] : COLOR_DOWN_PARTICLE,
++      size: completes ? 2.4 : 1.6,
++      completeCell: completes ? cell : -1,
++      heatCell: completes ? -1 : cell,
++      peerKey: null,
++    });
++    if (source != null) {
++      source.pulse = Math.min(1, source.pulse + 0.25);
++    }
++  }
++
++  private spawnUpload(orb: PeerOrb, now: number) {
++    const layout = this.layout;
++    if (layout == null || this.cellCount === 0) {
++      return;
++    }
++    const cell = this.allDone
++      ? Math.floor(Math.random() * this.cellCount)
++      : this.doneCells[Math.floor(Math.random() * this.doneCells.length)];
++    if (cell == null) {
++      return;
++    }
++    const rect = this.cellRect(cell);
++    const to = this.orbAnchor(orb);
++    const x0 = rect.x + rect.s / 2;
++    const y0 = rect.y + rect.s / 2;
++    const bend = (Math.random() - 0.5) * 0.9;
++    this.particles.push({
++      x0,
++      y0,
++      cx: (x0 + to.x) / 2 - (to.y - y0) * bend,
++      cy: (y0 + to.y) / 2 + (to.x - x0) * bend,
++      x1: to.x,
++      y1: to.y,
++      start: now,
++      duration: 700 + Math.random() * 500,
++      color: COLOR_UP_PARTICLE,
++      size: 1.5,
++      completeCell: -1,
++      heatCell: -1,
++      peerKey: peerKey(orb.peer),
++    });
++    this.heat[cell] = Math.min(1, this.heat[cell] + 0.5);
++    this.hotCells.add(cell);
++  }
++
++  // Where a peer's dots leave and land: a port beside its label, so they
++  // don't cross the text.
++  private orbAnchor(orb: PeerOrb): {x: number; y: number} {
++    if (this.layout?.peersVertical) {
++      return {x: PEER_COLUMN_WIDTH + 12, y: orb.y};
++    }
++    return {x: orb.x, y: orb.y + 30};
++  }
++
++  private emitAmbient(dt: number, now: number) {
++    if (this.reducedMotion || this.particles.length >= MAX_PARTICLES) {
++      return;
++    }
++    // One dot stands for this many bytes, so the busiest torrents don't drown the screen
++    const downUnit = Math.max(BLOCK_SIZE * 4, this.downloadRate / TARGET_PARTICLES_PER_SECOND);
++    const upUnit = Math.max(BLOCK_SIZE * 4, this.uploadRate / (TARGET_PARTICLES_PER_SECOND / 2));
++    for (const orb of this.orbs.values()) {
++      if (orb.leaving) {
++        continue;
++      }
++      orb.downAcc += (orb.peer.downloadRate / downUnit) * (dt / 1000);
++      orb.upAcc += (orb.peer.uploadRate / upUnit) * (dt / 1000);
++      let guard = 0;
++      while (orb.downAcc >= 1 && guard < 8) {
++        orb.downAcc -= 1;
++        guard += 1;
++        const targets = this.downloadingCells;
++        let cell = -1;
++        if (targets.length > 0) {
++          cell = targets[Math.floor(Math.random() * targets.length)];
++        } else if (this.cellCount > 0 && !this.allDone) {
++          // Pick a cell still missing something
++          for (let tries = 0; tries < 12; tries += 1) {
++            const c = Math.floor(Math.random() * this.cellCount);
++            if (this.cellDone[c] + this.cellSkipped[c] < this.cellTotal[c]) {
++              cell = c;
++              break;
++            }
++          }
++        }
++        if (cell >= 0) {
++          this.spawnToCell(orb, cell, now, false);
++        }
++      }
++      orb.downAcc = Math.min(orb.downAcc, 2);
++      guard = 0;
++      while (orb.upAcc >= 1 && guard < 8) {
++        orb.upAcc -= 1;
++        guard += 1;
++        this.spawnUpload(orb, now);
++      }
++      orb.upAcc = Math.min(orb.upAcc, 2);
++    }
++  }
++
++  private tick = (time: number) => {
++    if (this.destroyed) {
++      return;
++    }
++    const dt = this.lastTime > 0 ? Math.min(100, time - this.lastTime) : 16;
++    this.lastTime = time;
++    this.step(dt, time);
++    this.draw(time);
++    this.frame = requestAnimationFrame(this.tick);
++  };
++
++  private step(dt: number, now: number) {
++    // Flashes that land without a particle
++    if (this.pendingFlashes.length > 0) {
++      const waiting: Array<{cell: number; at: number}> = [];
++      for (const pending of this.pendingFlashes) {
++        if (pending.at <= now) {
++          this.landCell(pending.cell, now);
++        } else {
++          waiting.push(pending);
++        }
++      }
++      this.pendingFlashes = waiting;
++    }
++
++    this.emitAmbient(dt, now);
++
++    // Particles arriving
++    const alive: Array<Particle> = [];
++    for (const p of this.particles) {
++      if (now - p.start >= p.duration) {
++        if (p.completeCell >= 0) {
++          this.landCell(p.completeCell, now);
++        } else if (p.heatCell >= 0 && p.heatCell < this.cellCount) {
++          this.heat[p.heatCell] = Math.min(1, this.heat[p.heatCell] + 0.6);
++          this.hotCells.add(p.heatCell);
++        } else if (p.peerKey != null) {
++          const orb = this.orbs.get(p.peerKey);
++          if (orb != null) {
++            orb.pulse = Math.min(1, orb.pulse + 0.3);
++          }
++        }
++      } else {
++        alive.push(p);
++      }
++    }
++    this.particles = alive;
++
++    const decay = Math.exp(-dt / 260);
++    for (const c of this.hotCells) {
++      this.heat[c] *= decay;
++      if (this.heat[c] < 0.02) {
++        this.heat[c] = 0;
++        this.hotCells.delete(c);
++      }
++    }
++
++    // Peers glide to their slot and fade in or out
++    const ease = 1 - Math.exp(-dt / 140);
++    for (const [key, orb] of this.orbs) {
++      const target = this.slotPosition(orb.slot);
++      orb.x += (target.x - orb.x) * ease;
++      orb.y += (target.y - orb.y) * ease;
++      orb.alpha = clamp(orb.alpha + (orb.leaving ? -dt / 400 : dt / 400), 0, 1);
++      orb.pulse *= Math.exp(-dt / 500);
++      if (orb.leaving && orb.alpha <= 0) {
++        this.orbs.delete(key);
++      }
++    }
++  }
++
++  private draw(now: number) {
++    const ctx = this.ctx;
++    const layout = this.layout;
++    const d = this.dpr;
++    ctx.setTransform(d, 0, 0, d, 0, 0);
++    ctx.globalCompositeOperation = 'source-over';
++    ctx.globalAlpha = 1;
++    ctx.fillStyle = BG;
++    if (layout == null) {
++      return;
++    }
++    ctx.fillRect(0, 0, layout.width, layout.height);
++
++    // Soft glow behind the grid
++    const gw = layout.cols * layout.cell;
++    const gh = layout.rows * layout.cell;
++    const glow = ctx.createRadialGradient(
++      layout.gridX + gw / 2,
++      layout.gridY + gh / 2,
++      0,
++      layout.gridX + gw / 2,
++      layout.gridY + gh / 2,
++      Math.max(gw, gh) * 0.75,
++    );
++    glow.addColorStop(0, 'rgba(70, 90, 160, 0.16)');
++    glow.addColorStop(1, 'rgba(70, 90, 160, 0)');
++    ctx.fillStyle = glow;
++    ctx.fillRect(0, 0, layout.width, layout.height);
++
++    if (!this.hasData) {
++      this.drawWaiting(now, 'Loading pieces…');
++      return;
++    }
++    if (this.pieceCount === 0) {
++      this.drawWaiting(now, 'Waiting for metadata…');
++      this.drawPeers(now);
++      return;
++    }
++
++    // Grid, revealed from the centre on first sight
++    const introT = this.reducedMotion ? 1 : clamp((now - this.introStart) / INTRO_MS, 0, 1);
++    const cx = layout.gridX + gw / 2;
++    const cy = layout.gridY + gh / 2;
++    const maxR = Math.hypot(gw, gh) / 2 + 4;
++    if (introT < 1) {
++      const r = maxR * smoothstep(introT);
++      ctx.save();
++      ctx.beginPath();
++      ctx.arc(cx, cy, r, 0, Math.PI * 2);
++      ctx.clip();
++      ctx.drawImage(this.base, layout.gridX, layout.gridY, gw, gh);
++      ctx.restore();
++      ctx.globalCompositeOperation = 'lighter';
++      ctx.strokeStyle = `rgba(140, 220, 255, ${0.6 * (1 - introT)})`;
++      ctx.lineWidth = 3;
++      ctx.beginPath();
++      ctx.arc(cx, cy, r, 0, Math.PI * 2);
++      ctx.stroke();
++      ctx.globalCompositeOperation = 'source-over';
++    } else {
++      ctx.drawImage(this.base, layout.gridX, layout.gridY, gw, gh);
++    }
++
++    ctx.globalCompositeOperation = 'lighter';
++
++    // A band of light sweeps across now and then; brighter once complete
++    if (!this.reducedMotion) {
++      const period = 5200;
++      const phase = (now % period) / period;
++      const span = gw + gh;
++      const pos = -span * 0.3 + phase * span * 1.6;
++      const band = ctx.createLinearGradient(
++        layout.gridX + pos - 80,
++        layout.gridY,
++        layout.gridX + pos + 80,
++        layout.gridY + gh,
++      );
++      const strength = this.allDone ? 0.13 : 0.05;
++      band.addColorStop(0, 'rgba(255,255,255,0)');
++      band.addColorStop(0.5, `rgba(200,240,255,${strength})`);
++      band.addColorStop(1, 'rgba(255,255,255,0)');
++      ctx.fillStyle = band;
++      ctx.fillRect(layout.gridX, layout.gridY, gw, gh);
++    }
++
++    // Pieces in flight throb
++    const s = Math.max(1, layout.cell - layout.gap);
++    for (const c of this.downloadingCells) {
++      const {x, y} = this.cellRect(c);
++      const throb = 0.5 + 0.5 * Math.sin(now / 180 + c * 1.7);
++      ctx.fillStyle = rgba(COLOR_DOWNLOADING, 0.35 + 0.5 * throb);
++      ctx.fillRect(x, y, s, s);
++      if (s >= 6) {
++        ctx.fillStyle = rgba(COLOR_DOWNLOADING, 0.12 * throb);
++        ctx.fillRect(x - 2, y - 2, s + 4, s + 4);
++      }
++    }
++
++    // Cells warmed by arriving data
++    for (const c of this.hotCells) {
++      const {x, y} = this.cellRect(c);
++      ctx.fillStyle = `rgba(150, 255, 230, ${0.55 * this.heat[c]})`;
++      ctx.fillRect(x, y, s, s);
++    }
++
++    // Freshly completed pieces flash and bloom
++    for (const c of this.flashingCells) {
++      const age = (now - this.flashStart[c]) / FLASH_MS;
++      if (age >= 1) {
++        this.flashingCells.delete(c);
++        continue;
++      }
++      const {x, y} = this.cellRect(c);
++      const k = 1 - age;
++      const grow = (1 - smoothstep(age)) * clamp(s * 0.6, 2, 9);
++      const position = this.cellCount > 1 ? c / (this.cellCount - 1) : 0;
++      ctx.fillStyle = rgba(doneColor(position), 0.45 * k);
++      ctx.fillRect(x - grow, y - grow, s + grow * 2, s + grow * 2);
++      ctx.fillStyle = `rgba(255,255,255,${0.85 * k * k})`;
++      ctx.fillRect(x, y, s, s);
++    }
++
++    this.drawParticles(now);
++    ctx.globalCompositeOperation = 'source-over';
++
++    this.drawPeers(now);
++    this.drawHover();
++  }
++
++  private drawParticles(now: number) {
++    const ctx = this.ctx;
++    for (const p of this.particles) {
++      const raw = (now - p.start) / p.duration;
++      if (raw < 0) {
++        continue;
++      }
++      // Trail of a few fading dots behind the head
++      for (let k = 0; k < 4; k += 1) {
++        const t = smoothstep(clamp(raw - k * 0.035, 0, 1));
++        const u = 1 - t;
++        const x = u * u * p.x0 + 2 * u * t * p.cx + t * t * p.x1;
++        const y = u * u * p.y0 + 2 * u * t * p.cy + t * t * p.y1;
++        const fadeIn = clamp(raw * 6, 0, 1);
++        ctx.fillStyle = rgba(p.color, (k === 0 ? 0.95 : 0.4 / k) * fadeIn);
++        ctx.beginPath();
++        ctx.arc(x, y, p.size * (1 - k * 0.18), 0, Math.PI * 2);
++        ctx.fill();
++      }
++    }
++  }
++
++  private drawPeers(now: number) {
++    const ctx = this.ctx;
++    const layout = this.layout as Layout;
++    const {font} = this;
++
++    if (layout.peersVertical) {
++      ctx.fillStyle = 'rgba(160, 180, 220, 0.55)';
++      ctx.font = `600 10px ${font}`;
++      ctx.textBaseline = 'alphabetic';
++      ctx.textAlign = 'left';
++      if (this.orbs.size === 0) {
++        ctx.fillText('No peers connected', 14, 24);
++      }
++    }
++
++    for (const orb of this.orbs.values()) {
++      const {peer} = orb;
++      const rate = peer.downloadRate + peer.uploadRate;
++      const r = 5 + 6 * clamp(Math.log10(1 + rate / 1024) / 5, 0, 1);
++      ctx.globalAlpha = orb.alpha;
++
++      // Halo grows with activity and pulses as dots leave or arrive
++      const active = rate > 0;
++      const halo = r + 6 + orb.pulse * 6 + (active ? 2 * Math.sin(now / 300 + orb.phase) : 0);
++      const tint = peer.downloadRate >= peer.uploadRate ? COLOR_DOWN_PARTICLE : COLOR_UP_PARTICLE;
++      const gradient = ctx.createRadialGradient(orb.x, orb.y, r * 0.3, orb.x, orb.y, halo);
++      gradient.addColorStop(0, rgba(active ? tint : [120, 130, 160], active ? 0.55 : 0.2));
++      gradient.addColorStop(1, rgba(tint, 0));
++      ctx.fillStyle = gradient;
++      ctx.beginPath();
++      ctx.arc(orb.x, orb.y, halo, 0, Math.PI * 2);
++      ctx.fill();
++
++      ctx.fillStyle = active ? rgb(tint, 0.75) : '#2a3044';
++      ctx.beginPath();
++      ctx.arc(orb.x, orb.y, r, 0, Math.PI * 2);
++      ctx.fill();
++
++      // Port the dots use, lit while data flows
++      if (active) {
++        const port = this.orbAnchor(orb);
++        ctx.fillStyle = rgba(tint, 0.35 + 0.4 * orb.pulse);
++        ctx.beginPath();
++        ctx.arc(port.x, port.y, 1.5 + orb.pulse * 1.5, 0, Math.PI * 2);
++        ctx.fill();
++      }
++
++      // Ring: how much of the torrent this peer has
++      ctx.lineWidth = 2;
++      ctx.strokeStyle = 'rgba(255,255,255,0.1)';
++      ctx.beginPath();
++      ctx.arc(orb.x, orb.y, r + 3, 0, Math.PI * 2);
++      ctx.stroke();
++      ctx.strokeStyle = rgb(peer.isSeed || peer.progress >= 1 ? COLOR_SEED : COLOR_RING);
++      ctx.beginPath();
++      ctx.arc(orb.x, orb.y, r + 3, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * clamp(peer.progress, 0, 1));
++      ctx.stroke();
++
++      ctx.textBaseline = 'middle';
++      if (layout.peersVertical) {
++        const textX = orb.x + 20;
++        const maxW = PEER_COLUMN_WIDTH - (textX - 14);
++        ctx.textAlign = 'left';
++        ctx.fillStyle = 'rgba(225, 232, 250, 0.92)';
++        ctx.font = `600 11px ${font}`;
++        const label = `${peer.country ? `${peer.country} ` : ''}${peer.address}`;
++        ctx.fillText(this.fitText(label, maxW), textX, orb.y - 6);
++        ctx.font = `10px ${font}`;
++        const parts: Array<string> = [];
++        if (peer.downloadRate > 0) {
++          parts.push(`↓${formatBytes(peer.downloadRate, true)}`);
++        }
++        if (peer.uploadRate > 0) {
++          parts.push(`↑${formatBytes(peer.uploadRate, true)}`);
++        }
++        if (parts.length === 0) {
++          parts.push(peer.isSeed ? 'seed' : `${Math.floor(peer.progress * 100)}%`);
++        }
++        ctx.fillStyle = 'rgba(160, 175, 210, 0.85)';
++        ctx.fillText(this.fitText(parts.join('  '), maxW), textX, orb.y + 7);
++      } else {
++        ctx.textAlign = 'center';
++        ctx.fillStyle = 'rgba(200, 210, 235, 0.85)';
++        ctx.font = `600 9px ${font}`;
++        ctx.fillText(peer.country || '··', orb.x, orb.y + r + 13);
++      }
++    }
++    ctx.globalAlpha = 1;
++
++    if (this.hiddenPeers > 0) {
++      ctx.fillStyle = 'rgba(160, 175, 210, 0.7)';
++      ctx.font = `10px ${font}`;
++      ctx.textBaseline = 'alphabetic';
++      if (layout.peersVertical) {
++        ctx.textAlign = 'left';
++        ctx.fillText(`+${this.hiddenPeers} more peers`, 14, layout.height - 12);
++      } else {
++        ctx.textAlign = 'right';
++        ctx.fillText(`+${this.hiddenPeers}`, layout.width - 10, 58);
++      }
++    }
++  }
++
++  private fitText(text: string, maxW: number): string {
++    const ctx = this.ctx;
++    if (ctx.measureText(text).width <= maxW) {
++      return text;
++    }
++    let lo = 0;
++    let hi = text.length;
++    while (lo < hi) {
++      const mid = (lo + hi + 1) >> 1;
++      if (ctx.measureText(`${text.slice(0, mid)}…`).width <= maxW) {
++        lo = mid;
++      } else {
++        hi = mid - 1;
++      }
++    }
++    return `${text.slice(0, lo)}…`;
++  }
++
++  private drawWaiting(now: number, text: string) {
++    const ctx = this.ctx;
++    const layout = this.layout as Layout;
++    const cx = layout.gridX + layout.gridW / 2;
++    const cy = layout.gridY + layout.gridH / 2;
++    ctx.globalCompositeOperation = 'lighter';
++    for (let i = 0; i < 12; i += 1) {
++      const a = now / 700 + (i / 12) * Math.PI * 2;
++      const r = 26 + 4 * Math.sin(now / 400 + i);
++      ctx.fillStyle = rgba(i % 2 ? COLOR_DOWN_PARTICLE : COLOR_UP_PARTICLE, 0.25 + 0.5 * ((i / 12 + now / 1500) % 1));
++      ctx.beginPath();
++      ctx.arc(cx + Math.cos(a) * r, cy + Math.sin(a) * r, 2.2, 0, Math.PI * 2);
++      ctx.fill();
++    }
++    ctx.globalCompositeOperation = 'source-over';
++    ctx.fillStyle = 'rgba(200, 210, 235, 0.8)';
++    ctx.font = `12px ${this.font}`;
++    ctx.textAlign = 'center';
++    ctx.textBaseline = 'middle';
++    ctx.fillText(text, cx, cy + 50);
++  }
++
++  // Outline the hovered cell and light up the file it belongs to
++  private drawHover() {
++    const c = this.hoverCell;
++    if (c < 0 || c >= this.cellCount) {
++      return;
++    }
++    const ctx = this.ctx;
++    if (this.files.length > 1 && this.pieceLength > 0) {
++      const fileIndex = this.fileIndexAt(c * this.bucket * this.pieceLength);
++      const file = this.files[fileIndex];
++      if (file != null && file.size > 0) {
++        const first = Math.floor(Math.floor(file.offset / this.pieceLength) / this.bucket);
++        const last = Math.floor(Math.floor((file.offset + file.size - 1) / this.pieceLength) / this.bucket);
++        ctx.fillStyle = 'rgba(255,255,255,0.13)';
++        this.fillCellRange(first, last);
++      }
++    }
++    const {x, y, s} = this.cellRect(c);
++    ctx.lineWidth = 1.5;
++    ctx.strokeStyle = 'rgba(255,255,255,0.95)';
++    ctx.strokeRect(x - 1.5, y - 1.5, s + 3, s + 3);
++  }
++
++  // Fills cells first..last in reading order with at most three rectangles
++  private fillCellRange(first: number, last: number) {
++    const layout = this.layout as Layout;
++    const ctx = this.ctx;
++    const {cols, cell} = layout;
++    const lastClamped = Math.min(last, this.cellCount - 1);
++    const firstRow = Math.floor(first / cols);
++    const lastRow = Math.floor(lastClamped / cols);
++    const rowRect = (row: number, fromCol: number, toCol: number) =>
++      ctx.fillRect(layout.gridX + fromCol * cell, layout.gridY + row * cell, (toCol - fromCol + 1) * cell, cell);
++    if (firstRow === lastRow) {
++      rowRect(firstRow, first % cols, lastClamped % cols);
++      return;
++    }
++    rowRect(firstRow, first % cols, cols - 1);
++    if (lastRow - firstRow > 1) {
++      ctx.fillRect(layout.gridX, layout.gridY + (firstRow + 1) * cell, cols * cell, (lastRow - firstRow - 1) * cell);
++    }
++    rowRect(lastRow, 0, lastClamped % cols);
++  }
++
++  private handlePointerMove = (event: PointerEvent) => {
++    const rect = this.canvas.getBoundingClientRect();
++    this.hover = {x: event.clientX - rect.left, y: event.clientY - rect.top};
++    this.onHover(this.hitTest(this.hover.x, this.hover.y));
++  };
++
++  private handlePointerLeave = () => {
++    this.hover = null;
++    this.hoverCell = -1;
++    this.onHover(null);
++  };
++
++  private hitTest(x: number, y: number): PieceFieldHover {
++    const layout = this.layout;
++    this.hoverCell = -1;
++    if (layout == null) {
++      return null;
++    }
++    for (const orb of this.orbs.values()) {
++      if (orb.leaving) {
++        continue;
++      }
++      const hitW = layout.peersVertical ? PEER_COLUMN_WIDTH : 22;
++      if (
++        x >= orb.x - 16 &&
++        x <= orb.x - 16 + hitW + (layout.peersVertical ? 0 : 10) &&
++        Math.abs(y - orb.y) <= (layout.peersVertical ? PEER_SLOT / 2 : 22)
++      ) {
++        return {kind: 'peer', x, y, peer: orb.peer};
++      }
++    }
++    if (this.cellCount === 0 || layout.cell === 0) {
++      return null;
++    }
++    const col = Math.floor((x - layout.gridX) / layout.cell);
++    const row = Math.floor((y - layout.gridY) / layout.cell);
++    if (col < 0 || row < 0 || col >= layout.cols || row >= layout.rows) {
++      return null;
++    }
++    const c = row * layout.cols + col;
++    if (c >= this.cellCount) {
++      return null;
++    }
++    this.hoverCell = c;
++
++    const firstPiece = c * this.bucket;
++    const lastPiece = Math.min(this.pieceCount - 1, firstPiece + this.bucket - 1);
++    const counts: PieceCounts = {done: 0, downloading: 0, available: 0, missing: 0, skipped: 0};
++    for (let i = firstPiece; i <= lastPiece; i += 1) {
++      const state = this.states[i];
++      if (state === 3) {
++        counts.done += 1;
++      } else if (this.skipped[i]) {
++        counts.skipped += 1;
++      } else if (state === 2) {
++        counts.downloading += 1;
++      } else if (state === 1) {
++        counts.available += 1;
++      } else {
++        counts.missing += 1;
++      }
++    }
++    const byteStart = firstPiece * this.pieceLength;
++    const byteEnd = Math.min(this.totalSize, (lastPiece + 1) * this.pieceLength);
++    const files: Array<string> = [];
++    let moreFiles = 0;
++    if (this.files.length > 0) {
++      for (let f = Math.max(0, this.fileIndexAt(byteStart)); f < this.files.length; f += 1) {
++        const file = this.files[f];
++        if (file.offset >= byteEnd) {
++          break;
++        }
++        if (file.offset + file.size <= byteStart) {
++          continue;
++        }
++        if (files.length < 3) {
++          files.push(file.path);
++        } else {
++          moreFiles += 1;
++        }
++      }
++    }
++    return {kind: 'cell', x, y, firstPiece, lastPiece, counts, byteStart, byteEnd, files, moreFiles};
++  }
++}
+diff --git a/server/routes/api/torrents.ts b/server/routes/api/torrents.ts
+index 552e2b9..3779cf5 100644
+--- a/server/routes/api/torrents.ts
++++ b/server/routes/api/torrents.ts
+@@ -1053,6 +1053,35 @@ const torrentsRoutes = async (fastify: FastifyInstance) => {
+     },
+   );
+ 
++  typedFastify.get(
++    '/:hash/pieces',
++    {
++      schema: {
++        summary: 'Get torrent pieces',
++        description: 'Get the state of every piece of a torrent, with its peers.',
++        tags: ['Torrent'],
++        security: [{User: []}],
++        params: hashParamSchema,
++        querystring: strictObject({
++          files: z.enum(['0', '1']).optional(),
++        }),
++        response: {
++          200: z.unknown(),
++          500: errorResponseSchema,
++          501: errorResponseSchema,
++        },
++      },
++    },
++    async (request, reply) => {
++      const authedContext = getRequiredAuthContext(request);
++      const {clientGatewayService} = authedContext.services;
++      if (clientGatewayService.getTorrentPieces == null) {
++        return reply.status(501).send({message: 'Not supported by this client'});
++      }
++      return clientGatewayService.getTorrentPieces(request.params.hash, request.query.files === '1');
++    },
++  );
++
+   typedFastify.get(
+     '/:hash/trackers',
+     {
+diff --git a/server/services/Deluge/clientGatewayService.ts b/server/services/Deluge/clientGatewayService.ts
+index d7114f2..dfc46f7 100644
+--- a/server/services/Deluge/clientGatewayService.ts
++++ b/server/services/Deluge/clientGatewayService.ts
+@@ -27,6 +27,7 @@ import type {TorrentList, TorrentListSummary, TorrentProperties} from '@shared/t
+ import type {TorrentContent} from '@shared/types/TorrentContent';
+ import {TorrentContentPriority} from '@shared/types/TorrentContent';
+ import type {TorrentPeer} from '@shared/types/TorrentPeer';
++import type {TorrentPieces} from '@shared/types/TorrentPieces';
+ import type {TorrentTracker} from '@shared/types/TorrentTracker';
+ import {TorrentTrackerType} from '@shared/types/TorrentTracker';
+ import type {TransferSummary} from '@shared/types/TransferData';
+@@ -44,7 +45,9 @@ const TORRENT_TTL_WARN_SECONDS = Number(process.env.FLOOD_TORRENT_TTL_WARN_SECON
+ const EXPIRING_TAG = 'expiring';
+ 
+ const getTTLTags = (timeAdded: number, dateNowSeconds: number): Array<string> =>
+-  TORRENT_TTL_SECONDS > 0 && timeAdded > 0 && dateNowSeconds - timeAdded >= TORRENT_TTL_SECONDS - TORRENT_TTL_WARN_SECONDS
++  TORRENT_TTL_SECONDS > 0 &&
++  timeAdded > 0 &&
++  dateNowSeconds - timeAdded >= TORRENT_TTL_SECONDS - TORRENT_TTL_WARN_SECONDS
+     ? [EXPIRING_TAG]
+     : [];
+ 
+@@ -200,6 +203,72 @@ class DelugeClientGatewayService extends BaseClientGatewayService implements Cli
+       );
+   }
+ 
++  async getTorrentPieces(hash: TorrentProperties['hash'], withFiles: boolean): Promise<TorrentPieces> {
++    const keys: Array<
++      | 'num_pieces'
++      | 'piece_length'
++      | 'total_size'
++      | 'pieces'
++      | 'peers'
++      | 'download_payload_rate'
++      | 'upload_payload_rate'
++      | 'progress'
++      | 'state'
++      | 'files'
++      | 'file_priorities'
++    > = [
++      'num_pieces',
++      'piece_length',
++      'total_size',
++      'pieces',
++      'peers',
++      'download_payload_rate',
++      'upload_payload_rate',
++      'progress',
++      'state',
++    ];
++    if (withFiles) {
++      keys.push('files', 'file_priorities');
++    }
++
++    const status = await this.clientRequestManager
++      .coreGetTorrentStatus(hash, keys)
++      .then(this.processClientRequestSuccess, this.processClientRequestError);
++
++    const pieces = status.pieces as Array<number> | null | undefined;
++
++    return {
++      pieceCount: Number(status.num_pieces) || 0,
++      pieceLength: Number(status.piece_length) || 0,
++      totalSize: status.total_size,
++      pieces: Array.isArray(pieces) ? pieces.join('') : null,
++      peers: status.peers.map((peer) => {
++        const portIndex = peer.ip.lastIndexOf(':');
++        return {
++          address: (portIndex > 0 ? peer.ip.slice(0, portIndex) : peer.ip).replace(/^\[|\]$/g, ''),
++          country: peer.country.trim(),
++          clientVersion: peer.client,
++          progress: peer.progress,
++          downloadRate: peer.down_speed,
++          uploadRate: peer.up_speed,
++          isSeed: Boolean(peer.seed),
++        };
++      }),
++      downloadRate: status.download_payload_rate,
++      uploadRate: status.upload_payload_rate,
++      progress: status.progress,
++      state: status.state,
++      files: withFiles
++        ? (status.files ?? []).map((file) => ({
++            path: file.path,
++            offset: file.offset,
++            size: file.size,
++            isSkipped: status.file_priorities?.[file.index] === DelugeCoreTorrentFilePriority.Skip,
++          }))
++        : undefined,
++    };
++  }
++
+   async getTorrentTrackers(hash: TorrentProperties['hash']): Promise<Array<TorrentTracker>> {
+     return this.clientRequestManager
+       .coreGetTorrentStatus(hash, ['trackers'])
+diff --git a/server/services/clientGatewayService.ts b/server/services/clientGatewayService.ts
+index b0c1eac..2cead97 100644
+--- a/server/services/clientGatewayService.ts
++++ b/server/services/clientGatewayService.ts
+@@ -22,6 +22,7 @@ import type {ClientSettings} from '@shared/types/ClientSettings';
+ import type {TorrentListSummary, TorrentProperties} from '@shared/types/Torrent';
+ import type {TorrentContent} from '@shared/types/TorrentContent';
+ import type {TorrentPeer} from '@shared/types/TorrentPeer';
++import type {TorrentPieces} from '@shared/types/TorrentPieces';
+ import type {TorrentTracker} from '@shared/types/TorrentTracker';
+ import type {TransferSummary} from '@shared/types/TransferData';
+ import type TypedEmitter from 'typed-emitter';
+@@ -81,6 +82,15 @@ export interface ClientGatewayService extends TypedEmitter<ClientGatewayServiceE
+    */
+   getTorrentPeers(hash: TorrentProperties['hash']): Promise<Array<TorrentPeer>>;
+ 
++  /**
++   * Gets the state of every piece of a torrent, with its peers. Only some clients offer it.
++   *
++   * @param {string} hash - Hash of torrent
++   * @param {boolean} withFiles - Include the files and where they sit in the torrent
++   * @return - Resolves with TorrentPieces or rejects with error.
++   */
++  getTorrentPieces?(hash: TorrentProperties['hash'], withFiles: boolean): Promise<TorrentPieces>;
++
+   /**
+    * Gets the list of trackers of a torrent.
+    *
+diff --git a/shared/types/TorrentPieces.ts b/shared/types/TorrentPieces.ts
+new file mode 100644
+index 0000000..022372f
+--- /dev/null
++++ b/shared/types/TorrentPieces.ts
+@@ -0,0 +1,33 @@
++export interface TorrentPiecesPeer {
++  address: string;
++  country: string;
++  clientVersion: string;
++  // 0..1
++  progress: number;
++  downloadRate: number;
++  uploadRate: number;
++  isSeed: boolean;
++}
++
++export interface TorrentPiecesFile {
++  path: string;
++  offset: number;
++  size: number;
++  isSkipped: boolean;
++}
++
++export interface TorrentPieces {
++  pieceCount: number;
++  pieceLength: number;
++  totalSize: number;
++  // One character per piece: 0 no peer has it, 1 available from peers,
++  // 2 downloading, 3 done. Null once every piece is done, or with no metadata yet.
++  pieces: string | null;
++  peers: Array<TorrentPiecesPeer>;
++  downloadRate: number;
++  uploadRate: number;
++  // 0..100
++  progress: number;
++  state: string;
++  files?: Array<TorrentPiecesFile>;
++}

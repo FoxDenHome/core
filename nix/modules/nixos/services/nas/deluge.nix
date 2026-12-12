@@ -31,6 +31,8 @@ let
     patches = (old.patches or [ ]) ++ [
       ./flood-managed-settings.patch
       ./flood-torrent-ttl.patch
+      # Pieces tab in the torrent details: every piece, live, with data flying in from peers
+      ./flood-pieces-view.patch
     ];
   });
 
