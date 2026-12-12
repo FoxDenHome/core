@@ -52,6 +52,8 @@ let
         -s /configuration/options -t elem -n listenAddress -v tcp://:${toString userCfg.syncPort} \
         -s /configuration/options -t elem -n listenAddress -v quic://:${toString userCfg.syncPort} \
         -u /configuration/options/localAnnounceEnabled -v false \
+        -d /configuration/options/natEnabled \
+        -s /configuration/options -t elem -n natEnabled -v false \
         -u /configuration/options/startBrowser -v false \
         -u /configuration/defaults/folder/@path -v ${userCfg.folderDir} \
         ${userCfg.configDir}/config.xml
