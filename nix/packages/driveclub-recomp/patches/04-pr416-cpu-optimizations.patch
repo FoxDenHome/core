@@ -1,0 +1,2821 @@
+diff --git a/build.sh b/build.sh
+index 754df4d..d3f71b7 100644
+--- a/build.sh
++++ b/build.sh
+@@ -17,9 +17,11 @@ case "${BB_DIAGNOSTICS:-OFF}" in
+ esac
+ 
+ # BB_PGO=use with BB_LTO=ON builds with the recorded profile (pgo/default.profdata); the default build is the fast one.
++# BB_EXTRA_FLAGS allows optional microarchitecture tuning (e.g. "-march=ivybridge -mtune=ivybridge").
+ cmake -S gpu -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DBB_PGO="${BB_PGO:-off}" \
+     -DBB_DIAGNOSTICS="$diagnostic" -DBB_LTO="${BB_LTO:-OFF}" -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+-    -DCMAKE_C_FLAGS="-ffile-prefix-map=$root=." -DCMAKE_CXX_FLAGS="-ffile-prefix-map=$root=." >/dev/null
++    -DCMAKE_C_FLAGS="-ffile-prefix-map=$root=. ${BB_EXTRA_FLAGS:-}" \
++    -DCMAKE_CXX_FLAGS="-ffile-prefix-map=$root=. ${BB_EXTRA_FLAGS:-}" >/dev/null
+ if ! ninja -C "$build" DriveClubGame > "$build-build.log" 2>&1; then
+     grep -v '^[[]' "$build-build.log" | tail -40 >&2
+     echo "Build failed (full log: $build-build.log)" >&2
+diff --git a/gpu/CMakeLists.txt b/gpu/CMakeLists.txt
+index ee08409..1c36883 100644
+--- a/gpu/CMakeLists.txt
++++ b/gpu/CMakeLists.txt
+@@ -301,8 +301,8 @@ if (WIN32)
+     file(GLOB BB_RUNTIME CONFIGURE_DEPENDS ../src/runtime*.c)
+     file(GLOB BB_ATRAC9 CONFIGURE_DEPENDS ../third_party/LibAtrac9/C/src/*.c)
+     add_library(atrac9 STATIC ${BB_ATRAC9})
+-    target_compile_options(atrac9 PRIVATE -w)
+-    set_target_properties(atrac9 PROPERTIES C_STANDARD 99 INTERPROCEDURAL_OPTIMIZATION OFF)
++    target_compile_options(atrac9 PRIVATE -w -O3 -fno-math-errno -fno-trapping-math)
++    set_target_properties(atrac9 PROPERTIES C_STANDARD 99)
+     add_executable(DriveClubGame ../src/probe.c ${BB_RUNTIME} ../src/compat_win.c ../src/vulkan_smoke.c
+         ../packaging/windows/DriveClubGame.rc)
+     set_target_properties(DriveClubGame PROPERTIES C_STANDARD 11 C_EXTENSIONS OFF)
+diff --git a/gpu/shadps4/shader_recompiler/info.h b/gpu/shadps4/shader_recompiler/info.h
+index 31e6596..525130e 100644
+--- a/gpu/shadps4/shader_recompiler/info.h
++++ b/gpu/shadps4/shader_recompiler/info.h
+@@ -182,33 +182,64 @@ struct Info : InfoPersistent {
+         u32 num_pointer_reads;
+     };
+     static constexpr u32 MaxUdSnapshots = 6;
+-    // Function local, not `inline thread_local` members: with thin LTO on Windows the linker cannot find the
+-    // thread-local initialization routine of a member that is shared by several files.
++    // bbport: single trivial-init thread_local state avoids per-call static-init guards and
++    // caches the last matched stage pointer (BindTextures/BindBuffers/BindSamplers hit the
++    // exact same stage 10-20 times in a row on bb:DrawRec).
++    struct UdSnapshotState {
++        u32 count;
++        const Info* last_info;
++        const UdSnapshot* last_snap;
++        const Info* infos[MaxUdSnapshots];
++        UdSnapshot snapshots[MaxUdSnapshots];
++    };
++    static UdSnapshotState& UdState() noexcept {
++        thread_local UdSnapshotState state{};
++        return state;
++    }
+     static UdSnapshot* UdSnapshots() noexcept {
+-        thread_local UdSnapshot snapshots[MaxUdSnapshots];
+-        return snapshots;
++        return UdState().snapshots;
+     }
+     static u32& NumUdSnapshots() noexcept {
+-        thread_local u32 count = 0;
+-        return count;
++        return UdState().count;
++    }
++    static void SetUdSnapshot(u32 index, const UdSnapshot& snap) noexcept {
++        auto& st = UdState();
++        st.infos[index] = snap.info;
++        st.snapshots[index] = snap;
++    }
++    static void SetNumUdSnapshots(u32 count) noexcept {
++        auto& st = UdState();
++        st.count = count;
++        st.last_info = nullptr;
++        st.last_snap = nullptr;
+     }
+ 
+     const UdSnapshot* Snapshot() const noexcept {
+-        for (u32 i = 0; i < NumUdSnapshots(); ++i) {
+-            if (UdSnapshots()[i].info == this) {
+-                return &UdSnapshots()[i];
++        auto& st = UdState();
++        const u32 count = st.count;
++        if (count == 0) {
++            return nullptr;
++        }
++        if (st.last_info == this) [[likely]] {
++            return st.last_snap;
++        }
++        for (u32 i = 0; i < count; ++i) {
++            if (st.infos[i] == this) {
++                st.last_info = this;
++                st.last_snap = &st.snapshots[i];
++                return st.last_snap;
+             }
+         }
+         return nullptr;
+     }
+     std::span<const u32> UserData() const noexcept {
+-        if (const auto* snapshot = Snapshot()) [[unlikely]] {
++        if (const auto* snapshot = Snapshot()) {
+             return {snapshot->user_data, snapshot->user_data_size};
+         }
+         return user_data;
+     }
+     std::span<const u32> FlatUserData() const noexcept {
+-        if (const auto* snapshot = Snapshot()) [[unlikely]] {
++        if (const auto* snapshot = Snapshot()) {
+             return {snapshot->flat, snapshot->flat_size};
+         }
+         return flattened_ud_buf;
+diff --git a/gpu/shadps4/shader_recompiler/resource.h b/gpu/shadps4/shader_recompiler/resource.h
+index 30b883f..c9e35e5 100644
+--- a/gpu/shadps4/shader_recompiler/resource.h
++++ b/gpu/shadps4/shader_recompiler/resource.h
+@@ -35,6 +35,32 @@ struct SharpFetch {
+     template <u32 num_dwords = N>
+         requires(num_dwords <= N)
+     constexpr bool Fetch(const u32* flatbuf, T* out) const {
++        if (!std::is_constant_evaluated()) {
++            constexpr u8 full_mask =
++                num_dwords == 8 ? u8{0xFF} : static_cast<u8>((1u << num_dwords) - 1u);
++            if ((load_mask & full_mask) == full_mask) {
++                const u64 base = offsets[0];
++                if constexpr (num_dwords == 4) {
++                    u64 o;
++                    std::memcpy(&o, offsets.data(), sizeof(o));
++                    if (base <= 0xFFFBull &&
++                        o == base * 0x0001000100010001ull + 0x0003000200010000ull) {
++                        std::memcpy(out, flatbuf + base, 4 * sizeof(u32));
++                        return true;
++                    }
++                } else if constexpr (num_dwords == 8) {
++                    u64 o0, o1;
++                    std::memcpy(&o0, offsets.data(), sizeof(o0));
++                    std::memcpy(&o1, offsets.data() + 4, sizeof(o1));
++                    if (base <= 0xFFF7ull &&
++                        o0 == base * 0x0001000100010001ull + 0x0003000200010000ull &&
++                        o1 == base * 0x0001000100010001ull + 0x0007000600050004ull) {
++                        std::memcpy(out, flatbuf + base, 8 * sizeof(u32));
++                        return true;
++                    }
++                }
++            }
++        }
+         u8 mask = load_mask;
+         for (u32 i = 0; i < num_dwords; i++) {
+             if (offsets[i] == UNKNOWN_LOCATION) {
+diff --git a/gpu/shadps4/video_core/buffer_cache/buffer_cache.cpp b/gpu/shadps4/video_core/buffer_cache/buffer_cache.cpp
+index c0ec422..aacc479 100644
+--- a/gpu/shadps4/video_core/buffer_cache/buffer_cache.cpp
++++ b/gpu/shadps4/video_core/buffer_cache/buffer_cache.cpp
+@@ -1303,7 +1303,15 @@ std::pair<const Buffer*, u64> BufferCache::ObtainBuffer(VAddr device_addr, u32 s
+         NoteHotUse(device_addr, size);
+     }
+     // For read-only buffers use device local stream buffer to reduce renderpass breaks.
+-    if (!is_written && size <= STREAM_THRESHOLD && !IsRegionGpuModified(device_addr, size)) {
++    // bbport: BB_STREAM_THRESHOLD (bytes, default 0; 16384 is shadPS4's) is the largest read-only range copied into
++    // the stream buffer on every use. Larger ranges (all of them with 0) go through the page-tracked arena and are
++    // uploaded only when the guest wrote them. In DriveClub races about 4,000 such copies a frame (~10 MB) were
++    // made, and 99.8% of their bytes had not changed since the previous copy.
++    static const u64 stream_threshold = [] {
++        const char* env = std::getenv("BB_STREAM_THRESHOLD");
++        return env ? std::min<u64>(std::strtoull(env, nullptr, 10), STREAM_THRESHOLD) : u64{0};
++    }();
++    if (!is_written && size <= stream_threshold && !IsRegionGpuModified(device_addr, size)) {
+         if (stats) {
+             auto& region = Stats().regions[RegionKey(device_addr)];
+             ++region.stream_count;
+@@ -1373,7 +1381,7 @@ std::pair<const Buffer*, u64> BufferCache::ObtainBufferForImage(VAddr device_add
+             if (staging.size < Chunk) {
+                 SmallGuestCopy(item);
+             } else {
+-                BbCopy::Async([item] { item.run(item); });
++                BbCopy::AsyncItem(item);
+             }
+         }
+         return {staging.buffer, staging.offset};
+@@ -1501,6 +1509,17 @@ const Buffer* BufferCache::GetArena(u64 first_block, u64 last_block) {
+ }
+ 
+ void BufferCache::EnsureResident(const Buffer* arena, u64 first_block, u64 last_block) {
++    // Fast path for 1-2 block arena lookups (95%+ of binds): resident_ranges only grows.
++    if (first_block == last_block) {
++        if (resident_block_cache[first_block & 511] == first_block + 1) [[likely]] {
++            return;
++        }
++    } else if (last_block == first_block + 1) {
++        if (resident_block_cache[first_block & 511] == first_block + 1 &&
++            resident_block_cache[last_block & 511] == last_block + 1) [[likely]] {
++            return;
++        }
++    }
+     u32 resident_blocks{};
+     IntervalList bind_ranges;
+     resident_ranges.ForEachGap(first_block, last_block + 1, [&](u64 start, u64 end) {
+@@ -1509,6 +1528,10 @@ void BufferCache::EnsureResident(const Buffer* arena, u64 first_block, u64 last_
+     });
+ 
+     if (bind_ranges.Empty()) {
++        resident_block_cache[first_block & 511] = first_block + 1;
++        if (last_block == first_block + 1) {
++            resident_block_cache[last_block & 511] = last_block + 1;
++        }
+         return;
+     }
+     BbStats::Timer timer{BbStats::t_resident};
+diff --git a/gpu/shadps4/video_core/buffer_cache/buffer_cache.h b/gpu/shadps4/video_core/buffer_cache/buffer_cache.h
+index 27832b3..647dbdb 100644
+--- a/gpu/shadps4/video_core/buffer_cache/buffer_cache.h
++++ b/gpu/shadps4/video_core/buffer_cache/buffer_cache.h
+@@ -272,6 +272,8 @@ private:
+         }
+     };
+     IntervalList<Backing> resident_ranges;
++    // Direct-mapped cache of known-resident block indices (resident_ranges only grows).
++    std::array<u64, 512> resident_block_cache{};
+ 
+     u32 arena_memory_type_index{};
+     /// System memory type used when video memory is full, so a small card keeps playing slowly
+diff --git a/gpu/shadps4/video_core/renderer_vulkan/vk_barrier_tracker.cpp b/gpu/shadps4/video_core/renderer_vulkan/vk_barrier_tracker.cpp
+index c7d9131..caac805 100644
+--- a/gpu/shadps4/video_core/renderer_vulkan/vk_barrier_tracker.cpp
++++ b/gpu/shadps4/video_core/renderer_vulkan/vk_barrier_tracker.cpp
+@@ -17,12 +17,6 @@ BarrierTracker::BarrierTracker() {
+     }
+ }
+ 
+-bool BarrierTracker::FindRange(const AddressRange& range, Access access_type) const {
+-    u32 root_index = ComputeRootIndex(range, access_type);
+-    u32 node_index = FindNode(range, root_index);
+-    return node_index;
+-}
+-
+ void BarrierTracker::InsertRange(const AddressRange& range, Access access_type) {
+     // If we can just insert the node with no conflicts, we don't have to do anything.
+     u32 root_index = ComputeRootIndex(range, access_type);
+diff --git a/gpu/shadps4/video_core/renderer_vulkan/vk_barrier_tracker.h b/gpu/shadps4/video_core/renderer_vulkan/vk_barrier_tracker.h
+index 0a41c81..bd4e52e 100644
+--- a/gpu/shadps4/video_core/renderer_vulkan/vk_barrier_tracker.h
++++ b/gpu/shadps4/video_core/renderer_vulkan/vk_barrier_tracker.h
+@@ -98,7 +98,20 @@ public:
+     ~BarrierTracker() = default;
+ 
+     /// Checks whether there is a pending access of a given type
+-    bool FindRange(const AddressRange& range, Access access_type) const;
++    bool FindRange(const AddressRange& range, Access access_type) const {
++        if (access_type == Access::Write) {
++            if ((root_mask_valid >> HashTableSize) == 0) {
++                return false;
++            }
++        } else if (root_mask_valid == 0) {
++            return false;
++        }
++        const u32 root_index = ComputeRootIndex(range, access_type);
++        if (!(root_mask_valid & (u64{1} << (root_index - 1)))) {
++            return false;
++        }
++        return FindNode(range, root_index) != 0;
++    }
+ 
+     /// Inserts address range for a given access type
+     void InsertRange(const AddressRange& range, Access access_type);
+diff --git a/gpu/shadps4/video_core/renderer_vulkan/vk_draw_pipe.h b/gpu/shadps4/video_core/renderer_vulkan/vk_draw_pipe.h
+index 6d2c7c5..6f389c1 100644
+--- a/gpu/shadps4/video_core/renderer_vulkan/vk_draw_pipe.h
++++ b/gpu/shadps4/video_core/renderer_vulkan/vk_draw_pipe.h
+@@ -27,6 +27,9 @@
+ #include "common/assert.h"
+ #include "common/thread.h"
+ #include "common/types.h"
++#ifdef _WIN32
++#include <windows.h>
++#endif
+ 
+ namespace Vulkan {
+ 
+@@ -45,7 +48,7 @@ public:
+         thread.request_stop();
+         published.fetch_add(0, std::memory_order_seq_cst);
+         wake.fetch_add(1, std::memory_order_seq_cst);
+-        wake.notify_one();
++        WakeOneU32(wake);
+     }
+ 
+     /// True on the draw recording thread.
+@@ -86,7 +89,7 @@ public:
+         ++packets;
+         if (sleeping.load(std::memory_order_seq_cst)) {
+             wake.fetch_add(1, std::memory_order_seq_cst);
+-            wake.notify_one();
++            WakeOneU32(wake);
+         }
+     }
+ 
+@@ -112,24 +115,7 @@ public:
+         const u32 slot = reason < NumReasons ? reason : ReasonRasterizer;
+         ++drains_by_reason[slot];
+         const u64 start = BbCpu::Cycles();
+-        const auto wall = std::chrono::steady_clock::now();
+-        bool reported = false;
+-        for (u32 spins = 0; consumed.load(std::memory_order_acquire) != head; ++spins) {
+-            if (spins < 4096) {
+-                BbCpu::Pause();
+-            } else {
+-                std::this_thread::yield();
+-                // bbport: a recording thread stuck for 2 s (a GPU hang inside it) is reported once, with the
+-                // reason of this drain, so a freeze leaves a trace in the log.
+-                if (!reported && !(spins & 1023) && std::chrono::steady_clock::now() - wall > std::chrono::seconds(2)) {
+-                    reported = true;
+-                    std::printf("Draw pipe: the recording thread has not finished its packets for 2 s (drain reason "
+-                                "%u, %llu ring bytes queued)\n",
+-                                reason, static_cast<unsigned long long>(head - consumed.load()));
+-                    std::fflush(stdout);
+-                }
+-            }
+-        }
++        WaitUntilConsumed(head);
+         const u64 waited = BbCpu::Cycles() - start;
+         drain_cycles += waited;
+         cycles_by_reason[slot] += waited;
+@@ -139,6 +125,9 @@ public:
+     [[nodiscard]] u64 Head() const noexcept {
+         return head;
+     }
++    [[nodiscard]] u64 Consumed() const noexcept {
++        return consumed.load(std::memory_order_acquire);
++    }
+     [[nodiscard]] bool Reached(u64 position) const noexcept {
+         return consumed.load(std::memory_order_acquire) >= position;
+     }
+@@ -148,12 +137,7 @@ public:
+         if (Reached(position)) {
+             return;
+         }
+-        for (u32 spins = 1; !Reached(position); ++spins) {
+-            BbCpu::Pause();
+-            if (!(spins & 1023)) {
+-                std::this_thread::yield();
+-            }
+-        }
++        WaitUntilConsumed(position);
+     }
+ 
+     /// Packets published that stage B has not finished (any thread; BB_PIPE_CHECK).
+@@ -184,10 +168,56 @@ private:
+         return (size + 63) & ~63u;
+     }
+ 
+-    void WaitForSpace(u64 at, u64 size) {
+-        while (at + size - consumed.load(std::memory_order_acquire) > Capacity) {
++    static inline void WaitU32(std::atomic<u32>& addr, u32 undesired) noexcept {
++#ifdef _WIN32
++        WaitOnAddress(&addr, &undesired, sizeof(u32), INFINITE);
++#else
++        addr.wait(undesired, std::memory_order_seq_cst);
++#endif
++    }
++
++    static inline void WakeOneU32(std::atomic<u32>& addr) noexcept {
++#ifdef _WIN32
++        WakeByAddressSingle(&addr);
++#else
++        addr.notify_one();
++#endif
++    }
++
++    void WaitUntilConsumed(u64 target) {
++        for (u32 spins = 0; spins < 256; ++spins) {
++            if (consumed.load(std::memory_order_acquire) >= target) {
++                return;
++            }
+             BbCpu::Pause();
+         }
++        while (consumed.load(std::memory_order_acquire) < target) {
++            const u32 seen = wait_seq.load(std::memory_order_seq_cst);
++            wait_target.store(target, std::memory_order_seq_cst);
++            if (consumed.load(std::memory_order_seq_cst) < target) {
++                WaitU32(wait_seq, seen);
++            }
++            wait_target.store(0, std::memory_order_relaxed);
++        }
++    }
++
++    void PublishConsumed(u64 at) {
++        consumed.store(at, std::memory_order_seq_cst);
++        u64 target = wait_target.load(std::memory_order_seq_cst);
++        if (target != 0 && at >= target &&
++            wait_target.compare_exchange_strong(target, 0, std::memory_order_acq_rel)) {
++            wait_seq.fetch_add(1, std::memory_order_seq_cst);
++            WakeOneU32(wait_seq);
++        }
++    }
++
++    void WaitForSpace(u64 at, u64 size) {
++        if (at + size > Capacity) {
++            const u64 need = at + size - Capacity;
++            if (consumed.load(std::memory_order_acquire) < need) {
++                WaitUntilConsumed(need);
++            }
++        }
+     }
+ 
+     void Run(std::stop_token stop) {
+@@ -225,7 +255,7 @@ private:
+                         sleeping.store(true, std::memory_order_seq_cst);
+                         if (published.load(std::memory_order_seq_cst) == at &&
+                             !stop.stop_requested()) {
+-                            wake.wait(seen, std::memory_order_seq_cst);
++                            WaitU32(wake, seen);
+                         }
+                         sleeping.store(false, std::memory_order_relaxed);
+                     }
+@@ -235,7 +265,7 @@ private:
+             const auto* header = reinterpret_cast<const Header*>(ring.get() + at % Capacity);
+             if (header->size == 0) {
+                 at += Capacity - at % Capacity;
+-                consumed.store(at, std::memory_order_release);
++                PublishConsumed(at);
+                 continue;
+             }
+             const u64 start = BbCpu::Cycles();
+@@ -256,7 +286,7 @@ private:
+             if (published.load(std::memory_order_acquire) == at) {
+                 BbCopy::FlushBatch();
+             }
+-            consumed.store(at, std::memory_order_release);
++            PublishConsumed(at);
+         }
+     }
+ 
+@@ -268,6 +298,8 @@ private:
+     u32 pending_size = 0;
+     alignas(64) std::atomic<u64> published{0};
+     alignas(64) std::atomic<u64> consumed{0};
++    alignas(64) std::atomic<u64> wait_target{0};
++    std::atomic<u32> wait_seq{0};
+     alignas(64) std::atomic<u32> wake{0};
+     std::atomic<bool> sleeping{false};
+     std::atomic<u32> stage_b_tid{0};
+diff --git a/gpu/shadps4/video_core/renderer_vulkan/vk_pipeline_common.cpp b/gpu/shadps4/video_core/renderer_vulkan/vk_pipeline_common.cpp
+index 6016d87..431e718 100644
+--- a/gpu/shadps4/video_core/renderer_vulkan/vk_pipeline_common.cpp
++++ b/gpu/shadps4/video_core/renderer_vulkan/vk_pipeline_common.cpp
+@@ -42,7 +42,7 @@ bool RetryPipelineCreation(vk::Result result, u32 attempt, const char* kind, con
+ }
+ 
+ 
+-void Pipeline::BindResources(DescriptorWrites& set_writes,
++void Pipeline::BindResources(std::span<vk::WriteDescriptorSet> set_writes,
+                              const Shader::PushData& push_data) const {
+     const auto bind_point =
+         IsCompute() ? vk::PipelineBindPoint::eCompute : vk::PipelineBindPoint::eGraphics;
+@@ -64,15 +64,24 @@ void Pipeline::BindResources(DescriptorWrites& set_writes,
+             });
+             return;
+         }
+-        // Writes and the infos they point to are laid out in the recording chunk, with the
+-        // pointers already aimed at those copies: the command only carries a span.
+-        size_t bytes = set_writes.size() * sizeof(vk::WriteDescriptorSet) + 64;
++        // Writes and the infos they point to are laid out in the recording chunk in contiguous
++        // arrays (one allocation per kind instead of one per descriptor write).
++        size_t num_buffers = 0, num_images = 0, num_views = 0;
+         for (const auto& write : set_writes) {
+-            bytes += write.descriptorCount *
+-                         (sizeof(vk::DescriptorBufferInfo) + sizeof(vk::DescriptorImageInfo) +
+-                          sizeof(vk::BufferView)) +
+-                     32;
++            if (write.pBufferInfo) {
++                num_buffers += write.descriptorCount;
++            }
++            if (write.pImageInfo) {
++                num_images += write.descriptorCount;
++            }
++            if (write.pTexelBufferView) {
++                num_views += write.descriptorCount;
++            }
+         }
++        const size_t bytes = set_writes.size() * sizeof(vk::WriteDescriptorSet) +
++                             num_buffers * sizeof(vk::DescriptorBufferInfo) +
++                             num_images * sizeof(vk::DescriptorImageInfo) +
++                             num_views * sizeof(vk::BufferView) + 128;
+         // ssport: a shader can bind descriptor arrays far larger than one recording chunk
+         // (128 KiB). Those writes and their infos are owned by the command on the heap.
+         if (bytes + 1024 > RecordChunk::Capacity) {
+@@ -109,21 +118,43 @@ void Pipeline::BindResources(DescriptorWrites& set_writes,
+             return;
+         }
+         scheduler.ReserveRecordData(bytes);
+-        const auto writes = scheduler.RecordData(std::span<const vk::WriteDescriptorSet>{set_writes});
+-        auto* patched = const_cast<vk::WriteDescriptorSet*>(writes.data());
+-        for (size_t i = 0; i < writes.size(); ++i) {
++        auto* patched = scheduler.AllocateRecordArray<vk::WriteDescriptorSet>(set_writes.size());
++        std::memcpy(patched, set_writes.data(), set_writes.size() * sizeof(vk::WriteDescriptorSet));
++        auto* buf_dst = scheduler.AllocateRecordArray<vk::DescriptorBufferInfo>(num_buffers);
++        auto* img_dst = scheduler.AllocateRecordArray<vk::DescriptorImageInfo>(num_images);
++        auto* view_dst = scheduler.AllocateRecordArray<vk::BufferView>(num_views);
++        for (size_t i = 0; i < set_writes.size(); ++i) {
+             auto& write = patched[i];
++            const u32 count = write.descriptorCount;
+             if (write.pBufferInfo) {
+-                write.pBufferInfo = scheduler.RecordData(std::span{write.pBufferInfo, write.descriptorCount}).data();
++                if (count == 1) {
++                    *buf_dst = *write.pBufferInfo;
++                } else {
++                    std::memcpy(buf_dst, write.pBufferInfo, count * sizeof(vk::DescriptorBufferInfo));
++                }
++                write.pBufferInfo = buf_dst;
++                buf_dst += count;
+             }
+             if (write.pImageInfo) {
+-                write.pImageInfo = scheduler.RecordData(std::span{write.pImageInfo, write.descriptorCount}).data();
++                if (count == 1) {
++                    *img_dst = *write.pImageInfo;
++                } else {
++                    std::memcpy(img_dst, write.pImageInfo, count * sizeof(vk::DescriptorImageInfo));
++                }
++                write.pImageInfo = img_dst;
++                img_dst += count;
+             }
+             if (write.pTexelBufferView) {
+-                write.pTexelBufferView =
+-                    scheduler.RecordData(std::span{write.pTexelBufferView, write.descriptorCount}).data();
++                if (count == 1) {
++                    *view_dst = *write.pTexelBufferView;
++                } else {
++                    std::memcpy(view_dst, write.pTexelBufferView, count * sizeof(vk::BufferView));
++                }
++                write.pTexelBufferView = view_dst;
++                view_dst += count;
+             }
+         }
++        const std::span<const vk::WriteDescriptorSet> writes{patched, set_writes.size()};
+         scheduler.Record([bind_point, layout, writes](vk::CommandBuffer cmdbuf) {
+             cmdbuf.pushDescriptorSetKHR(bind_point, layout, 0, writes);
+         });
+diff --git a/gpu/shadps4/video_core/renderer_vulkan/vk_pipeline_common.h b/gpu/shadps4/video_core/renderer_vulkan/vk_pipeline_common.h
+index c50543d..3324b1e 100644
+--- a/gpu/shadps4/video_core/renderer_vulkan/vk_pipeline_common.h
++++ b/gpu/shadps4/video_core/renderer_vulkan/vk_pipeline_common.h
+@@ -64,7 +64,8 @@ public:
+     }
+ 
+     using DescriptorWrites = std::vector<vk::WriteDescriptorSet>;
+-    void BindResources(DescriptorWrites& set_writes, const Shader::PushData& push_data) const;
++    void BindResources(std::span<vk::WriteDescriptorSet> set_writes,
++                       const Shader::PushData& push_data) const;
+ 
+ protected:
+     [[nodiscard]] std::string GetDebugString() const;
+diff --git a/gpu/shadps4/video_core/renderer_vulkan/vk_rasterizer.cpp b/gpu/shadps4/video_core/renderer_vulkan/vk_rasterizer.cpp
+index fbc0993..671106c 100644
+--- a/gpu/shadps4/video_core/renderer_vulkan/vk_rasterizer.cpp
++++ b/gpu/shadps4/video_core/renderer_vulkan/vk_rasterizer.cpp
+@@ -164,7 +164,9 @@ Rasterizer::Rasterizer(const Instance& instance_, Scheduler& scheduler_, Runtime
+         }
+     }
+     // bbport: this thread joins the texture binding helper before it changes image state.
+-    runtime.SetImageAccessHook(&JoinBindHelper, this);
++    if (bind_helper.Available()) {
++        runtime.SetImageAccessHook(&JoinBindHelper, this);
++    }
+     scheduler.SetSubmitCallback([this](Vulkan::SubmitInfo& info) {
+         buffer_cache.ApplyQueuedStores();
+         buffer_cache.RecordEarlyReadbacks();
+@@ -601,10 +603,11 @@ bool Rasterizer::PendingWriteOverlaps(VAddr address, u64 size) {
+     if (pending_writes.empty() || address >= pending_max || address + size <= pending_min) {
+         return false;
+     }
++    const u64 consumed = draw_pipe->Consumed();
+     // Now and then drop entries whose writes the recording thread has done: the bounds shrink.
+     if ((++pending_checks & 63) == 0) {
+-        std::erase_if(pending_writes, [&](const PendingWrite& write) {
+-            return draw_pipe->Reached(write.position);
++        std::erase_if(pending_writes, [consumed](const PendingWrite& write) {
++            return consumed >= write.position;
+         });
+         pending_min = ~VAddr{0};
+         pending_max = 0;
+@@ -615,7 +618,7 @@ bool Rasterizer::PendingWriteOverlaps(VAddr address, u64 size) {
+     }
+     const VAddr end = address + size;
+     for (const auto& write : pending_writes) {
+-        if (address < write.end && write.begin < end && !draw_pipe->Reached(write.position)) {
++        if (address < write.end && write.begin < end && write.position > consumed) {
+             return true;
+         }
+     }
+@@ -648,9 +651,17 @@ void Rasterizer::CollectRingBindings(const Shader::Info& stage, const PreparedDr
+         // 864-byte camera motion constants, the cube prefilter's LOD, the motion-blur correction) are written to the
+         // ring's cached copy first when the ring is VRAM: reading write-combined memory back over PCIe cost ~1.5 ms a
+         // frame on the draw recording thread with DLAA/DLSS/FSR or frame generation on (the camera check runs then).
++        static const bool sniff_always = [] {
++            const char* env = std::getenv("BB_TAA_SNIFF");
++            return env && env[0] == '1';
++        }();
++        const bool taa_needed = sniff_always ||
++                                BbSettings::Get().frame_gen != BbSettings::FrameGenOff ||
++                                drive_aa->Active();
+         const bool host_read =
+             constant_ring->HasHostCopy() &&
+-            (motion_blur || size == 864 || (index <= 1 && (size == 416 || size == 512)) ||
++            (motion_blur || size == 864 ||
++             (taa_needed && index <= 1 && (size == 416 || size == 512)) ||
+              (index == 0 && stage.pgm_hash == 0xc56053b9 && stage.sw_stage == Shader::SwStage::Compute));
+         u8* write = host_read ? constant_ring->HostCopy(*offset) : dst;
+         if (source) {
+@@ -935,12 +946,12 @@ void Rasterizer::RunDrawPacket(void* context, const u8* data, u32 size) {
+         const auto* reads = reinterpret_cast<const Shader::Info::PointerRead*>(in);
+         in += stage.num_pointer_reads * sizeof(Shader::Info::PointerRead);
+         const auto* words = reinterpret_cast<const u32*>(in);
+-        Shader::Info::UdSnapshots()[i] = {stage.info,       words,         stage.ud_size,
+-                                         words + stage.ud_size, stage.flat_size, stage.pgm_base,
+-                                         reads,            stage.num_pointer_reads};
++        Shader::Info::SetUdSnapshot(i, {stage.info, words, stage.ud_size,
++                                        words + stage.ud_size, stage.flat_size, stage.pgm_base,
++                                        reads, stage.num_pointer_reads});
+         in += AlignPacket((stage.ud_size + stage.flat_size) * sizeof(u32));
+     }
+-    Shader::Info::NumUdSnapshots() = packet.num_stages;
++    Shader::Info::SetNumUdSnapshots(packet.num_stages);
+     self.num_ring_stages = packet.num_stages;
+     const AmdGpu::ComputeProgram* cs = nullptr;
+     if (packet.kind == PacketKind::Dispatch || packet.kind == PacketKind::IndirectDispatch) {
+@@ -1034,7 +1045,7 @@ void Rasterizer::RunDrawPacket(void* context, const u8* data, u32 size) {
+         self.DrawRecord(static_cast<const GraphicsPipeline*>(packet.pipeline), packet.prepared,
+                         packet.is_indexed, packet.index_offset);
+     }
+-    Shader::Info::NumUdSnapshots() = 0;
++    Shader::Info::SetNumUdSnapshots(0);
+     self.num_ring_stages = 0;
+     if (self.constant_ring) {
+         self.constant_ring->Stamp(packet.ring_end);
+@@ -1499,7 +1510,8 @@ void Rasterizer::DrawRecord(const GraphicsPipeline* pipeline, const PreparedDraw
+             });
+         }
+     }
+-    pipeline->BindResources(set_writes, push_data);
++    pipeline->BindResources(
++        std::span<vk::WriteDescriptorSet>{set_writes.data(), set_write_index}, push_data);
+     // bbport: jitter geometry drawn with the scene depth, not full-screen passes (a shifted
+     // full-screen quad leaves an edge column unwritten).
+     draw_jitter = {};
+@@ -1901,7 +1913,8 @@ void Rasterizer::DrawIndirectRecord(const GraphicsPipeline* pipeline, bool is_in
+     push_data.xoffset *= target_scale[0];
+     push_data.yscale *= target_scale[1];
+     push_data.yoffset *= target_scale[1];
+-    pipeline->BindResources(set_writes, push_data);
++    pipeline->BindResources(
++        std::span<vk::WriteDescriptorSet>{set_writes.data(), set_write_index}, push_data);
+     draw_jitter = {};
+     if (drive_aa->Active() && db_desc.first && db_desc.first == fg_depth) {
+         draw_jitter = drive_aa->Jitter();
+@@ -2186,7 +2199,8 @@ void Rasterizer::DispatchRecord(const ComputePipeline* pipeline) {
+     scheduler.EndRendering();
+     if (!skip_game_taa) {
+         mark();
+-        pipeline->BindResources(set_writes, push_data);
++        pipeline->BindResources(
++            std::span<vk::WriteDescriptorSet>{set_writes.data(), set_write_index}, push_data);
+ 
+         const vk::Pipeline handle = pipeline->Handle();
+         const u32 dim_x = cs_program.dim_x, dim_y = cs_program.dim_y, dim_z = cs_program.dim_z;
+@@ -2258,7 +2272,8 @@ void Rasterizer::DispatchIndirectRecord(const ComputePipeline* pipeline, VAddr a
+     }
+ 
+     scheduler.EndRendering();
+-    pipeline->BindResources(set_writes, push_data);
++    pipeline->BindResources(
++        std::span<vk::WriteDescriptorSet>{set_writes.data(), set_write_index}, push_data);
+ 
+     const vk::Pipeline handle = pipeline->Handle();
+     const vk::Buffer args = buffer->Handle();
+@@ -2417,7 +2432,6 @@ bool Rasterizer::BindResources(const Pipeline* pipeline) {
+     }
+ 
+     set_write_index = 0;
+-    set_writes.clear();
+     buffer_infos.clear();
+     image_infos.clear();
+     // bbport: G-buffer passes sample material textures for a scene rendered below the output
+@@ -2466,12 +2480,19 @@ bool Rasterizer::BindResources(const Pipeline* pipeline) {
+     push_data = MakeUserData(Regs());
+     if (!HelperEligible(pipeline)) {
+         ++helper_serial;
++        size_t total_writes = 0;
++        for (const auto* stage : pipeline->GetStages()) {
++            if (stage) {
++                total_writes += stage->buffers.size() + stage->images.size() + stage->samplers.size();
++            }
++        }
++        if (set_writes.size() < total_writes) [[unlikely]] {
++            set_writes.resize(total_writes);
++        }
+         for (const auto* stage : pipeline->GetStages()) {
+             if (!stage) {
+                 continue;
+             }
+-            set_writes.resize(set_writes.size() + stage->buffers.size() + stage->images.size() +
+-                              stage->samplers.size());
+             stage->PushUd(binding, push_data);
+             const PreparedStage* prepared = FindPreparedStage(*stage);
+             BindBuffers(*stage, prepared, binding, push_data, set_write_index);
+@@ -2493,6 +2514,15 @@ bool Rasterizer::BindResources(const Pipeline* pipeline) {
+         task.count = 0;
+         task.completed = 0;
+         task.barrier = false;
++        size_t total_writes = 0;
++        for (const auto* stage : pipeline->GetStages()) {
++            if (stage) {
++                total_writes += stage->buffers.size() + stage->images.size() + stage->samplers.size();
++            }
++        }
++        if (set_writes.size() < total_writes) [[unlikely]] {
++            set_writes.resize(total_writes);
++        }
+         for (const auto* stage : pipeline->GetStages()) {
+             if (!stage) {
+                 continue;
+@@ -2500,7 +2530,6 @@ bool Rasterizer::BindResources(const Pipeline* pipeline) {
+             const u32 num_buffers = static_cast<u32>(stage->buffers.size());
+             const u32 num_descriptors =
+                 num_buffers + static_cast<u32>(stage->images.size() + stage->samplers.size());
+-            set_writes.resize(set_writes.size() + num_descriptors);
+             stage->PushUd(binding, push_data);
+             const PreparedStage* prepared = FindPreparedStage(*stage);
+             buffer_stages[task.count] = {stage, prepared, binding, set_write_index};
+@@ -2554,37 +2583,78 @@ void Rasterizer::BindVertexBuffers(const GraphicsPipeline* pipeline, const Prepa
+ 
+ void Rasterizer::EmitVertexBuffers() {
+     // bbport: only the used entries go into the recording chunk (the static vectors hold 32 of
+-    // each: ~3 KiB copied per draw).
++    // each: ~3 KiB copied per draw). Batch chunk allocations and fuse vertex input + bind into
++    // one recorded command when deferred.
+     auto& v = vertex_binds;
+     const bool dynamic_input = instance.IsVertexInputDynamicState();
+     const u32 num_buffers = v.num_buffers;
++    const bool deferred = scheduler.IsRecordingDeferred();
++    if (!deferred) {
++        if (dynamic_input) {
++            scheduler.Record([bindings = std::span<const vk::VertexInputBindingDescription2EXT>{v.bindings.data(), v.bindings.size()},
++                              attributes = std::span<const vk::VertexInputAttributeDescription2EXT>{
++                                  v.attributes.data(), v.attributes.size()}](vk::CommandBuffer cmdbuf) {
++                cmdbuf.setVertexInputEXT(bindings, attributes);
++            });
++        }
++        if (num_buffers == 0) {
++            return;
++        }
++        if (dynamic_input) {
++            scheduler.Record([num_buffers, buffers = v.host_buffers.data(),
++                              offsets = v.host_offsets.data()](vk::CommandBuffer cmdbuf) {
++                cmdbuf.bindVertexBuffers(0, num_buffers, buffers, offsets);
++            });
++            return;
++        }
++        scheduler.Record([num_buffers, buffers = v.host_buffers.data(),
++                          offsets = v.host_offsets.data(), sizes = v.host_sizes.data(),
++                          strides = v.host_strides.data()](vk::CommandBuffer cmdbuf) {
++            cmdbuf.bindVertexBuffers2(0, num_buffers, buffers, offsets, sizes, strides);
++        });
++        return;
++    }
++    const size_t n_bind = v.bindings.size();
++    const size_t n_attr = v.attributes.size();
+     scheduler.ReserveRecordData(
+-        v.bindings.size() * sizeof(v.bindings[0]) + v.attributes.size() * sizeof(v.attributes[0]) +
+-        num_buffers * (sizeof(vk::Buffer) + 3 * sizeof(vk::DeviceSize)) + 128);
++        n_bind * sizeof(v.bindings[0]) + n_attr * sizeof(v.attributes[0]) +
++        num_buffers * (sizeof(vk::Buffer) + 3 * sizeof(vk::DeviceSize)) + 192);
+     if (dynamic_input) {
+-        scheduler.Record([bindings = scheduler.RecordData(std::span<const vk::VertexInputBindingDescription2EXT>{v.bindings.data(), v.bindings.size()}),
+-                          attributes = scheduler.RecordData(std::span<const vk::VertexInputAttributeDescription2EXT>{
+-                              v.attributes.data(), v.attributes.size()})](
+-                             vk::CommandBuffer cmdbuf) {
++        auto* b_dst = scheduler.AllocateRecordArray<vk::VertexInputBindingDescription2EXT>(n_bind);
++        if (n_bind) std::memcpy(b_dst, v.bindings.data(), n_bind * sizeof(v.bindings[0]));
++        auto* a_dst = scheduler.AllocateRecordArray<vk::VertexInputAttributeDescription2EXT>(n_attr);
++        if (n_attr) std::memcpy(a_dst, v.attributes.data(), n_attr * sizeof(v.attributes[0]));
++        const std::span<const vk::VertexInputBindingDescription2EXT> bindings{b_dst, n_bind};
++        const std::span<const vk::VertexInputAttributeDescription2EXT> attributes{a_dst, n_attr};
++        if (num_buffers == 0) {
++            scheduler.Record([bindings, attributes](vk::CommandBuffer cmdbuf) {
++                cmdbuf.setVertexInputEXT(bindings, attributes);
++            });
++            return;
++        }
++        auto* buf_dst = scheduler.AllocateRecordArray<vk::Buffer>(num_buffers);
++        auto* off_dst = scheduler.AllocateRecordArray<vk::DeviceSize>(num_buffers);
++        std::memcpy(buf_dst, v.host_buffers.data(), num_buffers * sizeof(vk::Buffer));
++        std::memcpy(off_dst, v.host_offsets.data(), num_buffers * sizeof(vk::DeviceSize));
++        scheduler.Record([bindings, attributes, num_buffers, buf_dst, off_dst](vk::CommandBuffer cmdbuf) {
+             cmdbuf.setVertexInputEXT(bindings, attributes);
++            cmdbuf.bindVertexBuffers(0, num_buffers, buf_dst, off_dst);
+         });
+-    }
+-    if (num_buffers == 0) {
+         return;
+     }
+-    const auto buffers = scheduler.RecordData(std::span<const vk::Buffer>{v.host_buffers.data(), num_buffers});
+-    const auto offsets = scheduler.RecordData(std::span<const vk::DeviceSize>{v.host_offsets.data(), num_buffers});
+-    if (dynamic_input) {
+-        scheduler.Record([num_buffers, buffers, offsets](vk::CommandBuffer cmdbuf) {
+-            cmdbuf.bindVertexBuffers(0, num_buffers, buffers.data(), offsets.data());
+-        });
++    if (num_buffers == 0) {
+         return;
+     }
+-    const auto sizes = scheduler.RecordData(std::span<const vk::DeviceSize>{v.host_sizes.data(), num_buffers});
+-    const auto strides = scheduler.RecordData(std::span<const vk::DeviceSize>{v.host_strides.data(), num_buffers});
+-    scheduler.Record([num_buffers, buffers, offsets, sizes, strides](vk::CommandBuffer cmdbuf) {
+-        cmdbuf.bindVertexBuffers2(0, num_buffers, buffers.data(), offsets.data(), sizes.data(),
+-                                  strides.data());
++    auto* buf_dst = scheduler.AllocateRecordArray<vk::Buffer>(num_buffers);
++    auto* off_dst = scheduler.AllocateRecordArray<vk::DeviceSize>(num_buffers);
++    auto* sz_dst = scheduler.AllocateRecordArray<vk::DeviceSize>(num_buffers);
++    auto* st_dst = scheduler.AllocateRecordArray<vk::DeviceSize>(num_buffers);
++    std::memcpy(buf_dst, v.host_buffers.data(), num_buffers * sizeof(vk::Buffer));
++    std::memcpy(off_dst, v.host_offsets.data(), num_buffers * sizeof(vk::DeviceSize));
++    std::memcpy(sz_dst, v.host_sizes.data(), num_buffers * sizeof(vk::DeviceSize));
++    std::memcpy(st_dst, v.host_strides.data(), num_buffers * sizeof(vk::DeviceSize));
++    scheduler.Record([num_buffers, buf_dst, off_dst, sz_dst, st_dst](vk::CommandBuffer cmdbuf) {
++        cmdbuf.bindVertexBuffers2(0, num_buffers, buf_dst, off_dst, sz_dst, st_dst);
+     });
+ }
+ 
+@@ -2958,9 +3028,21 @@ void Rasterizer::BindBuffers(const Shader::Info& stage, const PreparedStage* pre
+         g_drive_motion->Consume();
+     }
+     g_taa_noted = note_taa;
++    const RingStage* ring_stage = nullptr;
++    for (u32 i = 0; i < num_ring_stages; ++i) {
++        if (ring_stages[i].info == &stage) {
++            ring_stage = &ring_stages[i];
++            break;
++        }
++    }
++    u32 ring_cursor = 0;
+     for (u32 buffer_index = 0; buffer_index < stage.buffers.size(); ++buffer_index) {
+         const auto& desc = stage.buffers[buffer_index];
+-        const RingBinding* ring = num_ring_stages ? FindRingBinding(stage, buffer_index) : nullptr;
++        const RingBinding* ring = nullptr;
++        if (ring_stage && ring_cursor < ring_stage->count &&
++            ring_stage->bindings[ring_cursor].index == buffer_index) {
++            ring = &ring_stage->bindings[ring_cursor++];
++        }
+         if (ring) {
+             // Copied by the GPU command thread into the constant ring (read-only).
+             if (!desc.IsSpecial()) {
+@@ -3172,7 +3254,9 @@ void Rasterizer::BindBuffers(const Shader::Info& stage, const PreparedStage* pre
+         set_write.dstArrayElement = 0;
+         set_write.descriptorCount = 1;
+         set_write.descriptorType = vk::DescriptorType::eStorageBuffer;
++        set_write.pImageInfo = nullptr;
+         set_write.pBufferInfo = &buffer_infos.back();
++        set_write.pTexelBufferView = nullptr;
+         ++binding.buffer;
+     }
+ }
+@@ -3303,6 +3387,8 @@ void Rasterizer::BindTextures(const Shader::Info& stage, const PreparedStage* pr
+             set_write.descriptorCount = 1;
+             set_write.descriptorType = vk::DescriptorType::eSampledImage;
+             set_write.pImageInfo = &image_infos[first_image_idx + i];
++            set_write.pBufferInfo = nullptr;
++            set_write.pTexelBufferView = nullptr;
+         }
+         BindSamplers(stage, prepared, binding, write_index);
+         return;
+@@ -3795,6 +3881,8 @@ void Rasterizer::BindTextures(const Shader::Info& stage, const PreparedStage* pr
+         set_write.descriptorType =
+             is_storage ? vk::DescriptorType::eStorageImage : vk::DescriptorType::eSampledImage;
+         set_write.pImageInfo = &image_infos[image_info_idx];
++        set_write.pBufferInfo = nullptr;
++        set_write.pTexelBufferView = nullptr;
+ 
+         image_info_idx += array_size;
+         image_binding_idx += array_size;
+@@ -3825,6 +3913,8 @@ void Rasterizer::BindSamplers(const Shader::Info& stage, const PreparedStage* pr
+         set_write.descriptorCount = 1;
+         set_write.descriptorType = vk::DescriptorType::eSampler;
+         set_write.pImageInfo = &image_infos.back();
++        set_write.pBufferInfo = nullptr;
++        set_write.pTexelBufferView = nullptr;
+     }
+ }
+ 
+@@ -3883,8 +3973,11 @@ bool Rasterizer::BindTexturesFromSet(const Shader::Info& stage, const PreparedSt
+             local_hashes[i] = ImageDescHash(stage.images[i].GetSharp(stage), stage.images[i]);
+         }
+     }
+-    u64 key = XXH3_64bits_withSeed(image_hashes, count * sizeof(u64),
+-                                   reinterpret_cast<u64>(&stage));
++    u64 key = reinterpret_cast<u64>(&stage) * 0x9E3779B97F4A7C15ull;
++    for (u32 i = 0; i < count; ++i) {
++        key = (key ^ image_hashes[i]) * 0xFF51AFD7ED558CCDull;
++        key ^= key >> 32;
++    }
+     key |= 1; // 0 marks an empty slot
+     auto& set = texture_sets[key % texture_sets.size()];
+     slot = &set;
+@@ -3982,18 +4075,45 @@ RenderState Rasterizer::BeginRendering(const GraphicsPipeline* pipeline) {
+         texture_set_why = {};
+         begin_memo_hits = begin_memo_misses = texture_set_hits = texture_set_misses = 0;
+     }
+-    BeginSignature signature;
+     if (memo_on) {
+-        signature = MakeBeginSignature(pipeline);
+         const auto& regs = Regs();
++        const auto& key = pipeline->GetGraphicsKey();
++        const auto& sig = begin_memo.signature;
++        u32 depth_ctrl = 0;
++        std::memcpy(&depth_ctrl, &regs.depth_control, sizeof(u32));
+         bool usable = begin_memo.valid && scheduler.IsRenderingWith(begin_memo.state) &&
+                       !regs.depth_render_control.depth_clear_enable &&
+                       !regs.depth_render_control.stencil_clear_enable &&
+-                      signature == begin_memo.signature;
+-        for (const auto id : signature.ids) {
+-            if (usable && id) {
+-                const auto& image = texture_cache.GetImage(id);
+-                usable = !image.binding.is_bound && !image.binding.needs_rebind;
++                      sig.generation == texture_cache.RegistryGeneration() &&
++                      sig.mrt_mask == key.mrt_mask && sig.num_samples == key.num_samples &&
++                      sig.motion == key.motion_vectors && sig.scene_started == scene_started &&
++                      sig.depth_control == depth_ctrl &&
++                      sig.depth_valid == regs.depth_buffer.DepthValid() &&
++                      sig.stencil_valid == regs.depth_buffer.StencilValid() &&
++                      sig.ids[AmdGpu::NUM_COLOR_BUFFERS] == db_desc.first &&
++                      sig.raster_scaling == upscaler->RasterScaling() &&
++                      sig.upscaler_state == upscaler->RedirectState();
++        if (usable && db_desc.first) {
++            const auto& image = texture_cache.GetImage(db_desc.first);
++            usable = !image.binding.is_bound && !image.binding.needs_rebind &&
++                     sig.views[AmdGpu::NUM_COLOR_BUFFERS] == db_desc.second.view_info;
++        }
++        if (usable) {
++            const u32 num_color = std::bit_width(key.mrt_mask);
++            for (u32 cb = 0; cb < num_color && cb < AmdGpu::NUM_COLOR_BUFFERS; ++cb) {
++                const auto id = cb_descs[cb].first;
++                if (sig.ids[cb] != id || sig.color_samples[cb] != key.color_samples[cb]) {
++                    usable = false;
++                    break;
++                }
++                if (id) {
++                    const auto& image = texture_cache.GetImage(id);
++                    if (image.binding.is_bound || image.binding.needs_rebind ||
++                        sig.views[cb] != cb_descs[cb].second.view_info) {
++                        usable = false;
++                        break;
++                    }
++                }
+             }
+         }
+         if (usable) {
+@@ -4576,14 +4696,34 @@ bool Rasterizer::IsMapped(VAddr addr, u64 size) {
+         Common::RecursiveSharedLock lock{mapped_ranges_mutex};
+         return boost::icl::contains(mapped_ranges, range);
+     }
+-    thread_local decltype(mapped_ranges) ranges;
++    thread_local std::vector<std::pair<VAddr, VAddr>> flat_ranges;
++    thread_local VAddr last_lo = 0, last_hi = 0;
+     thread_local u64 generation = ~u64{0};
+-    if (mapped_ranges_generation.load(std::memory_order_acquire) != generation) {
++    const u64 cur_gen = mapped_ranges_generation.load(std::memory_order_acquire);
++    if (cur_gen != generation) [[unlikely]] {
+         Common::RecursiveSharedLock lock{mapped_ranges_mutex};
+-        ranges = mapped_ranges;
++        flat_ranges.clear();
++        for (const auto& iv : mapped_ranges) {
++            flat_ranges.emplace_back(iv.lower(), iv.upper());
++        }
++        last_lo = last_hi = 0;
+         generation = mapped_ranges_generation.load(std::memory_order_relaxed);
+     }
+-    return boost::icl::contains(ranges, range);
++    const VAddr end = addr + size;
++    if (last_lo <= addr && end <= last_hi) [[likely]] {
++        return true;
++    }
++    for (const auto& [lo, hi] : flat_ranges) {
++        if (addr < lo) {
++            return false;
++        }
++        if (end <= hi) {
++            last_lo = lo;
++            last_hi = hi;
++            return true;
++        }
++    }
++    return false;
+ }
+ 
+ void Rasterizer::MapMemory(VAddr addr, u64 size) {
+@@ -4616,7 +4756,8 @@ void Rasterizer::UpdateDynamicState(const GraphicsPipeline* pipeline, const bool
+     }();
+     auto& m = dyn_memo;
+     const u32* reg_words = Regs().reg_array.data();
+-    bool same = memo_on && m.valid && m.pipeline == pipeline && m.is_indexed == is_indexed &&
++    const auto& write_masks = pipeline->GetGraphicsKey().write_masks;
++    bool same = memo_on && m.valid && m.is_indexed == is_indexed &&
+                 m.feedback_loop == attachment_feedback_loop && m.jitter == draw_jitter &&
+                 m.scale == target_scale;
+     if (same) {
+@@ -4630,6 +4771,11 @@ void Rasterizer::UpdateDynamicState(const GraphicsPipeline* pipeline, const bool
+                Common::BytesEqual<5 * 4>(reg_words + 0xA2DF, c + 190) && reg_words[0xC242] == c[195];
+     }
+     if (same) {
++        // The only pipeline-dependent dynamic state is color write masks; update just that if needed.
++        if (m.write_masks != write_masks) {
++            scheduler.GetDynamicState().SetColorWriteMasks(write_masks);
++            m.write_masks = write_masks;
++        }
+         ++dyn_memo_hits;
+     } else {
+         ++dyn_memo_misses;
+@@ -4644,7 +4790,7 @@ void Rasterizer::UpdateDynamicState(const GraphicsPipeline* pipeline, const bool
+                 std::memcpy(cached, reg_words + first, count * sizeof(u32));
+                 cached += count;
+             }
+-            m.pipeline = pipeline;
++            m.write_masks = write_masks;
+             m.is_indexed = is_indexed;
+             m.feedback_loop = attachment_feedback_loop;
+             m.jitter = draw_jitter;
+@@ -4988,11 +5134,11 @@ void Rasterizer::UpdateColorBlendingState(const GraphicsPipeline* pipeline) cons
+ }
+ 
+ void Rasterizer::ScopeMarkerBegin(const std::string_view& str, bool from_guest) {
+-    DrainDrawPipe();
+     if ((from_guest && !EmulatorSettings.IsVkGuestMarkersEnabled()) ||
+         (!from_guest && !EmulatorSettings.IsVkHostMarkersEnabled())) {
+         return;
+     }
++    DrainDrawPipe();
+     const auto cmdbuf = scheduler.CommandBuffer();
+     cmdbuf.beginDebugUtilsLabelEXT(vk::DebugUtilsLabelEXT{
+         .pLabelName = str.data(),
+@@ -5000,21 +5146,21 @@ void Rasterizer::ScopeMarkerBegin(const std::string_view& str, bool from_guest)
+ }
+ 
+ void Rasterizer::ScopeMarkerEnd(bool from_guest) {
+-    DrainDrawPipe();
+     if ((from_guest && !EmulatorSettings.IsVkGuestMarkersEnabled()) ||
+         (!from_guest && !EmulatorSettings.IsVkHostMarkersEnabled())) {
+         return;
+     }
++    DrainDrawPipe();
+     const auto cmdbuf = scheduler.CommandBuffer();
+     cmdbuf.endDebugUtilsLabelEXT();
+ }
+ 
+ void Rasterizer::ScopedMarkerInsert(const std::string_view& str, bool from_guest) {
+-    DrainDrawPipe();
+     if ((from_guest && !EmulatorSettings.IsVkGuestMarkersEnabled()) ||
+         (!from_guest && !EmulatorSettings.IsVkHostMarkersEnabled())) {
+         return;
+     }
++    DrainDrawPipe();
+     const auto cmdbuf = scheduler.CommandBuffer();
+     cmdbuf.insertDebugUtilsLabelEXT(vk::DebugUtilsLabelEXT{
+         .pLabelName = str.data(),
+@@ -5023,11 +5169,11 @@ void Rasterizer::ScopedMarkerInsert(const std::string_view& str, bool from_guest
+ 
+ void Rasterizer::ScopedMarkerInsertColor(const std::string_view& str, const u32 color,
+                                          bool from_guest) {
+-    DrainDrawPipe();
+     if ((from_guest && !EmulatorSettings.IsVkGuestMarkersEnabled()) ||
+         (!from_guest && !EmulatorSettings.IsVkHostMarkersEnabled())) {
+         return;
+     }
++    DrainDrawPipe();
+     const auto cmdbuf = scheduler.CommandBuffer();
+     cmdbuf.insertDebugUtilsLabelEXT(vk::DebugUtilsLabelEXT{
+         .pLabelName = str.data(),
+diff --git a/gpu/shadps4/video_core/renderer_vulkan/vk_rasterizer.h b/gpu/shadps4/video_core/renderer_vulkan/vk_rasterizer.h
+index 5226307..559c1a9 100644
+--- a/gpu/shadps4/video_core/renderer_vulkan/vk_rasterizer.h
++++ b/gpu/shadps4/video_core/renderer_vulkan/vk_rasterizer.h
+@@ -282,7 +282,7 @@ private:
+             {0xA292, 1}, {0xA2A5, 1}, {0xA2DF, 5}, {0xC242, 1}}};
+         static constexpr u32 Words = 196;
+         bool valid = false;
+-        const GraphicsPipeline* pipeline = nullptr;
++        ColorWriteMasks write_masks{};
+         bool is_indexed = false;
+         bool feedback_loop = false;
+         std::array<float, 2> jitter{};
+diff --git a/gpu/shadps4/video_core/renderer_vulkan/vk_runtime.cpp b/gpu/shadps4/video_core/renderer_vulkan/vk_runtime.cpp
+index fdcbf76..aaef42a 100644
+--- a/gpu/shadps4/video_core/renderer_vulkan/vk_runtime.cpp
++++ b/gpu/shadps4/video_core/renderer_vulkan/vk_runtime.cpp
+@@ -224,6 +224,20 @@ bool Runtime::Transit(VideoCore::Image* image, vk::ImageLayout dst_layout,
+                       std::optional<VideoCore::SubresourceRange> subres_range) {
+     BeforeImageAccess();
+     if (scene_targets) scene_targets->NativeAccess(*image, dst_access);
++    auto* backing = image->backing;
++    if (backing->subresource_states.empty()) {
++        const auto& st = backing->state;
++        constexpr auto write_flags = vk::AccessFlagBits2::eTransferWrite |
++                                     vk::AccessFlagBits2::eShaderWrite |
++                                     vk::AccessFlagBits2::eMemoryWrite;
++        if (st.layout == dst_layout && st.access_mask == dst_access &&
++            !(st.access_mask & write_flags) &&
++            (static_cast<bool>(st.pl_stage & vk::PipelineStageFlagBits2::eAllCommands) ||
++             !(dst_stage & ~st.pl_stage))) [[likely]] {
++            ++backing->access_epoch;
++            return false;
++        }
++    }
+     const size_t prev_num_barriers = static_cast<size_t>(image_barriers.size());
+     image->GetBarriers(image_barriers, dst_layout, dst_access, dst_stage, subres_range);
+     return image_barriers.size() != prev_num_barriers;
+diff --git a/gpu/shadps4/video_core/renderer_vulkan/vk_scheduler.cpp b/gpu/shadps4/video_core/renderer_vulkan/vk_scheduler.cpp
+index fcee078..a6942e7 100644
+--- a/gpu/shadps4/video_core/renderer_vulkan/vk_scheduler.cpp
++++ b/gpu/shadps4/video_core/renderer_vulkan/vk_scheduler.cpp
+@@ -57,6 +57,10 @@ Scheduler::Scheduler(const Instance& instance, bool threaded_recording)
+ Scheduler::~Scheduler() {
+     if (recorder_thread.joinable()) {
+         SyncRecording();
++        {
++            std::scoped_lock lk{recorder_mutex};
++            recorder_stop = true;
++        }
+         recorder_thread.request_stop();
+         recorder_cv.notify_all();
+         recorder_thread.join();
+@@ -319,34 +323,39 @@ void Scheduler::SyncRecording() {
+     KickRecording(true);
+     BbStats::WaitTimer timer{BbStats::sync_recording_ns};
+     std::unique_lock lk{recorder_mutex};
+-    recorder_idle_cv.wait(lk, [this] { return recorder_queue.empty() && !recorder_busy; });
++    if (!recorder_queue.empty() || recorder_busy) {
++        recorder_sync_waiting = true;
++        recorder_idle_cv.wait(lk, [this] { return recorder_queue.empty() && !recorder_busy; });
++        recorder_sync_waiting = false;
++    }
+ }
+ 
+ void Scheduler::RecorderThread(std::stop_token stoken) {
+     Common::SetCurrentThreadName("bb:VkRecorder");
+     BbThreads::MakeImportant();
+     BbThreads::ReserveCoreForCurrentThread(BbThreads::kRecorderThread);
++    static const auto spin_time =
++        std::chrono::microseconds(BbThreads::Available() >= 12 ? 200 : 20);
++    std::unique_ptr<RecordChunk> chunk;
+     while (true) {
+-        // Spin briefly before sleeping: the next chunk usually follows within microseconds,
+-        // and a sleeping recorder costs the GPU thread a wake-up syscall per kick. With few
+-        // hardware threads (Steam Deck: 8) the spin would take time from guest threads.
+-        static const auto spin_time = std::chrono::microseconds(
+-            BbThreads::Available() >= 12 ? 200 : 20);
+-        const auto spin_until = std::chrono::steady_clock::now() + spin_time;
+-        for (u32 spins = 1; queued_chunks.load(std::memory_order_acquire) == 0; ++spins) {
+-            BbCpu::Pause();
+-            // The clock is read every 256 pauses, not per iteration.
+-            if (!(spins & 255) &&
+-                (stoken.stop_requested() || std::chrono::steady_clock::now() >= spin_until)) {
+-                break;
++        if (!chunk) {
++            // Only spin and read the clock when no chunk is already queued.
++            if (queued_chunks.load(std::memory_order_acquire) == 0) {
++                const auto spin_until = std::chrono::steady_clock::now() + spin_time;
++                for (u32 spins = 1; queued_chunks.load(std::memory_order_acquire) == 0; ++spins) {
++                    BbCpu::Pause();
++                    if (!(spins & 255) &&
++                        (stoken.stop_requested() || std::chrono::steady_clock::now() >= spin_until)) {
++                        break;
++                    }
++                }
+             }
+-        }
+-        std::unique_ptr<RecordChunk> chunk;
+-        {
+             std::unique_lock lk{recorder_mutex};
+-            recorder_sleeping = true;
+-            recorder_cv.wait(lk, stoken, [this] { return !recorder_queue.empty(); });
+-            recorder_sleeping = false;
++            if (recorder_queue.empty() && !recorder_stop) {
++                recorder_sleeping = true;
++                recorder_cv.wait(lk, [this] { return !recorder_queue.empty() || recorder_stop; });
++                recorder_sleeping = false;
++            }
+             if (recorder_queue.empty()) {
+                 return; // stop requested
+             }
+@@ -360,8 +369,15 @@ void Scheduler::RecorderThread(std::stop_token stoken) {
+         {
+             std::scoped_lock lk{recorder_mutex};
+             free_chunks.push_back(std::move(chunk));
++            if (!recorder_queue.empty()) {
++                // Immediately grab the next queued chunk under the same lock acquisition.
++                chunk = std::move(recorder_queue.front());
++                recorder_queue.pop_front();
++                queued_chunks.store(recorder_queue.size(), std::memory_order_release);
++                continue;
++            }
+             recorder_busy = false;
+-            if (recorder_queue.empty()) {
++            if (recorder_sync_waiting) {
+                 recorder_idle_cv.notify_all();
+             }
+         }
+@@ -501,6 +517,9 @@ void Scheduler::SubmitExecution(SubmitInfo& info) {
+     }
+ 
+     EndRendering();
++    // Flush our queued stream copies to the copy pool BEFORE SyncRecording() so copy workers
++    // run in parallel while we wait for the Vulkan recorder thread to finish its last chunk.
++    BbCopy::FlushBatch();
+     if (auto* profiler = GpuProfiler::Get(); profiler && profiler->Records(this)) {
+         // Until the next submission's first timestamp: mostly the GPU waiting for it.
+         profiler->Mark(0x5B317ull, [] { return std::string{"(between submissions: GPU idle)"}; });
+diff --git a/gpu/shadps4/video_core/renderer_vulkan/vk_scheduler.h b/gpu/shadps4/video_core/renderer_vulkan/vk_scheduler.h
+index 56050e1..5d6da48 100644
+--- a/gpu/shadps4/video_core/renderer_vulkan/vk_scheduler.h
++++ b/gpu/shadps4/video_core/renderer_vulkan/vk_scheduler.h
+@@ -408,14 +408,28 @@ struct DynamicState {
+     }
+ 
+     void SetViewports(const Viewports& viewports_) {
+-        if (!std::ranges::equal(viewports, viewports_)) {
++        const size_t n = viewports_.size();
++        bool same = (viewports.size() == n);
++        if (same) {
++            const auto* a = viewports.data();
++            const auto* b = viewports_.data();
++            for (size_t i = 0; i < n; ++i) {
++                if (!(a[i] == b[i])) {
++                    same = false;
++                    break;
++                }
++            }
++        }
++        if (!same) {
+             viewports = viewports_;
+             dirty_state.viewports = true;
+         }
+     }
+ 
+     void SetScissors(const Scissors& scissors_) {
+-        if (!std::ranges::equal(scissors, scissors_)) {
++        const size_t n = scissors_.size();
++        if (scissors.size() != n ||
++            (n != 0 && std::memcmp(scissors.data(), scissors_.data(), n * sizeof(vk::Rect2D)) != 0)) {
+             scissors = scissors_;
+             dirty_state.scissors = true;
+         }
+@@ -846,6 +860,15 @@ public:
+         return {dst, data.size()};
+     }
+ 
++    /// Allocates uninitialized storage in the current chunk after ReserveRecordData() ensured space.
++    template <typename T>
++    T* AllocateRecordArray(size_t count) {
++        if (count == 0) {
++            return nullptr;
++        }
++        return static_cast<T*>(CurrentChunk().Allocate(count * sizeof(T), alignof(T)));
++    }
++
+     /// Hands recorded commands to the recording thread. Called at points where no caller holds
+     /// the raw command buffer (end of draws and dispatches); small batches are kept.
+     void KickRecording(bool force = false);
+@@ -997,11 +1020,13 @@ private:
+     std::unique_ptr<RecordChunk> record_chunk;
+     std::vector<std::unique_ptr<RecordChunk>> full_chunks;
+     std::mutex recorder_mutex;
+-    std::condition_variable_any recorder_cv;
+-    std::condition_variable_any recorder_idle_cv;
++    std::condition_variable recorder_cv;
++    std::condition_variable recorder_idle_cv;
+     std::deque<std::unique_ptr<RecordChunk>> recorder_queue;
+     std::vector<std::unique_ptr<RecordChunk>> free_chunks;
+     bool recorder_busy = false;
++    bool recorder_stop = false;
++    bool recorder_sync_waiting = false;
+     /// A submission wrote buffer memory the CPU will read straight from the mapping: the next submission ends with
+     /// a barrier that makes those writes visible to the host.
+     std::atomic<bool> host_read_barrier{false};
+diff --git a/gpu/shadps4/video_core/texture_cache/blit_helper.cpp b/gpu/shadps4/video_core/texture_cache/blit_helper.cpp
+index 7317b38..ac30785 100644
+--- a/gpu/shadps4/video_core/texture_cache/blit_helper.cpp
++++ b/gpu/shadps4/video_core/texture_cache/blit_helper.cpp
+@@ -102,31 +102,17 @@ void BlitHelper::ReinterpretColorAsMsDepth(u32 width, u32 height, u32 num_sample
+     state.depth_stencil_attachment.depth_clear = true;
+     scheduler.BeginRendering(state);
+ 
+-    const auto cmdbuf = scheduler.CommandBuffer();
+-    const vk::DescriptorImageInfo image_info = {
+-        .sampler = VK_NULL_HANDLE,
+-        .imageView = color_view,
+-        .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal,
+-    };
+-    const vk::WriteDescriptorSet texture_write = {
+-        .dstSet = VK_NULL_HANDLE,
+-        .dstBinding = 0U,
+-        .dstArrayElement = 0U,
+-        .descriptorCount = 1U,
+-        .descriptorType = vk::DescriptorType::eSampledImage,
+-        .pImageInfo = &image_info,
+-    };
+-    cmdbuf.pushDescriptorSetKHR(vk::PipelineBindPoint::eGraphics, *single_texture_pl_layout, 0U,
+-                                texture_write);
+-
+     const MsPipelineKey key{num_samples, dst_pixel_format, false};
+     auto it = std::ranges::find(color_to_ms_depth_pl, key, &MsPipeline::first);
+     if (it == color_to_ms_depth_pl.end()) {
+         CreateColorToMSDepthPipeline(key);
+         it = --color_to_ms_depth_pl.end();
+     }
+-    cmdbuf.bindPipeline(vk::PipelineBindPoint::eGraphics, *it->second);
+-
++    const vk::DescriptorImageInfo image_info = {
++        .sampler = VK_NULL_HANDLE,
++        .imageView = color_view,
++        .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal,
++    };
+     const vk::Viewport viewport = {
+         .x = 0,
+         .y = 0,
+@@ -135,15 +121,27 @@ void BlitHelper::ReinterpretColorAsMsDepth(u32 width, u32 height, u32 num_sample
+         .minDepth = 0.f,
+         .maxDepth = 1.f,
+     };
+-    cmdbuf.setViewportWithCount(viewport);
+-
+     const vk::Rect2D scissor = {
+         .offset = {0, 0},
+         .extent = {state.width, state.height},
+     };
+-    cmdbuf.setScissorWithCount(scissor);
+-
+-    cmdbuf.draw(3, 1, 0, 0);
++    const vk::PipelineLayout layout = *single_texture_pl_layout;
++    const vk::Pipeline pipeline = *it->second;
++    scheduler.Record([layout, pipeline, image_info, viewport, scissor](vk::CommandBuffer cmdbuf) {
++        const vk::WriteDescriptorSet texture_write = {
++            .dstSet = VK_NULL_HANDLE,
++            .dstBinding = 0U,
++            .dstArrayElement = 0U,
++            .descriptorCount = 1U,
++            .descriptorType = vk::DescriptorType::eSampledImage,
++            .pImageInfo = &image_info,
++        };
++        cmdbuf.pushDescriptorSetKHR(vk::PipelineBindPoint::eGraphics, layout, 0U, texture_write);
++        cmdbuf.bindPipeline(vk::PipelineBindPoint::eGraphics, pipeline);
++        cmdbuf.setViewportWithCount(viewport);
++        cmdbuf.setScissorWithCount(scissor);
++        cmdbuf.draw(3, 1, 0, 0);
++    });
+ 
+     scheduler.EndRendering();
+     scheduler.GetDynamicState().Invalidate();
+@@ -203,23 +201,6 @@ void BlitHelper::ReinterpretMsDepthAsColor(u32 width, u32 height, vk::Format src
+     state.color_attachments[0].is_clear = true;
+     scheduler.BeginRendering(state);
+ 
+-    const auto cmdbuf = scheduler.CommandBuffer();
+-    const vk::DescriptorImageInfo image_info = {
+-        .sampler = VK_NULL_HANDLE,
+-        .imageView = depth_view,
+-        .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal,
+-    };
+-    const vk::WriteDescriptorSet texture_write = {
+-        .dstSet = VK_NULL_HANDLE,
+-        .dstBinding = 0U,
+-        .dstArrayElement = 0U,
+-        .descriptorCount = 1U,
+-        .descriptorType = vk::DescriptorType::eSampledImage,
+-        .pImageInfo = &image_info,
+-    };
+-    cmdbuf.pushDescriptorSetKHR(vk::PipelineBindPoint::eGraphics, *single_texture_pl_layout, 0U,
+-                                texture_write);
+-
+     // The pipeline rasterizes into the single-sample color image; the shader fetches the source sample itself.
+     const MsPipelineKey key{1, dst_pixel_format, true};
+     auto it = std::ranges::find(ms_depth_to_color_pl, key, &MsPipeline::first);
+@@ -227,8 +208,11 @@ void BlitHelper::ReinterpretMsDepthAsColor(u32 width, u32 height, vk::Format src
+         CreateMsDepthToColorPipeline(key);
+         it = --ms_depth_to_color_pl.end();
+     }
+-    cmdbuf.bindPipeline(vk::PipelineBindPoint::eGraphics, *it->second);
+-
++    const vk::DescriptorImageInfo image_info = {
++        .sampler = VK_NULL_HANDLE,
++        .imageView = depth_view,
++        .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal,
++    };
+     const vk::Viewport viewport = {
+         .x = 0,
+         .y = 0,
+@@ -237,13 +221,27 @@ void BlitHelper::ReinterpretMsDepthAsColor(u32 width, u32 height, vk::Format src
+         .minDepth = 0.f,
+         .maxDepth = 1.f,
+     };
+-    cmdbuf.setViewportWithCount(viewport);
+     const vk::Rect2D scissor = {
+         .offset = {0, 0},
+         .extent = {state.width, state.height},
+     };
+-    cmdbuf.setScissorWithCount(scissor);
+-    cmdbuf.draw(3, 1, 0, 0);
++    const vk::PipelineLayout layout = *single_texture_pl_layout;
++    const vk::Pipeline pipeline = *it->second;
++    scheduler.Record([layout, pipeline, image_info, viewport, scissor](vk::CommandBuffer cmdbuf) {
++        const vk::WriteDescriptorSet texture_write = {
++            .dstSet = VK_NULL_HANDLE,
++            .dstBinding = 0U,
++            .dstArrayElement = 0U,
++            .descriptorCount = 1U,
++            .descriptorType = vk::DescriptorType::eSampledImage,
++            .pImageInfo = &image_info,
++        };
++        cmdbuf.pushDescriptorSetKHR(vk::PipelineBindPoint::eGraphics, layout, 0U, texture_write);
++        cmdbuf.bindPipeline(vk::PipelineBindPoint::eGraphics, pipeline);
++        cmdbuf.setViewportWithCount(viewport);
++        cmdbuf.setScissorWithCount(scissor);
++        cmdbuf.draw(3, 1, 0, 0);
++    });
+ 
+     scheduler.EndRendering();
+     scheduler.GetDynamicState().Invalidate();
+@@ -303,31 +301,17 @@ void BlitHelper::CopyBetweenMsImages(u32 width, u32 height, u32 num_samples,
+     state.color_attachments[0].is_clear = true;
+     scheduler.BeginRendering(state);
+ 
+-    const auto cmdbuf = scheduler.CommandBuffer();
+-    const vk::DescriptorImageInfo image_info = {
+-        .sampler = VK_NULL_HANDLE,
+-        .imageView = src_view,
+-        .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal,
+-    };
+-    const vk::WriteDescriptorSet texture_write = {
+-        .dstSet = VK_NULL_HANDLE,
+-        .dstBinding = 0U,
+-        .dstArrayElement = 0U,
+-        .descriptorCount = 1U,
+-        .descriptorType = vk::DescriptorType::eSampledImage,
+-        .pImageInfo = &image_info,
+-    };
+-    cmdbuf.pushDescriptorSetKHR(vk::PipelineBindPoint::eGraphics, *single_texture_pl_layout, 0U,
+-                                texture_write);
+-
+     const MsPipelineKey key{num_samples, pixel_format, src_msaa};
+     auto it = std::ranges::find(ms_image_copy_pl, key, &MsPipeline::first);
+     if (it == ms_image_copy_pl.end()) {
+         CreateMsCopyPipeline(key);
+         it = --ms_image_copy_pl.end();
+     }
+-    cmdbuf.bindPipeline(vk::PipelineBindPoint::eGraphics, *it->second);
+-
++    const vk::DescriptorImageInfo image_info = {
++        .sampler = VK_NULL_HANDLE,
++        .imageView = src_view,
++        .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal,
++    };
+     const vk::Viewport viewport = {
+         .x = 0,
+         .y = 0,
+@@ -336,15 +320,27 @@ void BlitHelper::CopyBetweenMsImages(u32 width, u32 height, u32 num_samples,
+         .minDepth = 0.f,
+         .maxDepth = 1.f,
+     };
+-    cmdbuf.setViewportWithCount(viewport);
+-
+     const vk::Rect2D scissor = {
+         .offset = {0, 0},
+         .extent = {state.width, state.height},
+     };
+-    cmdbuf.setScissorWithCount(scissor);
+-
+-    cmdbuf.draw(3, 1, 0, 0);
++    const vk::PipelineLayout layout = *single_texture_pl_layout;
++    const vk::Pipeline pipeline = *it->second;
++    scheduler.Record([layout, pipeline, image_info, viewport, scissor](vk::CommandBuffer cmdbuf) {
++        const vk::WriteDescriptorSet texture_write = {
++            .dstSet = VK_NULL_HANDLE,
++            .dstBinding = 0U,
++            .dstArrayElement = 0U,
++            .descriptorCount = 1U,
++            .descriptorType = vk::DescriptorType::eSampledImage,
++            .pImageInfo = &image_info,
++        };
++        cmdbuf.pushDescriptorSetKHR(vk::PipelineBindPoint::eGraphics, layout, 0U, texture_write);
++        cmdbuf.bindPipeline(vk::PipelineBindPoint::eGraphics, pipeline);
++        cmdbuf.setViewportWithCount(viewport);
++        cmdbuf.setScissorWithCount(scissor);
++        cmdbuf.draw(3, 1, 0, 0);
++    });
+ 
+     scheduler.EndRendering();
+     scheduler.GetDynamicState().Invalidate();
+@@ -382,22 +378,6 @@ void BlitHelper::CopyDepthToColor(u32 width, u32 height, vk::Format depth_format
+     state.color_attachments[0].is_clear = true;
+     scheduler.BeginRendering(state);
+ 
+-    const auto cmdbuf = scheduler.CommandBuffer();
+-    const vk::DescriptorImageInfo image_info = {
+-        .sampler = VK_NULL_HANDLE,
+-        .imageView = src_view,
+-        .imageLayout = vk::ImageLayout::eDepthStencilReadOnlyOptimal,
+-    };
+-    const vk::WriteDescriptorSet texture_write = {
+-        .dstSet = VK_NULL_HANDLE,
+-        .dstBinding = 0U,
+-        .dstArrayElement = 0U,
+-        .descriptorCount = 1U,
+-        .descriptorType = vk::DescriptorType::eSampledImage,
+-        .pImageInfo = &image_info,
+-    };
+-    cmdbuf.pushDescriptorSetKHR(vk::PipelineBindPoint::eGraphics, *single_texture_pl_layout, 0U,
+-                                texture_write);
+     // The single-sample copy shader: texelFetch of the source, written unchanged (.r is the depth).
+     const MsPipelineKey key{1U, color_format, false};
+     auto it = std::ranges::find(ms_image_copy_pl, key, &MsPipeline::first);
+@@ -405,10 +385,30 @@ void BlitHelper::CopyDepthToColor(u32 width, u32 height, vk::Format depth_format
+         CreateMsCopyPipeline(key);
+         it = --ms_image_copy_pl.end();
+     }
+-    cmdbuf.bindPipeline(vk::PipelineBindPoint::eGraphics, *it->second);
+-    cmdbuf.setViewportWithCount(vk::Viewport{0.f, 0.f, float(width), float(height), 0.f, 1.f});
+-    cmdbuf.setScissorWithCount(vk::Rect2D{{0, 0}, {width, height}});
+-    cmdbuf.draw(3, 1, 0, 0);
++    const vk::DescriptorImageInfo image_info = {
++        .sampler = VK_NULL_HANDLE,
++        .imageView = src_view,
++        .imageLayout = vk::ImageLayout::eDepthStencilReadOnlyOptimal,
++    };
++    const vk::Viewport viewport{0.f, 0.f, float(width), float(height), 0.f, 1.f};
++    const vk::Rect2D scissor{{0, 0}, {width, height}};
++    const vk::PipelineLayout layout = *single_texture_pl_layout;
++    const vk::Pipeline pipeline = *it->second;
++    scheduler.Record([layout, pipeline, image_info, viewport, scissor](vk::CommandBuffer cmdbuf) {
++        const vk::WriteDescriptorSet texture_write = {
++            .dstSet = VK_NULL_HANDLE,
++            .dstBinding = 0U,
++            .dstArrayElement = 0U,
++            .descriptorCount = 1U,
++            .descriptorType = vk::DescriptorType::eSampledImage,
++            .pImageInfo = &image_info,
++        };
++        cmdbuf.pushDescriptorSetKHR(vk::PipelineBindPoint::eGraphics, layout, 0U, texture_write);
++        cmdbuf.bindPipeline(vk::PipelineBindPoint::eGraphics, pipeline);
++        cmdbuf.setViewportWithCount(viewport);
++        cmdbuf.setScissorWithCount(scissor);
++        cmdbuf.draw(3, 1, 0, 0);
++    });
+ 
+     scheduler.EndRendering();
+     scheduler.GetDynamicState().Invalidate();
+diff --git a/gpu/shadps4/video_core/texture_cache/cmask_metadata.h b/gpu/shadps4/video_core/texture_cache/cmask_metadata.h
+index 59dda58..6ca4e7f 100644
+--- a/gpu/shadps4/video_core/texture_cache/cmask_metadata.h
++++ b/gpu/shadps4/video_core/texture_cache/cmask_metadata.h
+@@ -69,6 +69,16 @@ void Register(Mutex& mutex, Map& entries, Address address, Entry initial,
+ }
+ template <class Mutex, class Map, class Addresses>
+ void Erase(Mutex& mutex, Map& entries, const Addresses& addresses) {
++    bool any = false;
++    for (const auto address : addresses) {
++        if (address) {
++            any = true;
++            break;
++        }
++    }
++    if (!any) {
++        return;
++    }
+     std::scoped_lock lock{mutex};
+     for (const auto address : addresses) {
+         if (address) {
+diff --git a/gpu/shadps4/video_core/texture_cache/sampler.h b/gpu/shadps4/video_core/texture_cache/sampler.h
+index 693bdd7..b725602 100644
+--- a/gpu/shadps4/video_core/texture_cache/sampler.h
++++ b/gpu/shadps4/video_core/texture_cache/sampler.h
+@@ -34,6 +34,7 @@ public:
+     }
+ 
+     size_t lru_id{};
++    mutable u64 lru_touched_tick{~0ULL};
+ 
+ private:
+     vk::UniqueSampler handle;
+diff --git a/gpu/shadps4/video_core/texture_cache/texture_cache.cpp b/gpu/shadps4/video_core/texture_cache/texture_cache.cpp
+index d0a24fb..aea631c 100644
+--- a/gpu/shadps4/video_core/texture_cache/texture_cache.cpp
++++ b/gpu/shadps4/video_core/texture_cache/texture_cache.cpp
+@@ -46,7 +46,11 @@ TextureCache::TextureCache(const Vulkan::Instance& instance_, Vulkan::Scheduler&
+     : instance{instance_}, scheduler{scheduler_}, runtime{runtime_}, liverpool{liverpool_},
+       buffer_cache{buffer_cache_}, tracker{tracker_}, blit_helper{instance, scheduler},
+       tile_manager{instance, scheduler, runtime, buffer_cache.GetStreamBuffer()},
+-      readback_linear_images{EmulatorSettings.IsReadbackLinearImagesEnabled()} {
++      readback_linear_images{EmulatorSettings.IsReadbackLinearImagesEnabled()},
++      membership_gen_enabled{[] {
++          const char* env = std::getenv("BB_MEMO_MEMBERSHIP");
++          return !(env && env[0] == '0');
++      }()} {
+ 
+     u32 max_samplers = instance.GetMaxSamplerAllocationCount();
+     trigger_gc_samplers = max_samplers * 3 / 4;
+@@ -1124,21 +1128,59 @@ void TextureCache::RefreshImage(Image& image) {
+ vk::Sampler TextureCache::GetSampler(const AmdGpu::Sampler& sampler,
+                                      AmdGpu::BorderColorBuffer border_color_base,
+                                      const bool is_depth, float extra_lod_bias, bool isotropic) {
++    // Fast per-thread direct-mapped memo: avoids mutex, XXH3, hash map lookup, and LRU churn
++    // on the 99.9% repeat sampler binds within each GC tick.
++    u64 s0 = 0, s1 = 0;
++    static_assert(sizeof(sampler) == 16);
++    std::memcpy(&s0, &sampler, 8);
++    std::memcpy(&s1, reinterpret_cast<const u8*>(&sampler) + 8, 8);
++    const u32 lod_bits = std::bit_cast<u32>(extra_lod_bias);
++    const u32 flags = u32(is_depth) | (u32(isotropic) << 1);
++    const u64 gen = sampler_generation.load(std::memory_order_acquire);
++    const u64 tick = gc_tick;
++    const u64 mix = (s0 ^ (s1 * 0x9E3779B97F4A7C15ull) ^ (u64(lod_bits) << 32) ^
++                     (u64(flags) << 17)) *
++                    0xFF51AFD7ED558CCDull;
++    struct SamplerMemo {
++        const TextureCache* owner = nullptr;
++        u64 generation = 0;
++        u64 tick = ~0ULL;
++        u64 s0 = 0, s1 = 0;
++        u32 lod_bits = 0, flags = 0;
++        vk::Sampler handle{};
++    };
++    static thread_local std::array<SamplerMemo, 128> sampler_memo{};
++    auto& memo = sampler_memo[(mix ^ (mix >> 32)) & (sampler_memo.size() - 1)];
++    if (memo.owner == this && memo.generation == gen && memo.tick == tick && memo.s0 == s0 &&
++        memo.s1 == s1 && memo.lod_bits == lod_bits && memo.flags == flags) {
++        return memo.handle;
++    }
++
+     // Compare and plain uses of one S# need separate samplers; so do extra LOD biases and isotropic ones.
+     const u64 hash = HashCombine(HashCombine(HashCombine(XXH3_64bits(&sampler, sizeof(sampler)), is_depth),
+-                                             u64(std::bit_cast<u32>(extra_lod_bias))),
++                                             u64(lod_bits)),
+                                  u64(isotropic));
+ 
+-    std::scoped_lock lock{samplers_mutex};
+-    const auto [it, new_sampler] = samplers.try_emplace(hash, instance, sampler, border_color_base,
+-                                                        is_depth, extra_lod_bias, isotropic);
+-    if (new_sampler) {
+-        samplers.at(hash).lru_id = sampler_lru_cache.Insert(hash, gc_tick);
+-    } else {
+-        sampler_lru_cache.Touch(it->second.lru_id, gc_tick);
++    vk::Sampler handle{};
++    {
++        std::scoped_lock lock{samplers_mutex};
++        const auto [it, new_sampler] = samplers.try_emplace(hash, instance, sampler, border_color_base,
++                                                            is_depth, extra_lod_bias, isotropic);
++        if (new_sampler) {
++            auto& created = samplers.at(hash);
++            created.lru_id = sampler_lru_cache.Insert(hash, tick);
++            created.lru_touched_tick = tick;
++            handle = created.Handle();
++        } else {
++            if (it->second.lru_touched_tick != tick) {
++                it->second.lru_touched_tick = tick;
++                sampler_lru_cache.Touch(it->second.lru_id, tick);
++            }
++            handle = it->second.Handle();
++        }
+     }
+-
+-    return it->second.Handle();
++    memo = {this, gen, tick, s0, s1, lod_bits, flags, handle};
++    return handle;
+ }
+ 
+ void TextureCache::RegisterImage(ImageId image_id) {
+@@ -1501,6 +1543,7 @@ void TextureCache::GarbageCollectSamplers() {
+         const size_t lru_id = samplers.at(hash).lru_id;
+         samplers.erase(hash);
+         sampler_lru_cache.Free(lru_id);
++        sampler_generation.fetch_add(1, std::memory_order_release);
+         return false;
+     };
+ 
+@@ -1525,7 +1568,7 @@ void TextureCache::RunGarbageCollector() {
+ }
+ 
+ void TextureCache::TouchImage(const Image& image) {
+-    if (image.lru_touched_tick == gc_tick) {
++    if (image.lru_touched_tick <= gc_tick && (gc_tick - image.lru_touched_tick) < 8) {
+         return;
+     }
+     image.lru_touched_tick = gc_tick;
+diff --git a/gpu/shadps4/video_core/texture_cache/texture_cache.h b/gpu/shadps4/video_core/texture_cache/texture_cache.h
+index 51ef6cf..a338cc0 100644
+--- a/gpu/shadps4/video_core/texture_cache/texture_cache.h
++++ b/gpu/shadps4/video_core/texture_cache/texture_cache.h
+@@ -100,11 +100,8 @@ public:
+     /// changes the image's backing: memos that check each entry's backing can use this one). Equal to
+     /// RegistryGeneration with BB_MEMO_MEMBERSHIP=0.
+     [[nodiscard]] u64 MembershipGeneration() const noexcept {
+-        static const bool on = [] {
+-            const char* env = std::getenv("BB_MEMO_MEMBERSHIP");
+-            return !(env && env[0] == '0');
+-        }();
+-        return on ? membership_generation.load(std::memory_order_acquire) : RegistryGeneration();
++        return membership_gen_enabled ? membership_generation.load(std::memory_order_acquire)
++                                      : RegistryGeneration();
+     }
+ 
+     /// bbport: FindImage's access tick for an image found by a memoized lookup. The LRU touch
+@@ -163,15 +160,14 @@ public:
+         constexpr u32 Registered = static_cast<u32>(ImageFlagBits::Registered);
+         return (flags & (Dirty | Registered)) == Registered &&
+                image.track_addr == image.guest_begin && image.track_addr_end == image.guest_end &&
+-               image.lru_touched_tick == gc_tick;
++               image.lru_touched_tick <= gc_tick && (gc_tick - image.lru_touched_tick) < 8;
+     }
+ 
+     /// Updates image contents if it was modified by CPU.
+     void UpdateImage(ImageId image_id) {
+-        // bbport: a clean image already tracked and touched in this GC period needs nothing.
+-        // Every texture binding comes here; the mutex (shared with the fault handlers of the
+-        // guest threads) was ~3% of the GPU thread. Flags are read atomically: an invalidation
+-        // racing with this check races the same way with the locked path.
++        // bbport: a clean image already tracked and touched recently (within 8 GC ticks; eviction
++        // threshold is >= 16 ticks) needs nothing. Avoids acquiring `mutex` and detaching/reattaching
++        // LRU nodes on every submission for every active texture.
+         if (!BbToggle::Disabled(BbToggle::UpdateImageFastPath)) {
+             const Image& image = slot_images[image_id];
+             const u32 flags = std::atomic_ref<u32>(const_cast<u32&>(reinterpret_cast<const u32&>(image.flags)))
+@@ -180,7 +176,7 @@ public:
+             constexpr u32 Registered = static_cast<u32>(ImageFlagBits::Registered);
+             if ((flags & (Dirty | Registered)) == Registered &&
+                 image.track_addr == image.guest_begin && image.track_addr_end == image.guest_end &&
+-                image.lru_touched_tick == gc_tick) {
++                image.lru_touched_tick <= gc_tick && (gc_tick - image.lru_touched_tick) < 8) {
+                 return;
+             }
+         }
+@@ -405,6 +401,7 @@ private:
+     Common::LeastRecentlyUsedCache<ImageId, u64> lru_cache;
+     Common::LeastRecentlyUsedCache<u64, u64> sampler_lru_cache;
+     const bool readback_linear_images;
++    const bool membership_gen_enabled;
+     PageTable page_table;
+     std::mutex mutex;
+     // bbport: FindImage results for unchanged image registrations (guarded by `mutex`).
+@@ -426,6 +423,7 @@ private:
+     std::array<FindImageCacheEntry, 1024> find_image_cache{};
+     std::atomic<u64> registry_generation{0};
+     std::atomic<u64> membership_generation{0};
++    std::atomic<u64> sampler_generation{1};
+     std::mutex samplers_mutex;
+     std::mutex download_images_mutex;
+     struct MetaDataInfo {
+diff --git a/gpu/shim/bbport_copy.cpp b/gpu/shim/bbport_copy.cpp
+index f9d2884..643ae2b 100644
+--- a/gpu/shim/bbport_copy.cpp
++++ b/gpu/shim/bbport_copy.cpp
+@@ -24,9 +24,9 @@ thread_local bool in_copy_thread = false;
+ class Pool {
+ public:
+     Pool() {
+-        // Copies are on the critical path (fences wait for them): normal priority, a quarter
+-        // of the hardware threads available to the process (Steam Deck 2).
+-        unsigned count = std::clamp(BbThreads::Available() / 4, 1u, 4u);
++        // Copies are on the critical path (fences wait for them): normal priority, ~1/4 of
++        // hardware threads (2 on 8-thread CPUs, capped at 4 — avoids SMT contention on 4C/8T).
++        unsigned count = std::clamp(BbThreads::Available() / 4u, 1u, 4u);
+         if (const char* env = std::getenv("BB_COPY_THREADS")) {
+             count = static_cast<unsigned>(std::clamp(std::atoi(env), 0, 16));
+         }
+@@ -51,14 +51,72 @@ public:
+     }
+ 
+     void Async(std::function<void()> task) {
++        bool wake = false;
+         {
+             std::scoped_lock lk{mutex};
+             const u64 epoch = epoch_base + epochs.size() - 1;
+             ++epochs.back().pending;
+             ++pending;
+-            async_tasks.push_back({std::move(task), epoch});
++            pending_approx.fetch_add(1, std::memory_order_release);
++            Task t;
++            t.kind = Task::Kind::Func;
++            t.run = std::move(task);
++            t.epoch = epoch;
++            async_tasks.push_back(std::move(t));
++            wake = idle_workers > 0;
++        }
++        if (wake) {
++            cv.notify_one();
++        }
++    }
++
++    void AsyncItem(const Item& item) {
++        bool wake = false;
++        {
++            std::scoped_lock lk{mutex};
++            const u64 epoch = epoch_base + epochs.size() - 1;
++            ++epochs.back().pending;
++            ++pending;
++            pending_approx.fetch_add(1, std::memory_order_release);
++            Task t;
++            t.kind = Task::Kind::SingleItem;
++            t.item = item;
++            t.epoch = epoch;
++            async_tasks.push_back(std::move(t));
++            wake = idle_workers > 0;
++        }
++        if (wake) {
++            cv.notify_one();
++        }
++    }
++
++    void AsyncBatch(std::vector<Item>& items) {
++        bool wake = false;
++        std::vector<Item> replacement;
++        {
++            std::scoped_lock lk{mutex};
++            const u64 epoch = epoch_base + epochs.size() - 1;
++            ++epochs.back().pending;
++            ++pending;
++            pending_approx.fetch_add(1, std::memory_order_release);
++            if (!free_batches.empty()) {
++                replacement = std::move(free_batches.back());
++                free_batches.pop_back();
++            }
++            Task t;
++            t.kind = Task::Kind::Batch;
++            t.batch = std::move(items);
++            t.epoch = epoch;
++            async_tasks.push_back(std::move(t));
++            wake = idle_workers > 0;
++        }
++        items = std::move(replacement);
++        if (items.capacity() < 256) {
++            items.reserve(256);
++        }
++        if (wake) {
++            cv.notify_one();
+         }
+-        cv.notify_one();
+     }
+ 
+     void AfterCopies(std::function<void()> callback) {
+@@ -75,24 +133,29 @@ public:
+     }
+ 
+     void WaitAll() {
+-        // The waiting thread helps instead of only spinning.
++        // Fast path when no copies or callbacks are pending.
++        if (pending_approx.load(std::memory_order_acquire) == 0) {
++            return;
++        }
++        // The waiting thread helps drain queued tasks and blocks cleanly (no mutex spin)
++        // when only in-flight worker tasks remain.
+         while (true) {
+             Task task;
+             {
+-                std::scoped_lock lk{mutex};
++                std::unique_lock lk{mutex};
++                ++done_waiters;
++                done_cv.wait(lk, [&] {
++                    return (pending == 0 && epochs.size() == 1 && !draining) ||
++                           !async_tasks.empty();
++                });
++                --done_waiters;
+                 if (pending == 0 && epochs.size() == 1 && !draining) {
+                     return;
+                 }
+-                if (!async_tasks.empty()) {
+-                    task = std::move(async_tasks.front());
+-                    async_tasks.pop_front();
+-                }
+-            }
+-            if (task.run) {
+-                RunAsync(task);
+-            } else {
+-                std::this_thread::yield();
++                task = std::move(async_tasks.front());
++                async_tasks.pop_front();
+             }
++            RunAsync(task);
+         }
+     }
+ 
+@@ -120,7 +183,11 @@ public:
+ private:
+     using u64 = unsigned long long;
+     struct Task {
++        enum class Kind : unsigned char { Func, SingleItem, Batch };
++        Kind kind = Kind::Func;
+         std::function<void()> run;
++        Item item{};
++        std::vector<Item> batch;
+         u64 epoch{};
+     };
+     /// Copies issued between two AfterCopies() calls, and the callbacks waiting for them.
+@@ -138,15 +205,27 @@ private:
+     void RunAsync(Task& task) {
+         const bool was = in_copy_thread;
+         in_copy_thread = true;
+-        task.run();
++        if (task.kind == Task::Kind::SingleItem) {
++            task.item.run(task.item);
++        } else if (task.kind == Task::Kind::Batch) {
++            for (const auto& item : task.batch) {
++                item.run(item);
++            }
++            task.batch.clear();
++        } else {
++            task.run();
++        }
+         in_copy_thread = was;
+-        Complete(task.epoch);
++        Complete(task.epoch, task.kind == Task::Kind::Batch ? &task.batch : nullptr);
+     }
+ 
+     /// Retires a task and runs the callbacks of epochs with nothing left, oldest first. One
+     /// thread drains at a time so the callbacks keep their order.
+-    void Complete(u64 epoch) {
++    void Complete(u64 epoch, std::vector<Item>* recycled_batch = nullptr) {
+         std::unique_lock lk{mutex};
++        if (recycled_batch && free_batches.size() < 16) {
++            free_batches.push_back(std::move(*recycled_batch));
++        }
+         --epochs[epoch - epoch_base].pending;
+         --pending;
+         if (draining) {
+@@ -172,6 +251,15 @@ private:
+             lk.lock();
+         }
+         draining = false;
++        const bool all_done = (pending == 0 && epochs.size() == 1);
++        const bool notify_waiters = all_done && done_waiters > 0;
++        if (all_done) {
++            pending_approx.store(0, std::memory_order_release);
++        }
++        lk.unlock();
++        if (notify_waiters) {
++            done_cv.notify_all();
++        }
+     }
+ 
+     static void Work(Job& job) {
+@@ -189,9 +277,13 @@ private:
+         u64 seen = 0;
+         std::unique_lock lk{mutex};
+         while (true) {
+-            cv.wait(lk, [&] {
+-                return stop || !async_tasks.empty() || (generation != seen && current);
+-            });
++            if (!stop && async_tasks.empty() && (generation == seen || !current)) {
++                ++idle_workers;
++                cv.wait(lk, [&] {
++                    return stop || !async_tasks.empty() || (generation != seen && current);
++                });
++                --idle_workers;
++            }
+             if (stop) {
+                 return;
+             }
+@@ -214,13 +306,18 @@ private:
+     std::vector<std::thread> threads;
+     std::mutex mutex;
+     std::condition_variable cv;
++    std::condition_variable done_cv;
+     std::shared_ptr<Job> current;
+     u64 generation = 0;
+     bool stop = false;
+     std::deque<Task> async_tasks;
++    std::vector<std::vector<Item>> free_batches;
+     std::deque<Epoch> epochs; ///< back() is open for new copies
+     u64 epoch_base = 0;       ///< epoch number of epochs.front()
+     std::size_t pending = 0;
++    std::atomic<std::size_t> pending_approx{0};
++    unsigned idle_workers = 0;
++    unsigned done_waiters = 0;
+     bool draining = false;
+ };
+ 
+@@ -249,19 +346,27 @@ void Async(std::function<void()> task) {
+     GetPool().Async(std::move(task));
+ }
+ 
++void AsyncItem(const Item& item) {
++    if (!Enabled()) {
++        item.run(item);
++        return;
++    }
++    GetPool().AsyncItem(item);
++}
++
+ void FlushBatch() {
+     if (batch.items.empty()) {
+         return;
+     }
+-    auto items = std::make_shared<std::vector<Item>>(std::move(batch.items));
+-    batch.items = {};
+-    batch.items.reserve(256);
+     batch.bytes = 0;
+-    Async([items] {
+-        for (const auto& item : *items) {
++    if (!Enabled()) {
++        for (const auto& item : batch.items) {
+             item.run(item);
+         }
+-    });
++        batch.items.clear();
++        return;
++    }
++    GetPool().AsyncBatch(batch.items);
+ }
+ 
+ void QueueCopy(const Item& item) {
+diff --git a/gpu/shim/bbport_copy.h b/gpu/shim/bbport_copy.h
+index 767e9b6..27b4b44 100644
+--- a/gpu/shim/bbport_copy.h
++++ b/gpu/shim/bbport_copy.h
+@@ -25,6 +25,9 @@ struct Item {
+     unsigned long long source, destination, size, extra;
+ };
+ 
++/// Starts a single Item on a copy thread with zero heap allocation (inline when disabled).
++void AsyncItem(const Item& item);
++
+ /// Queues a small copy in the calling thread's batch; the batch is started with Async() once it
+ /// holds about 512 KiB or 256 items, or by FlushBatch()/WaitAsync(). One wakeup per batch
+ /// instead of one per copy (thousands of constant buffer copies per frame).
+diff --git a/gpu/shim/bbport_sampler.cpp b/gpu/shim/bbport_sampler.cpp
+index 49a2a13..ddfc6d9 100644
+--- a/gpu/shim/bbport_sampler.cpp
++++ b/gpu/shim/bbport_sampler.cpp
+@@ -6,6 +6,11 @@
+ #include <windows.h>
+ #include <tlhelp32.h>
+ 
++extern "C" {
++extern uintptr_t runtime_image_base;
++extern uint64_t runtime_image_size;
++}
++
+ #include <algorithm>
+ #include <array>
+ #include <chrono>
+@@ -40,6 +45,12 @@ std::uint64_t CpuTime(HANDLE h) {
+ }
+ 
+ std::string Where(std::uintptr_t rip, std::uintptr_t exe_base) {
++    if (runtime_image_base && rip >= runtime_image_base && rip - runtime_image_base < runtime_image_size) {
++        char out[64];
++        std::snprintf(out, sizeof(out), "guest+0x%llx",
++                      static_cast<unsigned long long>(rip - runtime_image_base));
++        return out;
++    }
+     HMODULE module{};
+     if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                             reinterpret_cast<LPCWSTR>(rip), &module) || !module) {
+@@ -123,7 +134,7 @@ void Run() {
+             CloseHandle(snap);
+             std::sort(load.rbegin(), load.rend());
+             busy.clear();
+-            for (std::size_t i = 0; i < load.size() && i < 4; ++i) {
++            for (std::size_t i = 0; i < load.size() && i < 6; ++i) {
+                 if (load[i].first > 1000000) {  // over 10 ms of CPU in the last second
+                     busy.push_back(load[i].second);
+                 }
+@@ -184,7 +195,7 @@ void Run() {
+                 }
+             }
+             std::sort(order.rbegin(), order.rend());
+-            for (std::size_t n = 0; n < order.size() && n < 3; ++n) {
++            for (std::size_t n = 0; n < order.size() && n < 6; ++n) {
+                 auto& t = threads[order[n].second];
+                 // Group by location, 64-byte buckets, so one function shows as a few lines.
+                 std::map<std::string, std::uint32_t> by_place;
+diff --git a/gpu/shim/bbport_threads.h b/gpu/shim/bbport_threads.h
+index 146e0fa..3be625b 100644
+--- a/gpu/shim/bbport_threads.h
++++ b/gpu/shim/bbport_threads.h
+@@ -240,8 +240,9 @@ inline void ReserveCoreForCurrentThread(CoreOwner owner) {
+         if (free_cores.empty()) {
+             return skip("which cores are fast is unknown");
+         }
+-        if (logical < 6 || cores.size() < 4) {
+-            return skip("fewer than 6 logical CPUs or 4 cores");
++        const bool force_reserve = (env && env[0] == '1');
++        if (logical < 6 || (!force_reserve && cores.size() <= 4) || cores.size() < 4) {
++            return skip("4 or fewer physical cores (avoids starving guest threads; BB_CORE_RESERVE=1 overrides)");
+         }
+         if (process != system) {
+             return skip("the process may only run on some CPUs");
+diff --git a/src/compat_win.c b/src/compat_win.c
+index 217ab5b..b50f2a9 100644
+--- a/src/compat_win.c
++++ b/src/compat_win.c
+@@ -110,6 +110,25 @@ int compat_random(void *buffer, size_t size) {
+ 
+ /* One high-resolution timer per thread (Windows 10 1803+); a plain waitable timer before. */
+ static __thread HANDLE sleep_timer;
++static uint64_t qpc_freq;
++static int64_t qpc_start;
++__attribute__((constructor)) static void init_qpc(void) {
++    LARGE_INTEGER f, s;
++    QueryPerformanceFrequency(&f);
++    QueryPerformanceCounter(&s);
++    qpc_freq = (uint64_t)(f.QuadPart > 0 ? f.QuadPart : 1);
++    qpc_start = (int64_t)s.QuadPart;
++}
++uint64_t compat_monotonic_ns(void) {
++    if (__builtin_expect(!qpc_freq, 0)) init_qpc();
++    LARGE_INTEGER now;
++    QueryPerformanceCounter(&now);
++    const uint64_t ticks = (uint64_t)(now.QuadPart - qpc_start);
++    const uint64_t f = qpc_freq;
++    if (__builtin_expect(f == 10000000ULL, 1)) return ticks * 100ULL;
++    return (ticks / f) * 1000000000ULL + ((ticks % f) * 1000000000ULL) / f;
++}
++void compat_yield(void) { SwitchToThread(); }
+ void compat_sleep_ns(uint64_t ns) {
+     if (!ns) { SwitchToThread(); return; }
+     if (!sleep_timer) {
+diff --git a/src/compat_win.h b/src/compat_win.h
+index 7d8e5c3..dc8b29e 100644
+--- a/src/compat_win.h
++++ b/src/compat_win.h
+@@ -66,6 +66,10 @@ int compat_random(void *buffer, size_t size);
+ /* Sleeps with sub-millisecond precision (high-resolution waitable timer; winpthreads'
+  * nanosleep rounds up to the 15.6 ms scheduler tick). */
+ void compat_sleep_ns(uint64_t ns);
++/* Fast monotonic clock in nanoseconds since process start (direct QPC, bypassing winpthreads). */
++uint64_t compat_monotonic_ns(void);
++/* Yield current thread timeslice on Windows (SwitchToThread). */
++void compat_yield(void);
+ /* rm -rf: 0 when the tree is gone (or never existed). */
+ int compat_remove_tree(const char *path);
+ /* errno for a Win32 error code. */
+diff --git a/src/runtime_ajm.c b/src/runtime_ajm.c
+index e70c046..1a3f1a1 100644
+--- a/src/runtime_ajm.c
++++ b/src/runtime_ajm.c
+@@ -202,16 +202,39 @@ static uint32_t at9_frame(Instance *in, const unsigned char **input, uint64_t *i
+     uint64_t room=output_room(out)/(uint64_t)(channels*pcm_size(in->format));
+     if (samples>room) samples=(uint32_t)room;
+     /* Convert (and optionally de-interleave) into the requested encoding. */
+-    unsigned char converted[256*8*4];
+     int non_interleaved=(in->codec_flags>>8)&1;
+-    for (uint32_t s=0;s<samples;++s) for (int c=0;c<channels;++c) {
+-        int16_t v=pcm[(skip+s)*(uint32_t)channels+(uint32_t)c];
+-        size_t index=non_interleaved ? (size_t)c*samples+s : (size_t)s*(size_t)channels+(size_t)c;
+-        if (in->format==FORMAT_S16) memcpy(converted+index*2,&v,2);
+-        else if (in->format==FORMAT_S32) { int32_t w=(int32_t)v<<16; memcpy(converted+index*4,&w,4); }
+-        else { float f=(float)v/32768.0f; memcpy(converted+index*4,&f,4); }
++    const int16_t *src = pcm + skip * (uint32_t)channels;
++    const uint64_t total_samples = (uint64_t)samples * (uint64_t)channels;
++    if (in->format == FORMAT_S16 && !non_interleaved) {
++        output_write(out, (const unsigned char *)src, total_samples * 2u);
++    } else {
++        union { unsigned char bytes[256*8*4]; int16_t s16[256*8*2]; int32_t s32[256*8]; float f32[256*8]; } converted;
++        if (!non_interleaved) {
++            if (in->format == FORMAT_S32) {
++                for (uint64_t i = 0; i < total_samples; ++i) converted.s32[i] = (int32_t)src[i] << 16;
++            } else {
++                const float scale = 1.0f / 32768.0f;
++                for (uint64_t i = 0; i < total_samples; ++i) converted.f32[i] = (float)src[i] * scale;
++            }
++        } else if (in->format == FORMAT_S16) {
++            for (int c = 0; c < channels; ++c) {
++                int16_t *ch_dst = converted.s16 + (size_t)c * samples;
++                for (uint32_t s = 0; s < samples; ++s) ch_dst[s] = src[s * (uint32_t)channels + (uint32_t)c];
++            }
++        } else if (in->format == FORMAT_S32) {
++            for (int c = 0; c < channels; ++c) {
++                int32_t *ch_dst = converted.s32 + (size_t)c * samples;
++                for (uint32_t s = 0; s < samples; ++s) ch_dst[s] = (int32_t)src[s * (uint32_t)channels + (uint32_t)c] << 16;
++            }
++        } else {
++            const float scale = 1.0f / 32768.0f;
++            for (int c = 0; c < channels; ++c) {
++                float *ch_dst = converted.f32 + (size_t)c * samples;
++                for (uint32_t s = 0; s < samples; ++s) ch_dst[s] = (float)src[s * (uint32_t)channels + (uint32_t)c] * scale;
++            }
++        }
++        output_write(out, converted.bytes, total_samples * (uint64_t)pcm_size(in->format));
+     }
+-    output_write(out,converted,(uint64_t)samples*(uint64_t)channels*(uint64_t)pcm_size(in->format));
+     *samples_written=samples;
+     in->gapless.skipped_samples+=(uint16_t)((uint32_t)frame-samples);
+     if (in->gapless_init.total_samples) in->gapless.total_samples-=samples;
+diff --git a/src/runtime_kernel.c b/src/runtime_kernel.c
+index c1d3ea6..7740338 100644
+--- a/src/runtime_kernel.c
++++ b/src/runtime_kernel.c
+@@ -80,13 +80,54 @@ static ABI int32_t posix_clock_getres(uint32_t id,GuestTimespec *ts) {
+     if (ts) { ts->sec=t.tv_sec; ts->nsec=t.tv_nsec; }
+     return 0;
+ }
+-static ABI uint64_t process_time(void) {
++static uint64_t monotonic_ns_raw(void) {
++#ifdef _WIN32
++    return compat_monotonic_ns();
++#else
+     struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t);
+-    return (uint64_t)(t.tv_sec-process_start.tv_sec)*1000000+(uint64_t)((t.tv_nsec-process_start.tv_nsec)/1000);
++    return (uint64_t)(t.tv_sec-process_start.tv_sec)*1000000000+(uint64_t)(t.tv_nsec-process_start.tv_nsec);
++#endif
++}
++static int spin_backoff_enabled(void) {
++    static int enabled = -1;
++    if (__builtin_expect(enabled < 0, 0)) {
++        const char *env = getenv("BB_SPIN_BACKOFF");
++        enabled = !(env && env[0] == '0');
++    }
++    return enabled;
++}
++static uint64_t guest_time_backoff(uint64_t now_ns) {
++    if (!spin_backoff_enabled()) return now_ns;
++    /* DriveClub's main thread waits on GPU labels in a tight busy-wait loop calling
++     * sceKernelGetProcessTimeCounter() millions of times/sec (guest+0x745fc0), burning ~92%
++     * of a core on 4C/8T CPUs. Back off cleanly once a thread polls tightly (<4 us) >64 times. */
++    static _Thread_local uint64_t last_ns;
++    static _Thread_local uint32_t streak;
++    if (now_ns - last_ns < 4000u) {
++        if (streak < 256u) ++streak;
++        if (streak > 64u) {
++            if (streak <= 96u) {
++#ifdef _WIN32
++                compat_yield();
++#else
++                sched_yield();
++#endif
++            } else {
++                compat_sleep_ns(200000u);
++            }
++            now_ns = monotonic_ns_raw();
++        }
++    } else {
++        streak = 0;
++    }
++    last_ns = now_ns;
++    return now_ns;
++}
++static ABI uint64_t process_time(void) {
++    return guest_time_backoff(monotonic_ns_raw()) / 1000u;
+ }
+ static ABI uint64_t process_time_counter(void) {
+-    struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t);
+-    return (uint64_t)(t.tv_sec-process_start.tv_sec)*1000000000+(uint64_t)(t.tv_nsec-process_start.tv_nsec);
++    return guest_time_backoff(monotonic_ns_raw());
+ }
+ static ABI uint64_t process_time_frequency(void) { return 1000000000; }
+ #ifdef GUEST_CPU_NATIVE
+@@ -113,8 +154,8 @@ static ABI uint64_t read_tsc(void) { return guest_cpu_tsc(); }
+ static ABI uint64_t tsc_frequency(void) { return guest_cpu_tsc_frequency(); }
+ #endif
+ /* Shared with the GPU library so flip/label timestamps use the guest's clock. */
+-uint64_t runtime_process_time_us(void) { return process_time(); }
+-uint64_t runtime_process_time_counter(void) { return process_time_counter(); }
++uint64_t runtime_process_time_us(void) { return monotonic_ns_raw() / 1000u; }
++uint64_t runtime_process_time_counter(void) { return monotonic_ns_raw(); }
+ uint64_t runtime_tsc_frequency(void) { return tsc_frequency(); }
+ #ifndef _WIN32
+ void compat_sleep_ns(uint64_t ns) {
+diff --git a/src/runtime_sema.c b/src/runtime_sema.c
+index e5e09ef..cabc611 100644
+--- a/src/runtime_sema.c
++++ b/src/runtime_sema.c
+@@ -65,8 +65,46 @@ extern __thread int runtime_thread_background;
+ /* Background library threads (WebAPI, wheel support) that poll a semaphore in vain over and over sleep a little
+  * between polls instead of keeping a core busy. */
+ static void throttle_background(void) {
+-    if (!runtime_thread_background) return;
+-    compat_sleep_ns(2000000);
++    if (runtime_thread_background) {
++        compat_sleep_ns(2000000);
++        return;
++    }
++    static int backoff_enabled = -1;
++    if (__builtin_expect(backoff_enabled < 0, 0)) {
++        const char *env = getenv("BB_SPIN_BACKOFF");
++        backoff_enabled = !(env && env[0] == '0');
++    }
++    if (!backoff_enabled) return;
++    /* Back off sustained tight sem_poll/psem_trywait spin-loops on non-background threads. */
++    static _Thread_local uint64_t last_fail_ns;
++    static _Thread_local uint32_t fail_streak;
++#ifdef _WIN32
++    uint64_t t = compat_monotonic_ns();
++#else
++    uint64_t t = now_ns();
++#endif
++    if (t - last_fail_ns < 5000u) {
++        if (fail_streak < 256u) ++fail_streak;
++        if (fail_streak > 64u) {
++            if (fail_streak <= 96u) {
++#ifdef _WIN32
++                compat_yield();
++#else
++                sched_yield();
++#endif
++            } else {
++                compat_sleep_ns(200000u);
++            }
++#ifdef _WIN32
++            t = compat_monotonic_ns();
++#else
++            t = now_ns();
++#endif
++        }
++    } else {
++        fail_streak = 0;
++    }
++    last_fail_ns = t;
+ }
+ static int32_t wait_count(uint32_t id,int32_t need,uint32_t *timeout,int block) {
+     pthread_mutex_lock(&lock);
+diff --git a/third_party/LibAtrac9/C/src/bit_reader.c b/third_party/LibAtrac9/C/src/bit_reader.c
+index 090352b..731543d 100644
+--- a/third_party/LibAtrac9/C/src/bit_reader.c
++++ b/third_party/LibAtrac9/C/src/bit_reader.c
+@@ -1,84 +1,6 @@
+ #include "bit_reader.h"
+-#include "utility.h"
+ 
+-static int PeekIntFallback(BitReaderCxt* br, int bitCount);
+-
+-void InitBitReaderCxt(BitReaderCxt* br, const void * buffer)
+-{
+-	br->Buffer = buffer;
+-	br->Position = 0;
+-}
+-
+-int ReadInt(BitReaderCxt* br, const int bits)
+-{
+-	const int value = PeekInt(br, bits);
+-	br->Position += bits;
+-	return value;
+-}
+-
+-int ReadSignedInt(BitReaderCxt* br, const int bits)
+-{
+-	const int value = PeekInt(br, bits);
+-	br->Position += bits;
+-	return SignExtend32(value, bits);
+-}
+-
+-int ReadOffsetBinary(BitReaderCxt* br, const int bits)
+-{
+-	const int offset = 1 << (bits - 1);
+-	const int value = PeekInt(br, bits) - offset;
+-	br->Position += bits;
+-	return value;
+-}
+-
+-int PeekInt(BitReaderCxt* br, const int bits)
+-{
+-	const int byteIndex = br->Position / 8;
+-	const int bitIndex = br->Position % 8;
+-	const unsigned char* buffer = br->Buffer;
+-
+-	if (bits <= 9)
+-	{
+-		int value = buffer[byteIndex] << 8 | buffer[byteIndex + 1];
+-		value &= 0xFFFF >> bitIndex;
+-		value >>= 16 - bits - bitIndex;
+-		return value;
+-	}
+-
+-	if (bits <= 17)
+-	{
+-		int value = buffer[byteIndex] << 16 | buffer[byteIndex + 1] << 8 | buffer[byteIndex + 2];
+-		value &= 0xFFFFFF >> bitIndex;
+-		value >>= 24 - bits - bitIndex;
+-		return value;
+-	}
+-
+-	if (bits <= 25)
+-	{
+-		int value = buffer[byteIndex] << 24
+-			| buffer[byteIndex + 1] << 16
+-			| buffer[byteIndex + 2] << 8
+-			| buffer[byteIndex + 3];
+-
+-		value &= (int)(0xFFFFFFFF >> bitIndex);
+-		value >>= 32 - bits - bitIndex;
+-		return value;
+-	}
+-	return PeekIntFallback(br, bits);
+-}
+-
+-void AlignPosition(BitReaderCxt* br, const unsigned int multiple)
+-{
+-	const int position = br->Position;
+-	if (position % multiple == 0)
+-	{
+-		return;
+-	}
+-
+-	br->Position = position + multiple - position % multiple;
+-}
+-
+-static int PeekIntFallback(BitReaderCxt* br, int bitCount)
++int PeekIntFallback(BitReaderCxt* br, int bitCount)
+ {
+ 	int value = 0;
+ 	int byteIndex = br->Position / 8;
+diff --git a/third_party/LibAtrac9/C/src/bit_reader.h b/third_party/LibAtrac9/C/src/bit_reader.h
+index 1271187..0c42ed3 100644
+--- a/third_party/LibAtrac9/C/src/bit_reader.h
++++ b/third_party/LibAtrac9/C/src/bit_reader.h
+@@ -1,15 +1,84 @@
+ #pragma once
+ 
++#include "utility.h"
++
+ typedef struct {
+ 	const unsigned char * Buffer;
+ 	int Position;
+ } BitReaderCxt;
+ 
+-// Make MSVC compiler happy. Leave const in for value parameters
++int PeekIntFallback(BitReaderCxt* br, int bitCount);
++
++static inline void InitBitReaderCxt(BitReaderCxt* br, const void * buffer)
++{
++	br->Buffer = (const unsigned char *)buffer;
++	br->Position = 0;
++}
++
++static inline int PeekInt(BitReaderCxt* br, const int bits)
++{
++	const int byteIndex = br->Position >> 3;
++	const int bitIndex = br->Position & 7;
++	const unsigned char* buffer = br->Buffer;
++
++	if (bits <= 9)
++	{
++		int value = (buffer[byteIndex] << 8) | buffer[byteIndex + 1];
++		value &= 0xFFFF >> bitIndex;
++		value >>= 16 - bits - bitIndex;
++		return value;
++	}
++
++	if (bits <= 17)
++	{
++		int value = (buffer[byteIndex] << 16) | (buffer[byteIndex + 1] << 8) | buffer[byteIndex + 2];
++		value &= 0xFFFFFF >> bitIndex;
++		value >>= 24 - bits - bitIndex;
++		return value;
++	}
++
++	if (bits <= 25)
++	{
++		unsigned int value = ((unsigned int)buffer[byteIndex] << 24)
++			| ((unsigned int)buffer[byteIndex + 1] << 16)
++			| ((unsigned int)buffer[byteIndex + 2] << 8)
++			| (unsigned int)buffer[byteIndex + 3];
++		value &= 0xFFFFFFFFU >> bitIndex;
++		value >>= 32 - bits - bitIndex;
++		return (int)value;
++	}
++	return PeekIntFallback(br, bits);
++}
++
++static inline int ReadInt(BitReaderCxt* br, const int bits)
++{
++	const int value = PeekInt(br, bits);
++	br->Position += bits;
++	return value;
++}
++
++static inline int ReadSignedInt(BitReaderCxt* br, const int bits)
++{
++	const int value = PeekInt(br, bits);
++	br->Position += bits;
++	return SignExtend32(value, bits);
++}
++
++static inline int ReadOffsetBinary(BitReaderCxt* br, const int bits)
++{
++	const int offset = 1 << (bits - 1);
++	const int value = PeekInt(br, bits) - offset;
++	br->Position += bits;
++	return value;
++}
++
++static inline void AlignPosition(BitReaderCxt* br, const unsigned int multiple)
++{
++	const int position = br->Position;
++	if ((unsigned int)position % multiple == 0)
++	{
++		return;
++	}
+ 
+-void InitBitReaderCxt(BitReaderCxt* br, const void * buffer);
+-int PeekInt(BitReaderCxt* br, const int bits);
+-int ReadInt(BitReaderCxt* br, const int bits);
+-int ReadSignedInt(BitReaderCxt* br, const int bits);
+-int ReadOffsetBinary(BitReaderCxt* br, const int bits);
+-void AlignPosition(BitReaderCxt* br, const unsigned int multiple);
++	br->Position = position + (int)(multiple - (unsigned int)position % multiple);
++}
+diff --git a/third_party/LibAtrac9/C/src/decoder.c b/third_party/LibAtrac9/C/src/decoder.c
+index 9b9f0ba..86877e6 100644
+--- a/third_party/LibAtrac9/C/src/decoder.c
++++ b/third_party/LibAtrac9/C/src/decoder.c
+@@ -48,8 +48,59 @@ void PcmFloatToShort(Frame* frame, short* pcmOut)
+ 	const int channelCount = frame->Config->ChannelCount;
+ 	const int sampleCount = frame->Config->FrameSamples;
+ 	Channel** channels = frame->Channels;
+-	int i = 0;
+ 
++#ifdef __SSE4_1__
++	const __m128d vhalf = _mm_set1_pd(0.5);
++	const __m128d vmin = _mm_set1_pd(-32768.0);
++	const __m128d vmax = _mm_set1_pd(32767.0);
++	if (channelCount == 1)
++	{
++		const double* src = channels[0]->Pcm;
++		int smpl = 0;
++		for (; smpl + 4 <= sampleCount; smpl += 4)
++		{
++			__m128d d0 = _mm_floor_pd(_mm_add_pd(_mm_loadu_pd(src + smpl), vhalf));
++			__m128d d1 = _mm_floor_pd(_mm_add_pd(_mm_loadu_pd(src + smpl + 2), vhalf));
++			d0 = _mm_min_pd(_mm_max_pd(d0, vmin), vmax);
++			d1 = _mm_min_pd(_mm_max_pd(d1, vmin), vmax);
++			__m128i i0 = _mm_cvtpd_epi32(d0);
++			__m128i i1 = _mm_cvtpd_epi32(d1);
++			__m128i packed = _mm_packs_epi32(_mm_unpacklo_epi64(i0, i1), _mm_setzero_si128());
++			_mm_storel_epi64((__m128i*)(pcmOut + smpl), packed);
++		}
++		for (; smpl < sampleCount; smpl++)
++		{
++			pcmOut[smpl] = Clamp16(Round(src[smpl]));
++		}
++		return;
++	}
++	if (channelCount == 2)
++	{
++		const double* src0 = channels[0]->Pcm;
++		const double* src1 = channels[1]->Pcm;
++		int smpl = 0;
++		for (; smpl + 2 <= sampleCount; smpl += 2)
++		{
++			__m128d d0 = _mm_floor_pd(_mm_add_pd(_mm_loadu_pd(src0 + smpl), vhalf));
++			__m128d d1 = _mm_floor_pd(_mm_add_pd(_mm_loadu_pd(src1 + smpl), vhalf));
++			d0 = _mm_min_pd(_mm_max_pd(d0, vmin), vmax);
++			d1 = _mm_min_pd(_mm_max_pd(d1, vmin), vmax);
++			__m128i i0 = _mm_cvtpd_epi32(d0);
++			__m128i i1 = _mm_cvtpd_epi32(d1);
++			__m128i interleaved = _mm_unpacklo_epi32(i0, i1);
++			__m128i packed = _mm_packs_epi32(interleaved, _mm_setzero_si128());
++			_mm_storel_epi64((__m128i*)(pcmOut + smpl * 2), packed);
++		}
++		for (; smpl < sampleCount; smpl++)
++		{
++			pcmOut[smpl * 2] = Clamp16(Round(src0[smpl]));
++			pcmOut[smpl * 2 + 1] = Clamp16(Round(src1[smpl]));
++		}
++		return;
++	}
++#endif
++
++	int i = 0;
+ 	for (int smpl = 0; smpl < sampleCount; smpl++)
+ 	{
+ 		for (int ch = 0; ch < channelCount; ch++, i++)
+diff --git a/third_party/LibAtrac9/C/src/imdct.c b/third_party/LibAtrac9/C/src/imdct.c
+index 10bef24..5c0ea91 100644
+--- a/third_party/LibAtrac9/C/src/imdct.c
++++ b/third_party/LibAtrac9/C/src/imdct.c
+@@ -1,35 +1,39 @@
+ #include "imdct.h"
+ #include "tables.h"
++#if defined(__AVX__) || defined(__SSE3__)
++#include <immintrin.h>
++#endif
+ 
+-static void Dct4(Mdct* mdct, double* input, double* output);
++static void Dct4(Mdct* mdct, const double* restrict input, double* restrict output);
+ 
+ void RunImdct(Mdct* mdct, double* input, double* output)
+ {
+ 	const int size = 1 << mdct->Bits;
+ 	const int half = size / 2;
+-	double dctOut[MAX_FRAME_SAMPLES];
+-	const double* window = ImdctWindow[mdct->Bits - 6];
+-	double* previous = mdct->ImdctPrevious;
++	double dctOut[MAX_FRAME_SAMPLES] __attribute__((aligned(32)));
++	const double* restrict window = ImdctWindow[mdct->Bits - 6];
++	double* restrict previous = mdct->ImdctPrevious;
++	double* restrict out = output;
+ 
+ 	Dct4(mdct, input, dctOut);
+ 
+ 	for (int i = 0; i < half; i++)
+ 	{
+-		output[i] = window[i] * dctOut[i + half] + previous[i];
+-		output[i + half] = window[i + half] * -dctOut[size - 1 - i] - previous[i + half];
++		out[i] = window[i] * dctOut[i + half] + previous[i];
++		out[i + half] = window[i + half] * -dctOut[size - 1 - i] - previous[i + half];
+ 		previous[i] = window[size - 1 - i] * -dctOut[half - i - 1];
+ 		previous[i + half] = window[half - i - 1] * dctOut[i];
+ 	}
+ }
+ 
+-static void Dct4(Mdct* mdct, double* input, double* output)
++static void Dct4(Mdct* mdct, const double* restrict input, double* restrict output)
+ {
+ 	int MdctBits = mdct->Bits;
+ 	int MdctSize = 1 << MdctBits;
+-	const int* shuffleTable = ShuffleTables[MdctBits];
+-	const double* sinTable = SinTables[MdctBits];
+-	const double* cosTable = CosTables[MdctBits];
+-	double dctTemp[MAX_FRAME_SAMPLES];
++	const int* restrict shuffleTable = ShuffleTables[MdctBits];
++	const double* restrict sinTable = SinTables[MdctBits];
++	const double* restrict cosTable = CosTables[MdctBits];
++	double dctTemp[MAX_FRAME_SAMPLES] __attribute__((aligned(32)));
+ 
+ 	int size = MdctSize;
+ 	int lastIndex = size - 1;
+@@ -40,13 +44,20 @@ static void Dct4(Mdct* mdct, double* input, double* output)
+ 		int i2 = i * 2;
+ 		double a = input[i2];
+ 		double b = input[lastIndex - i2];
+-		double sin = sinTable[i];
+-		double cos = cosTable[i];
+-		dctTemp[i2] = a * cos + b * sin;
+-		dctTemp[i2 + 1] = a * sin - b * cos;
++		double s = sinTable[i];
++		double c = cosTable[i];
++		dctTemp[i2] = a * c + b * s;
++		dctTemp[i2 + 1] = a * s - b * c;
+ 	}
+ 	int stageCount = MdctBits - 1;
+ 
++#ifdef __AVX__
++	const __m256d sign_hi256 = _mm256_set_pd(-0.0, 0.0, -0.0, 0.0);
++#endif
++#if defined(__AVX__) || defined(__SSE3__)
++	const __m128d sign_hi128 = _mm_set_pd(-0.0, 0.0);
++#endif
++
+ 	for (int stage = 0; stage < stageCount; stage++)
+ 	{
+ 		int blockCount = 1 << stage;
+@@ -57,6 +68,50 @@ static void Dct4(Mdct* mdct, double* input, double* output)
+ 		sinTable = SinTables[blockHalfSizeBits];
+ 		cosTable = CosTables[blockHalfSizeBits];
+ 
++#if defined(__AVX__) || defined(__SSE3__)
++		if (blockHalfSize == 1)
++		{
++			const __m128d v_cs = _mm_set_pd(sinTable[0], cosTable[0]);
++			const __m128d v_s_nc = _mm_xor_pd(_mm_shuffle_pd(v_cs, v_cs, 1), sign_hi128);
++			for (int block = 0; block < blockCount; block++)
++			{
++				int frontPos = block * 4;
++				int backPos = frontPos + 2;
++				__m128d vf = _mm_loadu_pd(&dctTemp[frontPos]);
++				__m128d vb = _mm_loadu_pd(&dctTemp[backPos]);
++				_mm_storeu_pd(&dctTemp[frontPos], _mm_add_pd(vf, vb));
++				__m128d diff = _mm_sub_pd(vf, vb);
++				__m128d t1 = _mm_mul_pd(_mm_movedup_pd(diff), v_cs);
++				__m128d t2 = _mm_mul_pd(_mm_unpackhi_pd(diff, diff), v_s_nc);
++				_mm_storeu_pd(&dctTemp[backPos], _mm_add_pd(t1, t2));
++			}
++			continue;
++		}
++#endif
++#ifdef __AVX__
++		for (int block = 0; block < blockCount; block++)
++		{
++			int base = block * blockSize * 2;
++			for (int i = 0; i < blockHalfSize; i += 2)
++			{
++				int frontPos = base + i * 2;
++				int backPos = frontPos + blockSize;
++				__m256d vf = _mm256_loadu_pd(&dctTemp[frontPos]);
++				__m256d vb = _mm256_loadu_pd(&dctTemp[backPos]);
++				_mm256_storeu_pd(&dctTemp[frontPos], _mm256_add_pd(vf, vb));
++				__m256d diff = _mm256_sub_pd(vf, vb);
++				__m128d c01 = _mm_loadu_pd(&cosTable[i]);
++				__m128d s01 = _mm_loadu_pd(&sinTable[i]);
++				__m256d v_cs = _mm256_insertf128_pd(
++					_mm256_castpd128_pd256(_mm_unpacklo_pd(c01, s01)),
++					_mm_unpackhi_pd(c01, s01), 1);
++				__m256d v_s_nc = _mm256_xor_pd(_mm256_permute_pd(v_cs, 0x5), sign_hi256);
++				__m256d t1 = _mm256_mul_pd(_mm256_movedup_pd(diff), v_cs);
++				__m256d t2 = _mm256_mul_pd(_mm256_unpackhi_pd(diff, diff), v_s_nc);
++				_mm256_storeu_pd(&dctTemp[backPos], _mm256_add_pd(t1, t2));
++			}
++		}
++#else
+ 		for (int block = 0; block < blockCount; block++)
+ 		{
+ 			for (int i = 0; i < blockHalfSize; i++)
+@@ -65,14 +120,15 @@ static void Dct4(Mdct* mdct, double* input, double* output)
+ 				int backPos = frontPos + blockSize;
+ 				double a = dctTemp[frontPos] - dctTemp[backPos];
+ 				double b = dctTemp[frontPos + 1] - dctTemp[backPos + 1];
+-				double sin = sinTable[i];
+-				double cos = cosTable[i];
++				double s = sinTable[i];
++				double c = cosTable[i];
+ 				dctTemp[frontPos] += dctTemp[backPos];
+ 				dctTemp[frontPos + 1] += dctTemp[backPos + 1];
+-				dctTemp[backPos] = a * cos + b * sin;
+-				dctTemp[backPos + 1] = a * sin - b * cos;
++				dctTemp[backPos] = a * c + b * s;
++				dctTemp[backPos + 1] = a * s - b * c;
+ 			}
+ 		}
++#endif
+ 	}
+ 
+ 	for (int i = 0; i < MdctSize; i++)
+diff --git a/third_party/LibAtrac9/C/src/utility.c b/third_party/LibAtrac9/C/src/utility.c
+index 54b9e2a..18fcd07 100644
+--- a/third_party/LibAtrac9/C/src/utility.c
++++ b/third_party/LibAtrac9/C/src/utility.c
+@@ -1,36 +1,4 @@
+ #include "utility.h"
+-#include <limits.h>
+ 
+-int Max(int a, int b) { return a > b ? a : b; }
+-int Min(int a, int b) { return a > b ? b : a; }
+-
+-unsigned int BitReverse32(unsigned int value, int bitCount)
+-{
+-	value = ((value & 0xaaaaaaaa) >> 1) | ((value & 0x55555555) << 1);
+-	value = ((value & 0xcccccccc) >> 2) | ((value & 0x33333333) << 2);
+-	value = ((value & 0xf0f0f0f0) >> 4) | ((value & 0x0f0f0f0f) << 4);
+-	value = ((value & 0xff00ff00) >> 8) | ((value & 0x00ff00ff) << 8);
+-	value = (value >> 16) | (value << 16);
+-	return value >> (32 - bitCount);
+-}
+-
+-int SignExtend32(int value, int bits)
+-{
+-	const int shift = 8 * sizeof(int) - bits;
+-	return (value << shift) >> shift;
+-}
+-
+-short Clamp16(int value)
+-{
+-	if (value > SHRT_MAX)
+-		return SHRT_MAX;
+-	if (value < SHRT_MIN)
+-		return SHRT_MIN;
+-	return (short)value;
+-}
+-
+-int Round(double x)
+-{
+-	x += 0.5;
+-	return (int)x - (x < (int)x);
+-}
++/* All helpers are static inline in utility.h. */
++typedef int atrac9_utility_inline_only;
+diff --git a/third_party/LibAtrac9/C/src/utility.h b/third_party/LibAtrac9/C/src/utility.h
+index 82aeabb..b499300 100644
+--- a/third_party/LibAtrac9/C/src/utility.h
++++ b/third_party/LibAtrac9/C/src/utility.h
+@@ -1,5 +1,10 @@
+ #pragma once
+ 
++#include <limits.h>
++#ifdef __SSE4_1__
++#include <smmintrin.h>
++#endif
++
+ #define FALSE 0
+ #define TRUE 1
+ 
+@@ -7,9 +12,40 @@
+ #define M_PI 3.14159265358979323846
+ #endif
+ 
+-int Max(int a, int b);
+-int Min(int a, int b);
+-unsigned int BitReverse32(unsigned int value, int bitCount);
+-int SignExtend32(int value, int bits);
+-short Clamp16(int value);
+-int Round(double x);
++static inline int Max(int a, int b) { return a > b ? a : b; }
++static inline int Min(int a, int b) { return a > b ? b : a; }
++
++static inline unsigned int BitReverse32(unsigned int value, int bitCount)
++{
++	value = ((value & 0xaaaaaaaaU) >> 1) | ((value & 0x55555555U) << 1);
++	value = ((value & 0xccccccccU) >> 2) | ((value & 0x33333333U) << 2);
++	value = ((value & 0xf0f0f0f0U) >> 4) | ((value & 0x0f0f0f0fU) << 4);
++	value = ((value & 0xff00ff00U) >> 8) | ((value & 0x00ff00ffU) << 8);
++	value = (value >> 16) | (value << 16);
++	return value >> (32 - bitCount);
++}
++
++static inline int SignExtend32(int value, int bits)
++{
++	const int shift = 8 * (int)sizeof(int) - bits;
++	return (value << shift) >> shift;
++}
++
++static inline short Clamp16(int value)
++{
++	if (value > SHRT_MAX)
++		return SHRT_MAX;
++	if (value < SHRT_MIN)
++		return SHRT_MIN;
++	return (short)value;
++}
++
++static inline int Round(double x)
++{
++#ifdef __SSE4_1__
++	return _mm_cvtsd_si32(_mm_floor_sd(_mm_setzero_pd(), _mm_set_sd(x + 0.5)));
++#else
++	x += 0.5;
++	return (int)x - (x < (int)x);
++#endif
++}

@@ -1,0 +1,437 @@
+diff --git a/gpu/shadps4/video_core/amdgpu/regs.h b/gpu/shadps4/video_core/amdgpu/regs.h
+index 245a7ae..7ff612a 100644
+--- a/gpu/shadps4/video_core/amdgpu/regs.h
++++ b/gpu/shadps4/video_core/amdgpu/regs.h
+@@ -154,7 +154,9 @@ union Regs {
+         StreamOutBufferConfig vgt_strmout_buffer_config;
+         INSERT_PADDING_WORDS(17);
+         AaConfig aa_config;
+-        INSERT_PADDING_WORDS(31);
++        INSERT_PADDING_WORDS(5);
++        std::array<u32, 16> aa_sample_locs_pixel; // PA_SC_AA_SAMPLE_LOCS_PIXEL_X0Y0_0..X1Y1_3 (0xA2FE..0xA30D)
++        INSERT_PADDING_WORDS(10);
+         ColorBuffer color_buffers[NUM_COLOR_BUFFERS];
+         INSERT_PADDING_WORDS(7343);
+         StreamOutControl cp_strmout_cntl;
+diff --git a/gpu/shadps4/video_core/renderer_vulkan/vk_graphics_pipeline.cpp b/gpu/shadps4/video_core/renderer_vulkan/vk_graphics_pipeline.cpp
+index 9fd892a..d2a5fe1 100644
+--- a/gpu/shadps4/video_core/renderer_vulkan/vk_graphics_pipeline.cpp
++++ b/gpu/shadps4/video_core/renderer_vulkan/vk_graphics_pipeline.cpp
+@@ -120,14 +120,46 @@ GraphicsPipeline::GraphicsPipeline(
+ 
+     if (!preloading) {
+         const auto& fs_info = runtime_infos[u32(Shader::SwStage::Fragment)].hw.fs;
++        const bool sample_shading =
++            fs_info.addr_flags.persp_sample_ena || fs_info.addr_flags.linear_sample_ena;
+         sdata.multisampling = {
+             .rasterizationSamples = LiverpoolToVK::NumSamples(
+                 key.num_samples, instance.GetColorSampleCounts() & instance.GetDepthSampleCounts()),
+-            .sampleShadingEnable =
+-                fs_info.addr_flags.persp_sample_ena || fs_info.addr_flags.linear_sample_ena,
++            .sampleShadingEnable = sample_shading,
++            .minSampleShading = sample_shading ? 1.0f : 0.0f,
+         };
+     }
+ 
++    auto multisampling = sdata.multisampling;
++    if (multisampling.sampleShadingEnable && multisampling.minSampleShading == 0.0f) {
++        multisampling.minSampleShading = 1.0f;
++    }
++    const bool use_sample_locations =
++        key.num_samples > 1 &&
++        instance.IsSampleLocationsSupported(multisampling.rasterizationSamples);
++    static constexpr std::array<vk::SampleLocationEXT, 4> default_grid_2x2 = {
++        vk::SampleLocationEXT{0.25f, 0.25f},
++        vk::SampleLocationEXT{0.75f, 0.25f},
++        vk::SampleLocationEXT{0.25f, 0.75f},
++        vk::SampleLocationEXT{0.75f, 0.75f},
++    };
++    const vk::PipelineSampleLocationsStateCreateInfoEXT sample_locations_state = {
++        .sampleLocationsEnable = VK_TRUE,
++        .sampleLocationsInfo = {
++            .sampleLocationsPerPixel = multisampling.rasterizationSamples,
++            .sampleLocationGridSize = {1, 1},
++            .sampleLocationsCount =
++                multisampling.rasterizationSamples == vk::SampleCountFlagBits::e4 ? 4u : 0u,
++            .pSampleLocations =
++                multisampling.rasterizationSamples == vk::SampleCountFlagBits::e4
++                    ? default_grid_2x2.data()
++                    : nullptr,
++        },
++    };
++    if (use_sample_locations) {
++        multisampling.pNext = &sample_locations_state;
++    }
++
+     const vk::PipelineViewportDepthClipControlCreateInfoEXT clip_control = {
+         .negativeOneToOne = key.clip_space == AmdGpu::ClipSpace::MinusWToW,
+     };
+@@ -155,6 +187,9 @@ GraphicsPipeline::GraphicsPipeline(
+     if (instance.IsDynamicColorWriteMaskSupported()) {
+         dynamic_states.push_back(vk::DynamicState::eColorWriteMaskEXT);
+     }
++    if (use_sample_locations) {
++        dynamic_states.push_back(vk::DynamicState::eSampleLocationsEXT);
++    }
+     if (instance.IsVertexInputDynamicState()) {
+         dynamic_states.push_back(vk::DynamicState::eVertexInputEXT);
+     } else if (!sdata.vertex_bindings.empty()) {
+@@ -414,7 +449,7 @@ GraphicsPipeline::GraphicsPipeline(
+         .pTessellationState = &tessellation_state,
+         .pViewportState = &viewport_info,
+         .pRasterizationState = &raster_chain.get(),
+-        .pMultisampleState = &sdata.multisampling,
++        .pMultisampleState = &multisampling,
+         .pDepthStencilState =
+             !instance.IsExtendedDynamicState3Supported() ? &depth_stencil_info : nullptr,
+         .pColorBlendState = &color_blending,
+diff --git a/gpu/shadps4/video_core/renderer_vulkan/vk_instance.cpp b/gpu/shadps4/video_core/renderer_vulkan/vk_instance.cpp
+index bf98970..87d22d5 100644
+--- a/gpu/shadps4/video_core/renderer_vulkan/vk_instance.cpp
++++ b/gpu/shadps4/video_core/renderer_vulkan/vk_instance.cpp
+@@ -268,11 +268,13 @@ bool Instance::CreateDevice() {
+     const vk::StructureChain properties_chain = physical_device.getProperties2<
+         vk::PhysicalDeviceProperties2, vk::PhysicalDeviceVulkan11Properties,
+         vk::PhysicalDeviceVulkan12Properties, vk::PhysicalDeviceVulkan13Properties,
+-        vk::PhysicalDevicePushDescriptorPropertiesKHR>();
++        vk::PhysicalDevicePushDescriptorPropertiesKHR,
++        vk::PhysicalDeviceSampleLocationsPropertiesEXT>();
+     vk11_props = properties_chain.get<vk::PhysicalDeviceVulkan11Properties>();
+     vk12_props = properties_chain.get<vk::PhysicalDeviceVulkan12Properties>();
+     vk13_props = properties_chain.get<vk::PhysicalDeviceVulkan13Properties>();
+     push_descriptor_props = properties_chain.get<vk::PhysicalDevicePushDescriptorPropertiesKHR>();
++    sample_locations_props = properties_chain.get<vk::PhysicalDeviceSampleLocationsPropertiesEXT>();
+     LOG_INFO(Render_Vulkan, "Physical device subgroup size {}", vk11_props.subgroupSize);
+ 
+     if (available_extensions.empty()) {
+@@ -388,6 +390,17 @@ bool Instance::CreateDevice() {
+     amd_shader_trinary_minmax = add_extension(VK_AMD_SHADER_TRINARY_MINMAX_EXTENSION_NAME);
+     nv_framebuffer_mixed_samples = add_extension(VK_NV_FRAMEBUFFER_MIXED_SAMPLES_EXTENSION_NAME);
+     amd_mixed_attachment_samples = add_extension(VK_AMD_MIXED_ATTACHMENT_SAMPLES_EXTENSION_NAME);
++    {
++        const char* sl_env = std::getenv("BB_SAMPLE_LOCATIONS");
++        const bool want_sl = !(sl_env && sl_env[0] == '0');
++        sample_locations = want_sl && add_extension(VK_EXT_SAMPLE_LOCATIONS_EXTENSION_NAME);
++        if (sample_locations) {
++            std::printf("GPU: VK_EXT_sample_locations enabled (sampleCounts=%#x, maxGrid=%ux%u)\n",
++                        unsigned(VkSampleCountFlags(sample_locations_props.sampleLocationSampleCounts)),
++                        sample_locations_props.maxSampleLocationGridSize.width,
++                        sample_locations_props.maxSampleLocationGridSize.height);
++        }
++    }
+     shader_atomic_float = add_extension(VK_EXT_SHADER_ATOMIC_FLOAT_EXTENSION_NAME);
+     shader_atomic_float2 = add_extension(VK_EXT_SHADER_ATOMIC_FLOAT_2_EXTENSION_NAME);
+     if (shader_atomic_float2) {
+diff --git a/gpu/shadps4/video_core/renderer_vulkan/vk_instance.h b/gpu/shadps4/video_core/renderer_vulkan/vk_instance.h
+index cf60c04..5524a6c 100644
+--- a/gpu/shadps4/video_core/renderer_vulkan/vk_instance.h
++++ b/gpu/shadps4/video_core/renderer_vulkan/vk_instance.h
+@@ -327,6 +327,15 @@ public:
+         return amd_mixed_attachment_samples;
+     }
+ 
++    /// Returns true if VK_EXT_sample_locations is enabled (and supports the requested sample count).
++    bool IsSampleLocationsEnabled() const {
++        return sample_locations;
++    }
++
++    bool IsSampleLocationsSupported(vk::SampleCountFlagBits samples) const {
++        return sample_locations && bool(sample_locations_props.sampleLocationSampleCounts & samples);
++    }
++
+     /// Returns true when geometry shaders are supported by the device
+     bool IsGeometryStageSupported() const {
+         return features.geometryShader;
+@@ -594,6 +603,7 @@ private:
+     vk::PhysicalDeviceVulkan12Properties vk12_props;
+     vk::PhysicalDeviceVulkan13Properties vk13_props;
+     vk::PhysicalDevicePushDescriptorPropertiesKHR push_descriptor_props;
++    vk::PhysicalDeviceSampleLocationsPropertiesEXT sample_locations_props;
+     vk::PhysicalDeviceFeatures features;
+     vk::PhysicalDeviceVulkan12Features vk12_features;
+     vk::PhysicalDeviceVulkan13Features vk13_features;
+@@ -637,6 +647,7 @@ private:
+     bool amd_shader_trinary_minmax{};
+     bool nv_framebuffer_mixed_samples{};
+     bool amd_mixed_attachment_samples{};
++    bool sample_locations{};
+     bool shader_atomic_float{};
+     bool shader_atomic_float2{};
+     bool workgroup_memory_explicit_layout{};
+diff --git a/gpu/shadps4/video_core/renderer_vulkan/vk_rasterizer.cpp b/gpu/shadps4/video_core/renderer_vulkan/vk_rasterizer.cpp
+index 277664c..8ff14be 100644
+--- a/gpu/shadps4/video_core/renderer_vulkan/vk_rasterizer.cpp
++++ b/gpu/shadps4/video_core/renderer_vulkan/vk_rasterizer.cpp
+@@ -4589,6 +4589,53 @@ void Rasterizer::UpdateDynamicState(const GraphicsPipeline* pipeline, const bool
+                              instance.IsDynamicColorWriteMaskSupported(),
+                              instance.IsAttachmentFeedbackLoopLayoutSupported(),
+                              [&](auto&& command) { scheduler.Record(std::move(command)); });
++    const u8 num_samples = pipeline->GetGraphicsKey().num_samples;
++    if (num_samples > 1) [[unlikely]] {
++        const auto vk_samples = LiverpoolToVK::NumSamples(
++            num_samples, instance.GetColorSampleCounts() & instance.GetDepthSampleCounts());
++        if (instance.IsSampleLocationsSupported(vk_samples)) {
++            static_assert(offsetof(AmdGpu::Regs, aa_sample_locs_pixel) == 0xA2FE * sizeof(u32));
++            const auto& regs = Regs();
++            const u32 word0 = regs.aa_sample_locs_pixel[0];
++            const u32 word1 = regs.aa_sample_locs_pixel[1];
++            const u32 count = u32(vk_samples);
++            if (dynamic_state.sample_locs_dirty || dynamic_state.sample_locs_samples != count ||
++                dynamic_state.sample_locs_word0 != word0 ||
++                dynamic_state.sample_locs_word1 != word1) {
++                dynamic_state.sample_locs_dirty = false;
++                dynamic_state.sample_locs_samples = count;
++                dynamic_state.sample_locs_word0 = word0;
++                dynamic_state.sample_locs_word1 = word1;
++                std::array<vk::SampleLocationEXT, 8> locs{};
++                const u32 n = std::min(count, 8u);
++                if (word0 == 0 && word1 == 0 && count == 4) {
++                    locs[0] = {0.25f, 0.25f};
++                    locs[1] = {0.75f, 0.25f};
++                    locs[2] = {0.25f, 0.75f};
++                    locs[3] = {0.75f, 0.75f};
++                } else {
++                    const auto decode_loc = [](u32 w, u32 idx) -> vk::SampleLocationEXT {
++                        const u8 b = u8((w >> (idx * 8u)) & 0xFFu);
++                        const s32 sx = s32(s8(b << 4)) >> 4;
++                        const s32 sy = s32(s8(b)) >> 4;
++                        return {float(sx + 8) / 16.0f, float(sy + 8) / 16.0f};
++                    };
++                    for (u32 i = 0; i < n; ++i) {
++                        locs[i] = decode_loc(i < 4 ? word0 : word1, i & 3u);
++                    }
++                }
++                scheduler.Record([vk_samples, locs, n](vk::CommandBuffer cmdbuf) {
++                    const vk::SampleLocationsInfoEXT info = {
++                        .sampleLocationsPerPixel = vk_samples,
++                        .sampleLocationGridSize = {1, 1},
++                        .sampleLocationsCount = n,
++                        .pSampleLocations = locs.data(),
++                    };
++                    cmdbuf.setSampleLocationsEXT(info);
++                });
++            }
++        }
++    }
+ }
+ 
+ void Rasterizer::UpdateViewportScissorState() const {
+diff --git a/gpu/shadps4/video_core/renderer_vulkan/vk_scheduler.h b/gpu/shadps4/video_core/renderer_vulkan/vk_scheduler.h
+index ba62cb3..56050e1 100644
+--- a/gpu/shadps4/video_core/renderer_vulkan/vk_scheduler.h
++++ b/gpu/shadps4/video_core/renderer_vulkan/vk_scheduler.h
+@@ -176,6 +176,11 @@ struct DynamicState {
+     float line_width{};
+     bool feedback_loop_enabled{};
+ 
++    bool sample_locs_dirty{true};
++    u32 sample_locs_samples{};
++    u32 sample_locs_word0{};
++    u32 sample_locs_word1{};
++
+     /// Commits the dynamic state to the provided command buffer (a null one only clears the
+     /// flags that committing clears).
+     void Commit(const Instance& instance, const vk::CommandBuffer& cmdbuf);
+@@ -399,6 +404,7 @@ struct DynamicState {
+         dirty_state.color_write_masks = true;
+         dirty_state.line_width = true;
+         dirty_state.feedback_loop_enabled = true;
++        sample_locs_dirty = true;
+     }
+ 
+     void SetViewports(const Viewports& viewports_) {
+diff --git a/gpu/shadps4/video_core/texture_cache/image.cpp b/gpu/shadps4/video_core/texture_cache/image.cpp
+index ffaf4c5..0f307ba 100644
+--- a/gpu/shadps4/video_core/texture_cache/image.cpp
++++ b/gpu/shadps4/video_core/texture_cache/image.cpp
+@@ -276,6 +276,9 @@ Image::Image(const Vulkan::Instance& instance, Vulkan::Runtime& runtime_,
+     if (info.props.is_block && instance.IsBlockTexelViewSupported()) {
+         flags |= vk::ImageCreateFlagBits::eBlockTexelViewCompatible;
+     }
++    if (info.props.is_depth && info.num_samples > 1 && instance.IsSampleLocationsEnabled()) {
++        flags |= vk::ImageCreateFlagBits::eSampleLocationsCompatibleDepthEXT;
++    }
+ 
+     usage_flags = ImageUsageFlags(instance, info);
+     format_features = FormatFeatureFlags(usage_flags);
+diff --git a/launcher/driveclub_launcher.cpp b/launcher/driveclub_launcher.cpp
+index 75cb96f..d0d17c4 100644
+--- a/launcher/driveclub_launcher.cpp
++++ b/launcher/driveclub_launcher.cpp
+@@ -398,6 +398,9 @@ int g_neural = -1, neural_saved = 0;  // "Neural rendering" toggle (BB_NEURAL),
+ int g_fsrver = -1, fsrver_saved = 0;  // "FSR version" row (BB_UPSCALER fsr3 / fsr4); launcher.ini fsrver=
+ int g_fgpace = -1, fgpace_saved = 0;  // "Frame generation pacing" row (BB_FG_PACING=gpu); launcher.ini fgpace=
+ int g_reflex = -1, reflex_saved = 0;  // "NVIDIA Reflex" row (BB_REFLEX); launcher.ini reflex=
++int g_raindrop_res = -1, raindrop_res_saved = 1;                // "Droplet resolution" (BB_RAINDROP_RES: 1 / 2); launcher.ini raindrop_res=
++int g_raindrop_normal_fmt = -1, raindrop_normal_fmt_saved = 0;  // "Droplet normal precision" (BB_RAINDROP_HQ_FMT: 0 / 1 / 2); launcher.ini raindrop_normal_fmt=
++int g_sample_locations = -1, sample_locations_saved = 1;        // "Exact 2x2 rain sampling" (BB_SAMPLE_LOCATIONS: 0 / 1); launcher.ini sample_locations=
+ int g_inres = -1, g_wide = -1, g_aspect = -1, g_outres = -1, g_preset = -1, g_mirror = -1, g_aniso = -1, g_fps = -1, g_fgen = -1, g_aa = -1, g_up = -1, g_lang = -1;
+ 
+ // Graphics detail rows (graphics.cpp): the control of each, and its choice from launcher.ini (-1 = not saved yet).
+@@ -552,7 +555,8 @@ std::vector<std::wstring> g_bench_ran_lines;  // every setting the game reported
+ std::vector<std::wstring> g_user_env;
+ void SnapshotUserEnv() {
+   for (const wchar_t* name : {L"BB_FPS_LIMIT", L"BB_PRESENT_MODE", L"BB_LANGUAGE", L"BB_AA_SCALE", L"BB_AA", L"BB_FRAME_GEN", L"BB_FRAME_GEN_MULTIPLIER", L"BB_FRAME_GEN_AUTO",
+-                             L"BB_TEXTURE_REPETITION", L"BB_GEARBOX", L"BB_BRAKE_ASSIST", L"BB_HARDCORE", L"BB_WHEEL_ASSIST"}) {
++                             L"BB_TEXTURE_REPETITION", L"BB_GEARBOX", L"BB_BRAKE_ASSIST", L"BB_HARDCORE", L"BB_WHEEL_ASSIST",
++                             L"BB_RAINDROP_RES", L"BB_RAINDROP_HQ_FMT", L"BB_SAMPLE_LOCATIONS"}) {
+ 
+     if (GetEnvironmentVariableW(name, nullptr, 0) != 0) g_user_env.push_back(name);
+   }
+@@ -1621,6 +1625,21 @@ void BuildModel() {
+                            L"\x2022 Off is a little sharper.\n"
+                            L"\x2022 Photo mode turns it off.",
+                            "@gfx", true);
++  g_raindrop_res = seg(L"Droplet resolution",
++                       L"Resolution of the windscreen raindrop simulation and normal map.\n"
++                       L"\x2022 Game (2048): PS4's 2048x1024 droplet atlas.\n"
++                       L"\x2022 2x (4096): 4096x2048 atlas (4x texels) for sharper droplets and streaks.",
++                       {L"Game (2048)", L"2x (4096)"}, {"@raindrop_res", ""}, 1);
++  g_raindrop_normal_fmt = seg(L"Droplet normal precision",
++                              L"Bit depth of the windscreen droplet normal map.\n"
++                              L"\x2022 Game (5-6-5): PS4's 16-bit R5G6B5 format.\n"
++                              L"\x2022 High (8-bit): R8G8B8A8 for smoother refraction gradients.\n"
++                              L"\x2022 Ultra (16-bit): R16G16B16A16 for maximum refraction precision.",
++                              {L"Game (5-6-5)", L"High (8-bit)", L"Ultra (16-bit)"}, {"@raindrop_normal_fmt", "", ""}, 0);
++  g_sample_locations = toggle(L"Exact 2x2 rain sampling",
++                              L"Uses Vulkan programmable sample locations so the 4x MSAA windscreen rain pass matches PS4's exact 2x2 subpixel grid.\n"
++                              L"\x2022 Fixes jagged 2x2 block aliasing on windshield droplets.",
++                              "@sample_locations", true);
+   auto picker = [](const wchar_t* label, const wchar_t* hint, const char* tag) {
+     Ctl c{label, hint, Kind::Picker, {L""}, {tag}, 0, 0};
+     g_c.push_back(std::move(c));
+@@ -1810,6 +1829,7 @@ void BuildModel() {
+                                       g_gfx[kGfxShadows], g_gfx[kGfxParticles], g_texture_repetition}, 0, kTabDetail});
+   g_cards.push_back({L"REFLECTIONS", {g_gfx[kGfxSsr], g_mirror}, 0, kTabDetail});
+   g_cards.push_back({L"CAMERA EFFECTS", {g_gfx[kGfxBlur], g_motion_blur, g_gfx[kGfxDust], g_gfx[kGfxHaze], g_gfx[kGfxFxaa]}, 0, kTabDetail});
++  g_cards.push_back({L"WINDSCREEN RAIN", {g_raindrop_res, g_raindrop_normal_fmt, g_sample_locations}, 0, kTabDetail});
+   g_cards.push_back({L"NEURAL RENDERING", {g_neural, g_nr_sub[0], g_nr_sub[1], g_nr_sub[2], g_nr_sub[3], g_nr_sub[4]}, 0, kTabDetail,
+                      L"Touches up the picture after upscaling. Needs a GeForce RTX card and NVIDIA's own nvngx_dlssnr.dll in the runtime folder: this release does not include it."});
+   g_cards.push_back({L"PLAYER", {pname, g_lang}, 0, kTabGameplay});
+@@ -1999,6 +2019,9 @@ void LoadSettings() {
+       if (line.rfind(kGfxKey[k], 0) == 0) gfx_saved[k] = atoi(line.substr(strlen(kGfxKey[k])).c_str());
+     }
+     if (line.rfind("motion_blur=", 0) == 0) motion_blur_saved = line.substr(12) == "fast" ? 1 : 0;
++    if (line.rfind("raindrop_res=", 0) == 0) raindrop_res_saved = atoi(line.substr(13).c_str());
++    if (line.rfind("raindrop_normal_fmt=", 0) == 0) raindrop_normal_fmt_saved = atoi(line.substr(20).c_str());
++    if (line.rfind("sample_locations=", 0) == 0) sample_locations_saved = atoi(line.substr(17).c_str());
+     if (line.rfind("unlock_all=", 0) == 0) unlock_all_cars = line.substr(11) == "1";
+     if (line.rfind("skip_intro=", 0) == 0) skip_intro_saved = line.substr(11) == "1";
+     if (line.rfind("telemetry=", 0) == 0) telemetry_saved = atoi(line.substr(10).c_str());
+@@ -2184,6 +2207,9 @@ void LoadSettings() {
+     c.sel = gfx_saved[k] >= 0 && gfx_saved[k] < choices ? gfx_saved[k] : c.def;
+   }
+   if (g_motion_blur >= 0) g_c[g_motion_blur].sel = motion_blur_saved;
++  if (g_raindrop_res >= 0) g_c[g_raindrop_res].sel = (std::clamp)(raindrop_res_saved, 0, 1);
++  if (g_raindrop_normal_fmt >= 0) g_c[g_raindrop_normal_fmt].sel = (std::clamp)(raindrop_normal_fmt_saved, 0, 2);
++  if (g_sample_locations >= 0) g_c[g_sample_locations].sel = sample_locations_saved ? 1 : 0;
+   if (g_prompts >= 0) g_c[g_prompts].sel = (std::clamp)(prompts_saved, 0, 2);
+   if (g_xbox_buttons >= 0) g_c[g_xbox_buttons].sel = (std::clamp)(xbox_buttons_saved, 0, 1);
+   if (g_ps_buttons >= 0) g_c[g_ps_buttons].sel = (std::clamp)(ps_buttons_saved, 0, 1);
+@@ -2364,6 +2390,9 @@ bool SaveSettings() {
+       if (g_nr_sub[k] >= 0) ini << nr_keys[k] << g_c[g_nr_sub[k]].sel << "\r\n";
+     }
+     ini << "motion_blur=" << (g_c[g_motion_blur].sel == 1 ? "fast" : "slow") << "\r\n";
++    if (g_raindrop_res >= 0) ini << "raindrop_res=" << g_c[g_raindrop_res].sel << "\r\n";
++    if (g_raindrop_normal_fmt >= 0) ini << "raindrop_normal_fmt=" << g_c[g_raindrop_normal_fmt].sel << "\r\n";
++    if (g_sample_locations >= 0) ini << "sample_locations=" << (g_c[g_sample_locations].sel ? 1 : 0) << "\r\n";
+     ini << "bench_track=" << kBenchTracks[g_bench_track].id << "\r\nbench_car=" << kBenchCars[g_bench_car].id
+         << "\r\nbench_mode=" << g_c[g_bmode].sel << "\r\nbench_tod=" << g_c[g_btod].sel << "\r\nbench_weather=" << g_c[g_bweather].sel
+         << "\r\nbench_rain=" << g_c[g_brain].sel << "\r\nbench_length=" << g_c[g_blen].sel << "\r\n";
+@@ -3773,6 +3802,16 @@ std::wstring StartGame(HANDLE* process = nullptr) {
+     const int r = g_c[g_reflex].sel;
+     SetEnvironmentVariableW(L"BB_REFLEX", r == 0 ? L"off" : r == 1 ? L"on" : L"boost");
+   }
++  if (g_raindrop_res >= 0 && !UserEnv(L"BB_RAINDROP_RES")) {
++    SetEnvironmentVariableW(L"BB_RAINDROP_RES", g_c[g_raindrop_res].sel == 1 ? L"2" : L"1");
++  }
++  if (g_raindrop_normal_fmt >= 0 && !UserEnv(L"BB_RAINDROP_HQ_FMT")) {
++    const int f = g_c[g_raindrop_normal_fmt].sel;
++    SetEnvironmentVariableW(L"BB_RAINDROP_HQ_FMT", f == 2 ? L"2" : f == 1 ? L"1" : L"0");
++  }
++  if (g_sample_locations >= 0 && !UserEnv(L"BB_SAMPLE_LOCATIONS")) {
++    SetEnvironmentVariableW(L"BB_SAMPLE_LOCATIONS", g_c[g_sample_locations].sel ? L"1" : L"0");
++  }
+   if (g_fgen >= 0 && !UserEnv(L"BB_FRAME_GEN")) {
+     const int f = g_c[g_fgen].sel;
+     SetEnvironmentVariableW(L"BB_FRAME_GEN", f == 0 ? L"off" : f == 1 ? L"fsr3" : L"dlss");
+diff --git a/src/probe.c b/src/probe.c
+index 4b03539..3bb2803 100644
+--- a/src/probe.c
++++ b/src/probe.c
+@@ -1145,6 +1145,67 @@ static float cull_factor(const char *name, float fallback) {
+     const float value=env && *env ? (float)atof(env) : fallback;
+     return value>=0.0f && value<=4.0f ? value : fallback;
+ }
++static void apply_raindrop_resolution(unsigned char *image, uint64_t size) {
++    /* Windscreen raindrop heightmap (0x509a400000, R8G8Unorm) and normal map (0x501abf8000,
++     * R5G6B5Unorm) are hardcoded to 2048x1024 in eboot 1.28 regardless of render resolution.
++     * BB_RAINDROP_RES=2 (default) doubles both to 4096x2048 (4x texels); 1 keeps stock 2048x1024.
++     * BB_RAINDROP_HQ_FMT=0 (default) keeps stock R5G6B5, 1 promotes normal map to R8G8B8A8_UNORM
++     * (enum 0x01), 2 promotes to R16G16B16A16_UNORM (enum 0x25). */
++    const char *res_env = getenv("BB_RAINDROP_RES");
++    const int scale = res_env && *res_env ? atoi(res_env) : 2;
++    const char *fmt_env = getenv("BB_RAINDROP_HQ_FMT");
++    const int hq_fmt = fmt_env && *fmt_env ? atoi(fmt_env) : 0;
++    if ((scale != 2 && scale != 4) && hq_fmt <= 0) return;
++    if (size < 0x617af2) return;
++
++    static const unsigned char expect_create[] = {0xba, 0x00, 0x08, 0x00, 0x00, 0xb9, 0x00, 0x04, 0x00, 0x00};
++    static const unsigned char expect_guard[]  = {0x81, 0x78, 0x2c, 0x00, 0x08, 0x00, 0x00, 0x75, 0x09,
++                                                  0x81, 0x78, 0x30, 0x00, 0x04, 0x00, 0x00};
++    static const unsigned char expect_norm_c[] = {0xc7, 0x45, 0xb8, 0x00, 0x00, 0x00, 0x45,
++                                                  0xc7, 0x45, 0xbc, 0x00, 0x00, 0x80, 0x44,
++                                                  0xc7, 0x45, 0xc0, 0x00, 0x00, 0x00, 0x3a,
++                                                  0xc7, 0x45, 0xc4, 0x00, 0x00, 0x80, 0x3a};
++    static const unsigned char expect_draw_c[] = {0xc7, 0x45, 0xb0, 0x00, 0x00, 0x00, 0x45,
++                                                  0xc7, 0x45, 0xb4, 0x00, 0x00, 0x80, 0x44,
++                                                  0xc7, 0x45, 0xb8, 0x00, 0x00, 0x00, 0x3a,
++                                                  0xc7, 0x45, 0xbc, 0x00, 0x00, 0x80, 0x3a};
++    static const unsigned char expect_fmt[]    = {0xc7, 0x04, 0x24, 0x28, 0x00, 0x00, 0x00};
++
++    if (scale == 2 || scale == 4) {
++        if (!memcmp(image + 0x613e18, expect_create, sizeof expect_create) &&
++            !memcmp(image + 0x615041, expect_guard, sizeof expect_guard) &&
++            !memcmp(image + 0x6155c8, expect_create, sizeof expect_create) &&
++            !memcmp(image + 0x617ae0, expect_guard, sizeof expect_guard) &&
++            !memcmp(image + 0x617338, expect_norm_c, sizeof expect_norm_c) &&
++            !memcmp(image + 0x61749a, expect_draw_c, sizeof expect_draw_c)) {
++            const uint32_t w = 2048u * (uint32_t)scale;
++            const uint32_t h = 1024u * (uint32_t)scale;
++            const float fw = (float)w, fh = (float)h;
++            const float inv_w = 1.0f / fw, inv_h = 1.0f / fh;
++            /* Texture allocations (normal map 0x613e18 + heightmap 0x6155c8) and size guards. */
++            memcpy(image + 0x613e19, &w, 4); memcpy(image + 0x613e1e, &h, 4);
++            memcpy(image + 0x615044, &w, 4); memcpy(image + 0x61504d, &h, 4);
++            memcpy(image + 0x6155c9, &w, 4); memcpy(image + 0x6155ce, &h, 4);
++            memcpy(image + 0x617ae3, &w, 4); memcpy(image + 0x617aec, &h, 4);
++            /* GenerateNormalMapSprinkle: update W/H, keep texel finite-diff step (1/2048, 1/1024)
++             * so physical droplet normal steepness/refraction matches stock PS4 while sampling at 4x res. */
++            memcpy(image + 0x61733b, &fw, 4); memcpy(image + 0x617342, &fh, 4);
++            /* RenderWaterDropletsSprinkle: update W/H and 1/W, 1/H. */
++            memcpy(image + 0x61749d, &fw, 4); memcpy(image + 0x6174a4, &fh, 4);
++            memcpy(image + 0x6174ab, &inv_w, 4); memcpy(image + 0x6174b2, &inv_h, 4);
++            printf("Raindrops: windscreen droplet atlas scaled %dx to %ux%u\n", scale, w, h);
++        } else {
++            printf("Raindrops: eboot 1.28 droplet sites did not match; keeping 2048x1024\n");
++        }
++    }
++    if (hq_fmt > 0 && !memcmp(image + 0x613e11, expect_fmt, sizeof expect_fmt)) {
++        const uint32_t fmt_enum = (hq_fmt == 2) ? 0x25u : 0x01u; /* R16G16B16A16_UNORM or R8G8B8A8_UNORM */
++        memcpy(image + 0x613e14, &fmt_enum, 4);
++        printf("Raindrops: windscreen normal map promoted to %s (enum 0x%02x)\n",
++               hq_fmt == 2 ? "R16G16B16A16Unorm" : "R8G8B8A8Unorm", fmt_enum);
++    }
++}
++
+ static void apply_cull_scale(unsigned char *image, uint64_t size) {
+     if (size<0x60fff0) return;
+     const float scales[3]={cull_factor("BB_CULL_SCALE",0.25f),cull_factor("BB_CULL_SCALE_ZPASS",1.0f),
+@@ -1657,6 +1718,7 @@ int main(int argc, char **argv) {
+     if (!cpu_only) scene_debug_install();
+     if (!cpu_only) apply_upscale_render_size(image, size);
+     if (!cpu_only) apply_ui_resolution(image, size);
++    if (!cpu_only) apply_raindrop_resolution(image, size);
+     if (!cpu_only) apply_cull_scale(image, size);
+     if (!cpu_only) patch_shared_alloc(image, size);
+     if (!cpu_only && !patch_exposure_exact(image, size)) patch_exposure_copy(image, size);

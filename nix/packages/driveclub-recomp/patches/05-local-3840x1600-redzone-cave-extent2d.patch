@@ -1,0 +1,161 @@
+diff --git a/gpu/shadps4/video_core/renderer_vulkan/vk_frame_generation.cpp b/gpu/shadps4/video_core/renderer_vulkan/vk_frame_generation.cpp
+index 4dd749f..9abd52c 100644
+--- a/gpu/shadps4/video_core/renderer_vulkan/vk_frame_generation.cpp
++++ b/gpu/shadps4/video_core/renderer_vulkan/vk_frame_generation.cpp
+@@ -678,7 +678,7 @@ vk::ImageView FrameGenerator::Hudless(vk::Format format, vk::Extent2D& size, u64
+     if (!active || !active->hudless_captured || !active->hudless_image) {
+         return {};
+     }
+-    size = {active->hudless_width, active->hudless_height};
++    size = vk::Extent2D{active->hudless_width, active->hudless_height};
+     format = HudlessViewFormat(active->hudless_format, format);
+     for (const auto& view : active->hudless_views) {
+         if (view.format == format) {
+diff --git a/launcher/driveclub_launcher.cpp b/launcher/driveclub_launcher.cpp
+index d0d17c4..b535357 100644
+--- a/launcher/driveclub_launcher.cpp
++++ b/launcher/driveclub_launcher.cpp
+@@ -1289,6 +1289,7 @@ void BuildModel() {
+                          // 21:9 (Ultrawide)
+                          L"2560x1080 (21:9)",
+                          L"3440x1440 (21:9)",
++                         L"3840x1600 (21:9)",
+                          L"5120x2160 (21:9)",
+                          // 32:9 (Super Ultrawide)
+                          L"3840x1080 (32:9)",
+@@ -1310,6 +1311,7 @@ void BuildModel() {
+                          // 21:9
+                          "1080p 21:9 [2560x1080] Internal + Output resolution [DEPTH BUG]",
+                          "1440p 21:9 [3440x1440] Internal + Output resolution [DEPTH BUG]",
++                         "1600p 21:9 [3840x1600] Internal + Output resolution [DEPTH BUG]",
+                          "2160p 21:9 [5120x2160] Internal + Output resolution [DEPTH BUG]",
+                          // 32:9
+                          "1080p 32:9 [3840x1080] Internal + Output resolution [DEPTH BUG]",
+diff --git a/patches/DriveClub.xml b/patches/DriveClub.xml
+index 5d27d7b..b2750ba 100644
+--- a/patches/DriveClub.xml
++++ b/patches/DriveClub.xml
+@@ -22,13 +22,13 @@
+     <Metadata Title="Driveclub"
+               Always="true"
+               Name="Red zone fix (particle curve sampler)"
+-              Note="The function at 0x64d980 keeps seven locals below the stack pointer. A memory-tracking fault taken inside it on Windows overwrites them and the game stopped with a read of address 0 at 0x64db13. It gets a real stack frame instead. A particle system without curve data (a null pointer at [rsi+0x740], seen as a read of 0x140 at 0x64d9b2) now returns instead of crashing."
++              Note="The function at 0x64d980 keeps seven locals below the stack pointer. A memory-tracking fault taken inside it on Windows overwrites them and the game stopped with a read of address 0 at 0x64db13. It gets a real stack frame instead. A particle system without curve data (a null pointer at [rsi+0x740], seen as a read of 0x140 at 0x64d9b2) now returns instead of crashing. Its code cave sits at 0x1551b00, clear of the 0x30-byte DLC loader stub that some dumps append after the original end of code (0x1551ab8)."
+               Author="Ianespaa"
+               PatchVer="1.0"
+               AppVer="01.28"
+               AppElf="eboot.bin">
+         <PatchList>
+-            <Line Type="bytes" Address="0x00a4d980" Value="e93b41f0009090909090" OriginalHash="4a4979e6750f9035"/>
++            <Line Type="bytes" Address="0x00a4d980" Value="e97b41f0009090909090" OriginalHash="4a4979e6750f9035"/>
+             <Line Type="bytes" Address="0x00a4d990" Value="4889442438" OriginalHash="cb047830b326f126"/>
+             <Line Type="bytes" Address="0x00a4d99b" Value="4889442430" OriginalHash="cb048030b326febe"/>
+             <Line Type="bytes" Address="0x00a4d9a6" Value="4889442428" OriginalHash="cb048830b3270c56"/>
+@@ -44,9 +44,9 @@
+             <Line Type="bytes" Address="0x00a4e155" Value="488b442438" OriginalHash="469c881fe033e02c"/>
+             <Line Type="bytes" Address="0x00a4e735" Value="488b442430" OriginalHash="469c901fe033edc4"/>
+             <Line Type="bytes" Address="0x00a4e8c5" Value="488b442428" OriginalHash="469c981fe033fb5c"/>
+-            <Line Type="bytes" Address="0x00a4e8f6" Value="e9e531f000909090909090" OriginalHash="b09699eac1a0b4d6"/>
+-            <Line Type="bytes" Address="0x01951ac0" Value="554157415641554154534883ec404883be40070000007408e9adbe0fff"/>
+-            <Line Type="bytes" Address="0x01951ae0" Value="4883c4405b415c415d415e415f5dc3"/>
++            <Line Type="bytes" Address="0x00a4e8f6" Value="e92532f000909090909090" OriginalHash="b09699eac1a0b4d6"/>
++            <Line Type="bytes" Address="0x01951b00" Value="554157415641554154534883ec404883be40070000007408e96dbe0fff"/>
++            <Line Type="bytes" Address="0x01951b20" Value="4883c4405b415c415d415e415f5dc3"/>
+         </PatchList>
+     </Metadata>
+     <Metadata Title="Driveclub" 
+@@ -453,6 +453,21 @@
+             <Line Type="bytes" Address="0x016d0554" Value="a0050000"/>
+         </PatchList>
+     </Metadata>
++    <Metadata Title="Driveclub"
++              Name="1600p 21:9 [3840x1600] Internal + Output resolution [DEPTH BUG]"
++              Note="3840x1600 internal render and output resolution - 6 144 000 pixels (2.96x 1080p) - WARNING introduces a depth rendering bug, for the fix search for ''Driveclub shader autopatcher'' on the ModDB website"
++              Author="Kravickas"
++              PatchVer="1.0"
++              AppVer="01.28"
++              AppElf="eboot.bin">
++        <PatchList>
++            <Line Type="bytes" Address="0x00b29978" Value="9a991940"/>
++            <Line Type="bytes" Address="0x00b54c1b" Value="000f0000"/>
++            <Line Type="bytes" Address="0x00b54c21" Value="40060000"/>
++            <Line Type="bytes" Address="0x016d0544" Value="000f0000"/>
++            <Line Type="bytes" Address="0x016d0554" Value="40060000"/>
++        </PatchList>
++    </Metadata>
+     <Metadata Title="Driveclub"
+               Name="1440p 32:9 [5120x1440] Internal + Output resolution [DEPTH BUG]"
+               Note="5120x1440 internal render and output resolution - 7 372 800 pixels (3.56x 1080p) - WARNING introduces a depth rendering bug, for the fix search for ''Driveclub shader autopatcher'' on the ModDB website"
+diff --git a/tools/launcher_linux.cpp b/tools/launcher_linux.cpp
+index 811a7dc..3972721 100644
+--- a/tools/launcher_linux.cpp
++++ b/tools/launcher_linux.cpp
+@@ -207,7 +207,7 @@ const Choice kRender[6] = {
+     {"8K (7680x4320)", "8K [7680x4320] Internal resolution [DEPTH BUG]"},
+ };
+ 
+-const Choice kWide[18] = {
++const Choice kWide[19] = {
+     {"Off", ""},
+     {"2560x720 (32:9)", "720p 32:9 [2560x720] Internal + Output resolution"},
+     {"1280x800 (16:10)", "800p 16:10 [1280x800] Internal + Output resolution"},
+@@ -226,6 +226,8 @@ const Choice kWide[18] = {
+     {"1440x1080 (4:3)", "1080p 4:3 [1440x1080] Internal + Output resolution [DEPTH BUG]"},
+     {"5760x1080 (48:9)", "1080p 48:9 [5760x1080] Internal + Output resolution [DEPTH BUG]"},
+     {"7680x1080 (64:9)", "1080p 64:9 [7680x1080] Internal + Output resolution [DEPTH BUG]"},
++    // Appended so the saved wide= index of the entries above stays the same.
++    {"3840x1600 (21:9)", "1600p 21:9 [3840x1600] Internal + Output resolution [DEPTH BUG]"},
+ };
+ 
+ const char* const kFrameRateName[5] = {"30 FPS", "60 FPS (deltatime)", "60 FPS (fixed tick)",
+@@ -235,11 +237,12 @@ const char* const kOutputName[7] = {"Default (1080p)", "720p (1280x720)", "1440p
+                                     "8K (7680x4320)"};
+ const char* const kRenderName[6] = {"Default (1080p)", "720p (1280x720)", "1440p (2560x1440)",
+                                     "1800p (3200x1800)", "4K (3840x2160)", "8K (7680x4320)"};
+-const char* const kWideName[18] = {
++const char* const kWideName[19] = {
+     "Off", "2560x720 (32:9)", "1280x800 (16:10)", "1920x1200 (16:10)", "2560x1600 (16:10)",
+     "2560x1080 (21:9)", "3440x1080 (32:10)", "3840x1080 (32:9)", "3440x1440 (21:9)",
+     "5120x1440 (32:9)", "5120x2160 (21:9)", "7680x2160 (32:9)", "1920x1280 (3:2)",
+-    "2160x1440 (3:2)", "1280x960 (4:3)", "1440x1080 (4:3)", "5760x1080 (48:9)", "7680x1080 (64:9)"};
++    "2160x1440 (3:2)", "1280x960 (4:3)", "1440x1080 (4:3)", "5760x1080 (48:9)", "7680x1080 (64:9)",
++    "3840x1600 (21:9)"};
+ const char* const kAaName[3] = {"Game (original)", "FSR 3.1", "DLSS (RTX)"};
+ const char* const kUpscaleName[5] = {"Native", "Quality", "Balanced", "Performance", "Ultra Performance"};
+ const char* const kAnisoName[6] = {"Automatic", "Off", "2x", "4x", "8x", "16x"};
+@@ -903,7 +906,7 @@ void LoadSettings() {
+ 
+   int output = FindChoice(kOutput, 7, g_selected);
+   int render = FindChoice(kRender, 6, g_selected);
+-  int wide = FindChoice(kWide, 18, g_selected);
++  int wide = FindChoice(kWide, 19, g_selected);
+   if (output < 0 && !ParseInt(kv, "output", output)) output = 0;
+   if (render < 0 && !ParseInt(kv, "render", render)) render = 0;
+   if (wide < 0 && !ParseInt(kv, "wide", wide)) wide = 0;
+@@ -1014,7 +1017,7 @@ int MemoryTier() {
+   else if (g.output >= 3) output = 2;
+   else if (g.output == 2) output = 1;
+   if (g.render >= 5) render = 3;
+-  else if (g.wide >= 10) render = 3;
++  else if (g.wide >= 10 && g.wide <= 17) render = 3;  // 18 (3840x1600) is below 4K: the 4K tier below
+   else if (g.wide > 0 || g.render >= 3) render = 2;
+   else if (g.render == 2) render = 1;
+   return std::max(output, render);
+@@ -1029,7 +1032,7 @@ void Sanitize() {
+   g.frame_rate = std::clamp(g.frame_rate, 0, 4);
+   g.output = std::clamp(g.output, 0, 6);
+   g.render = std::clamp(g.render, 0, 5);
+-  g.wide = std::clamp(g.wide, 0, 17);
++  g.wide = std::clamp(g.wide, 0, 18);
+   if (g.wide > 0) g.output = g.render = 0;
+   g.aa = std::clamp(g.aa, 0, 2);
+   g.upscale = std::clamp(g.upscale, 0, 4);
+@@ -2733,7 +2736,7 @@ void DisplayPage() {
+       g.dirty = true;
+     }
+     if (ComboRow("Widescreen", "Ultrawide sizes change both the render and the output size. Choosing one clears the sizes above.",
+-                 &g.wide, kWideName, 18)) {
++                 &g.wide, kWideName, 19)) {
+       if (g.wide > 0) g.output = g.render = 0;
+       g.dirty = true;
+     }

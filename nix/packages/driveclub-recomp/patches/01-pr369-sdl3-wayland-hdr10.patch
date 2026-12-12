@@ -1,0 +1,61 @@
+diff --git a/BUILDING.md b/BUILDING.md
+index cdd3f90..bf8f6d3 100644
+--- a/BUILDING.md
++++ b/BUILDING.md
+@@ -80,7 +80,7 @@ Ubuntu 24.04 or newer:
+       glslang-tools libx11-dev libxext-dev libxrandr-dev libxi-dev \
+       libxcursor-dev libxfixes-dev libxinerama-dev libxss-dev libxtst-dev \
+       libasound2-dev libpulse-dev libpipewire-0.3-dev \
+-      libxkbcommon-dev libudev-dev libdrm-dev \
++      libxkbcommon-dev libudev-dev libdrm-dev libwayland-dev wayland-protocols libdecor-0-dev \
+       nasm squashfs-tools
+ 
+ Ubuntu 24.04 has no `libsdl3-dev` or `libtsl-robin-map-dev`, and its Vulkan headers are older
+diff --git a/gpu/shim/window.cpp b/gpu/shim/window.cpp
+index a7bf151..e153de3 100644
+--- a/gpu/shim/window.cpp
++++ b/gpu/shim/window.cpp
+@@ -44,6 +44,7 @@ WindowSDL::WindowSDL(s32 width_, s32 height_, const char* title) : width{width_}
+     SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, height_);
+     SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_RESIZABLE_BOOLEAN, true);
+     SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_VULKAN_BOOLEAN, true);
++    SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_HIGH_PIXEL_DENSITY_BOOLEAN, true);
+     const char* fullscreen = std::getenv("BB_FULLSCREEN");
+     SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_FULLSCREEN_BOOLEAN, fullscreen && fullscreen[0] == '1');
+     base_title = title;
+diff --git a/packaging/appimage/fetch-deps.sh b/packaging/appimage/fetch-deps.sh
+index fb49ba7..93d2996 100644
+--- a/packaging/appimage/fetch-deps.sh
++++ b/packaging/appimage/fetch-deps.sh
+@@ -89,8 +89,8 @@ fi
+ # --- SDL3 with the audio backends the game needs ----------------------------------------------
+ # A static or audio-less SDL3 leaves the game silent; the AppImage bundles this build.
+ if [ ! -f "$deps/sdl3/lib/libSDL3.so.0" ]; then
+-    for header in alsa/asoundlib.h pulse/pulseaudio.h pipewire-0.3/pipewire/pipewire.h; do
+-        [ -f "/usr/include/$header" ] || echo "Note: /usr/include/$header is missing; SDL3 will be built without that audio backend." >&2
++    for header in alsa/asoundlib.h pulse/pulseaudio.h pipewire-0.3/pipewire/pipewire.h wayland-client.h libdecor-0/libdecor.h; do
++        [ -f "/usr/include/$header" ] || echo "Note: /usr/include/$header is missing; SDL3 will be built without that backend." >&2
+     done
+     src=$deps/src/SDL3-$sdl3_version
+     if [ ! -f "$src/CMakeLists.txt" ]; then
+@@ -104,7 +104,7 @@ if [ ! -f "$deps/sdl3/lib/libSDL3.so.0" ]; then
+         -DSDL_SHARED=ON -DSDL_STATIC=OFF \
+         -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF -DSDL_INSTALL_TESTS=OFF \
+         -DSDL_ALSA=ON -DSDL_PULSEAUDIO=ON -DSDL_PIPEWIRE=ON -DSDL_JACK=OFF -DSDL_SNDIO=OFF \
+-        -DSDL_WAYLAND=OFF -DSDL_WAYLAND_LIBDECOR=OFF >/dev/null
++        -DSDL_WAYLAND=ON -DSDL_WAYLAND_LIBDECOR=ON >/dev/null
+     cmake --build "$deps/src/sdl3-build" --parallel "$jobs"
+     cmake --install "$deps/src/sdl3-build"
+     echo "SDL3 $sdl3_version installed"
+diff --git a/tools/launcher_linux.cpp b/tools/launcher_linux.cpp
+index 5f4b352..811a7dc 100644
+--- a/tools/launcher_linux.cpp
++++ b/tools/launcher_linux.cpp
+@@ -3591,6 +3591,7 @@ int Run(int argc, char** argv) {
+     ImGui::Render();
+     SDL_SetRenderDrawColor(renderer, 16, 18, 22, 255);
+     SDL_RenderClear(renderer);
++    SDL_SetRenderScale(renderer, io.DisplayFramebufferScale.x, io.DisplayFramebufferScale.y);
+     ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(), renderer);
+     SDL_RenderPresent(renderer);
+   }

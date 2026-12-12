@@ -250,6 +250,8 @@ in
     wireguard-tools
     cifs-utils
     nfs-utils
+    # packages/driveclub-recomp
+    driveclub-recomp
   ];
 
   environment.persistence."/nix/persist/system".directories = [

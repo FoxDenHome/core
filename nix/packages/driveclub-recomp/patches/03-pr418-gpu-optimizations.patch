@@ -1,0 +1,928 @@
+diff --git a/gpu/CMakeLists.txt b/gpu/CMakeLists.txt
+index e596583..ee08409 100644
+--- a/gpu/CMakeLists.txt
++++ b/gpu/CMakeLists.txt
+@@ -134,6 +134,7 @@ add_host_shader(drive_motion.comp drive_motion_comp)
+ add_host_shader(dc_motion.comp dc_motion_comp)
+ add_host_shader(drive_aa_copy.comp drive_aa_copy_comp)
+ add_host_shader(taa_sharpen.comp drive_aa_sharpen_comp HALF_INPUT=1)
++add_host_shader(taa_sharpen.comp drive_aa_sharpen_hdr11_comp HALF_INPUT=1 HDR11_OUTPUT=1)
+ add_host_shader(upscale_merge.comp upscale_merge_comp)
+ add_host_shader(upscale_reactive.comp upscale_reactive_comp)
+ add_host_shader(neural_prepare.comp neural_prepare_comp)
+diff --git a/gpu/shadps4/shader_recompiler/backend/spirv/emit_spirv_floating_point.cpp b/gpu/shadps4/shader_recompiler/backend/spirv/emit_spirv_floating_point.cpp
+index dbca880..fb92e24 100644
+--- a/gpu/shadps4/shader_recompiler/backend/spirv/emit_spirv_floating_point.cpp
++++ b/gpu/shadps4/shader_recompiler/backend/spirv/emit_spirv_floating_point.cpp
+@@ -8,7 +8,17 @@
+ namespace Shader::Backend::SPIRV {
+ 
+ Id Decorate(EmitContext& ctx, IR::Inst* inst, Id op) {
+-    ctx.Decorate(op, spv::Decoration::NoContraction);
++    // Keep NoContraction on geometry-producing stages (Vertex/Tess/Geometry) so depth-prepass and
++    // color-pass positions remain invariant, while allowing Fragment and Compute shaders to fuse
++    // FMul + FAdd into FFMA. BB_SPIRV_NO_FMA=1 restores global NoContraction.
++    static const bool force_no_contraction = [] {
++        const char* env = std::getenv("BB_SPIRV_NO_FMA");
++        return env && env[0] == '1';
++    }();
++    if (force_no_contraction ||
++        (ctx.sw_stage != SwStage::Fragment && ctx.sw_stage != SwStage::Compute)) {
++        ctx.Decorate(op, spv::Decoration::NoContraction);
++    }
+     return op;
+ }
+ 
+diff --git a/gpu/shadps4/shader_recompiler/frontend/translate/vector_alu.cpp b/gpu/shadps4/shader_recompiler/frontend/translate/vector_alu.cpp
+index 511c592..9f79d5a 100644
+--- a/gpu/shadps4/shader_recompiler/frontend/translate/vector_alu.cpp
++++ b/gpu/shadps4/shader_recompiler/frontend/translate/vector_alu.cpp
+@@ -2040,7 +2040,23 @@ void Translator::SetCarryOut(const GcnInst& inst, const IR::U1& carry) {
+ // [src_vgprno, src_vgprno + max_m0]. Same for dst regs we may write back to
+ 
+ IR::F32 Translator::LegacyMul(const IR::F32& a, const IR::F32& b) {
+-    // DX9 rules, 0.0 * x = 0.0
++    // DX9 rules: 0.0 * x = 0.0, also for x = Inf or NaN.
++    auto is_finite_nonzero = [](const IR::F32& v) {
++        if (!v.IsImmediate()) {
++            return false;
++        }
++        const float f = v.F32();
++        return f != 0.0f && std::isfinite(f);
++    };
++    if ((a.IsImmediate() && a.F32() == 0.0f) || (b.IsImmediate() && b.F32() == 0.0f)) {
++        return ir.Imm32(0.0f);
++    }
++    // x * x, or finite_nonzero * x, can never hit 0 * Inf or 0 * NaN: IEEE FPMul is bit-exact
++    // and allows downstream FFMA fusion.
++    if ((a.TryInst() && a.TryInst() == b.TryInst()) || is_finite_nonzero(a) ||
++        is_finite_nonzero(b)) {
++        return ir.FPMul(a, b);
++    }
+     const IR::F32 zero{ir.Imm32(0.0f)};
+     const IR::U1 either_zero{ir.LogicalOr(ir.FPEqual(a, zero), ir.FPEqual(b, zero))};
+     return IR::F32{ir.Select(either_zero, zero, ir.FPMul(a, b))};
+diff --git a/gpu/shadps4/video_core/host_shaders/dc_motion.comp b/gpu/shadps4/video_core/host_shaders/dc_motion.comp
+index 896071a..34d71af 100644
+--- a/gpu/shadps4/video_core/host_shaders/dc_motion.comp
++++ b/gpu/shadps4/video_core/host_shaders/dc_motion.comp
+@@ -16,8 +16,6 @@ layout(binding = 2, std430) readonly buffer Objects { uint object_data[]; };
+ layout(binding = 3) uniform texture2D gbuffer_tex; // RGBA8; alpha * 255, low 6 bits: object
+ layout(binding = 4) uniform texture2D depth_tex;   // D32, reversed (1 = near)
+ layout(binding = 5, rg16f) uniform writeonly image2D motion_img;
+-// The depth as it is now, for frame generation (the game may reuse its target).
+-layout(binding = 6, r32f) uniform writeonly image2D depth_copy_img;
+ 
+ layout(push_constant) uniform Constants {
+     vec2 size;      // pixels
+@@ -45,10 +43,8 @@ void main() {
+     }
+     // Depth was rasterised through a shifted viewport: the unjittered position, and no jitter
+     // in the motion vectors.
+-    const vec2 uv = (vec2(pixel) + 0.5) / size - jitter / size;
++    const vec2 uv = (vec2(pixel) + 0.5 - jitter) / size;
+     const float depth = texelFetch(depth_tex, pixel, 0).r;
+-    // Frame generation takes 0 at the near plane: with the infinite far plane, 1 - depth.
+-    imageStore(depth_copy_img, pixel, vec4(1.0 - depth));
+     const uint object = uint(texelFetch(gbuffer_tex, pixel, 0).a * 255.0 + 0.5) & 63u;
+ 
+     const float ray_x = (Fr(76u) * uv.x + Fr(78u)) * Fr(94u) + Fr(92u);
+@@ -65,30 +61,16 @@ void main() {
+     const float view_y = z * ray_y;
+     const float view_w = sky ? 0.0 : 1.0;
+ 
+-    // Camera / static world motion (object 0)
+-    const vec4 cam_col_x = Row(16u), cam_col_y = Row(20u), cam_col_z = Row(24u),
+-               cam_col_w = Row(28u);
+-    const vec4 cam_clip = view_x * cam_col_x + view_y * cam_col_y - z * cam_col_z + view_w * cam_col_w;
+-    vec2 cam_motion = vec2(0.0);
+-    if (cam_clip.w > 1e-5) {
+-        const vec2 prev_cam_uv =
+-            vec2(Ca(100u), Ca(101u)) * cam_clip.xy / cam_clip.w + vec2(Ca(102u), Ca(103u));
+-        cam_motion = (prev_cam_uv - uv) * size;
+-    }
+-
+-    vec2 motion = cam_motion;
+-    if (object > 0u && !sky) {
+-        const uint base = object * 48u;
+-        const vec4 col_x = Row(base + 16u), col_y = Row(base + 20u), col_z = Row(base + 24u),
+-                   col_w = Row(base + 28u);
+-        const vec4 prev_clip = view_x * col_x + view_y * col_y - z * col_z + col_w;
+-        if (prev_clip.w > 1e-5) {
+-            const vec2 prev_uv =
+-                vec2(Ca(100u), Ca(101u)) * prev_clip.xy / prev_clip.w + vec2(Ca(102u), Ca(103u));
+-            motion = (prev_uv - uv) * size;
+-        } else {
+-            motion = vec2(0.0);
+-        }
++    // Single transform lookup: object 0 for static world/sky, object * 48 for moving vehicles.
++    const uint base = (!sky && object > 0u) ? (object * 48u) : 0u;
++    const vec4 col_x = Row(base + 16u), col_y = Row(base + 20u), col_z = Row(base + 24u),
++               col_w = Row(base + 28u);
++    const vec4 prev_clip = view_x * col_x + view_y * col_y - z * col_z + view_w * col_w;
++    vec2 motion = vec2(0.0);
++    if (prev_clip.w > 1e-5) {
++        const vec2 prev_uv =
++            vec2(Ca(100u), Ca(101u)) * prev_clip.xy / prev_clip.w + vec2(Ca(102u), Ca(103u));
++        motion = (prev_uv - uv) * size;
+     }
+ 
+     if (any(isnan(motion)) || any(isinf(motion))) {
+diff --git a/gpu/shadps4/video_core/host_shaders/taa_sharpen.comp b/gpu/shadps4/video_core/host_shaders/taa_sharpen.comp
+index 3623015..8709ccc 100644
+--- a/gpu/shadps4/video_core/host_shaders/taa_sharpen.comp
++++ b/gpu/shadps4/video_core/host_shaders/taa_sharpen.comp
+@@ -16,7 +16,9 @@ const vec3 max_float = vec3(128.0);
+ layout(binding = 0, rgba32f) uniform readonly image2D resolved_img;
+ const vec3 max_float = vec3(65024.0, 65024.0, 64512.0);
+ #endif
+-#ifdef LDR_OUTPUT
++#ifdef HDR11_OUTPUT
++layout(binding = 1, r11f_g11f_b10f) uniform writeonly image2D result_img;
++#elif defined(LDR_OUTPUT)
+ layout(binding = 1, rgba8) uniform writeonly image2D result_img;
+ #else
+ layout(binding = 1, rgba16f) uniform writeonly image2D result_img;
+@@ -27,6 +29,9 @@ layout(push_constant) uniform Params {
+     float pad;
+     vec2 jitter;
+ };
++shared vec3 s_raw[12][12];
++shared vec4 s_in[9][9];
++ivec2 g_tile_base;
+ #else
+ layout(push_constant) uniform Params { float strength; };
+ #endif
+@@ -36,6 +41,12 @@ layout(push_constant) uniform Params { float strength; };
+ #define FSR_RCAS_F 1
+ #define FSR_RCAS_DENOISE 1
+ float color_scale;
++#ifdef HALF_INPUT
++AF4 FsrRcasLoadF(ASU2 p) {
++    ivec2 lp = clamp(ivec2(p) - g_tile_base, ivec2(0), ivec2(11));
++    return vec4(s_raw[lp.y][lp.x] / color_scale, 1.0);
++}
++#else
+ vec3 loadColor(ivec2 p) {
+     vec3 c = imageLoad(resolved_img, clamp(p, ivec2(0), imageSize(resolved_img)-1)).rgb;
+     if (any(isnan(c)) || any(isinf(c))) {
+@@ -44,28 +55,73 @@ vec3 loadColor(ivec2 p) {
+     return clamp(c, vec3(0.0), max_float);
+ }
+ AF4 FsrRcasLoadF(ASU2 p) { return vec4(loadColor(p) / color_scale, 1); }
++#endif
+ void FsrRcasInputF(inout AF1 r, inout AF1 g, inout AF1 b) {}
+ #include "fsr/ffx_fsr1.h"
+ void main() {
+     ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+-    if (any(greaterThanEqual(p, imageSize(result_img)))) return;
+-    vec3 center = loadColor(p);
++    ivec2 out_size_i = imageSize(result_img);
+     float amount = clamp(strength, 0.0, 2.0);
+ 
+ #ifdef HALF_INPUT
+-    vec3 left   = loadColor(p + ivec2(-1,  0));
+-    vec3 right  = loadColor(p + ivec2( 1,  0));
+-    vec3 top    = loadColor(p + ivec2( 0, -1));
+-    vec3 bottom = loadColor(p + ivec2( 0,  1));
+-    vec3 tl     = loadColor(p + ivec2(-1, -1));
+-    vec3 tr     = loadColor(p + ivec2( 1, -1));
+-    vec3 bl     = loadColor(p + ivec2(-1,  1));
+-    vec3 br     = loadColor(p + ivec2( 1,  1));
++    g_tile_base = ivec2(gl_WorkGroupID.xy) * 8 - ivec2(2);
++    ivec2 raw_max = imageSize(resolved_img) - ivec2(1);
++    ivec2 in_size_i = textureSize(input_color_tex, 0);
++    ivec2 in_max_coord = in_size_i - ivec2(1);
++    bool same_res = (in_size_i == out_size_i);
++    uint lid = gl_LocalInvocationID.y * 8u + gl_LocalInvocationID.x;
++
++    // Cooperatively load the 12x12 tile of DLSS output (8x8 + 2px halo) into LDS.
++    // Cuts RGBA16F global imageLoads from 18/pixel down to 2.25/pixel and sanitizes once.
++    for (uint idx = lid; idx < 144u; idx += 64u) {
++        uint ty = idx / 12u;
++        uint tx = idx - ty * 12u;
++        ivec2 sp = clamp(g_tile_base + ivec2(int(tx), int(ty)), ivec2(0), raw_max);
++        vec3 c = imageLoad(resolved_img, sp).rgb;
++        if (any(isnan(c)) || any(isinf(c))) {
++            c = vec3(0.0);
++        }
++        s_raw[ty][tx] = clamp(c, vec3(0.0), max_float);
++    }
+ 
+-    vec3 top2    = loadColor(p + ivec2( 0, -2));
+-    vec3 bottom2 = loadColor(p + ivec2( 0,  2));
+-    vec3 left2   = loadColor(p + ivec2(-2,  0));
+-    vec3 right2  = loadColor(p + ivec2( 2,  0));
++    // In native AA (DLAA), the 2x2 jittered bilinear stencil spans a 9x9 tile per 8x8 group.
++    ivec2 jitter_floor = ivec2(floor(jitter));
++    ivec2 in_tile_base = ivec2(gl_WorkGroupID.xy) * 8 + jitter_floor;
++    if (same_res) {
++        for (uint idx = lid; idx < 81u; idx += 64u) {
++            uint ty = idx / 9u;
++            uint tx = idx - ty * 9u;
++            ivec2 sp = clamp(in_tile_base + ivec2(int(tx), int(ty)), ivec2(0), in_max_coord);
++            vec3 ic = texelFetch(input_color_tex, sp, 0).rgb;
++            if (any(isnan(ic)) || any(isinf(ic))) {
++                ic = vec3(0.0);
++            } else {
++                ic = clamp(ic, vec3(0.0), max_float);
++            }
++            uint obj = uint(texelFetch(gbuffer_tex, sp, 0).a * 255.0 + 0.5) & 63u;
++            s_in[ty][tx] = vec4(ic, float(obj));
++        }
++    }
++    barrier();
++
++    if (any(greaterThanEqual(p, out_size_i))) return;
++
++    int lx = int(gl_LocalInvocationID.x) + 2;
++    int ly = int(gl_LocalInvocationID.y) + 2;
++    vec3 center  = s_raw[ly][lx];
++    vec3 left    = s_raw[ly][lx - 1];
++    vec3 right   = s_raw[ly][lx + 1];
++    vec3 top     = s_raw[ly - 1][lx];
++    vec3 bottom  = s_raw[ly + 1][lx];
++    vec3 tl      = s_raw[ly - 1][lx - 1];
++    vec3 tr      = s_raw[ly - 1][lx + 1];
++    vec3 bl      = s_raw[ly + 1][lx - 1];
++    vec3 br      = s_raw[ly + 1][lx + 1];
++
++    vec3 top2    = s_raw[ly - 2][lx];
++    vec3 bottom2 = s_raw[ly + 2][lx];
++    vec3 left2   = s_raw[ly][lx - 2];
++    vec3 right2  = s_raw[ly][lx + 2];
+ 
+     // Fast 8-neighbor partial sort for isolated point fireflies
+     vec3 p0_hi = max(left, right), p0_lo = min(left, right);
+@@ -92,34 +148,49 @@ void main() {
+     // By querying the G-buffer object ID (0 = road/track/environment, >0 = vehicle), we strictly
+     // prevent bright vehicle chassis samples from contaminating the ground-truth ceiling of the
+     // road surface and its contact shadow, while preserving HDR highlight headroom on the vehicle.
+-    vec2 out_size = vec2(imageSize(result_img));
+-    vec2 in_size = vec2(textureSize(input_color_tex, 0));
+-    vec2 in_uv = (vec2(p) + 0.5) / out_size;
+-    vec2 in_pos = in_uv * in_size - 0.5 + jitter;
+-    ivec2 in_max_coord = ivec2(in_size) - 1;
+-
+-    ivec2 b00 = ivec2(floor(in_pos));
+-    vec2 f = clamp(in_pos - vec2(b00), vec2(0.0), vec2(1.0));
+-
+-    ivec2 p00 = clamp(b00, ivec2(0), in_max_coord);
+-    ivec2 p10 = clamp(b00 + ivec2(1, 0), ivec2(0), in_max_coord);
+-    ivec2 p01 = clamp(b00 + ivec2(0, 1), ivec2(0), in_max_coord);
+-    ivec2 p11 = clamp(b00 + ivec2(1, 1), ivec2(0), in_max_coord);
+-
+-    uint obj00 = uint(texelFetch(gbuffer_tex, p00, 0).a * 255.0 + 0.5) & 63u;
+-    uint obj10 = uint(texelFetch(gbuffer_tex, p10, 0).a * 255.0 + 0.5) & 63u;
+-    uint obj01 = uint(texelFetch(gbuffer_tex, p01, 0).a * 255.0 + 0.5) & 63u;
+-    uint obj11 = uint(texelFetch(gbuffer_tex, p11, 0).a * 255.0 + 0.5) & 63u;
+-
+-    vec3 c00 = clamp(texelFetch(input_color_tex, p00, 0).rgb, vec3(0.0), max_float);
+-    vec3 c10 = clamp(texelFetch(input_color_tex, p10, 0).rgb, vec3(0.0), max_float);
+-    vec3 c01 = clamp(texelFetch(input_color_tex, p01, 0).rgb, vec3(0.0), max_float);
+-    vec3 c11 = clamp(texelFetch(input_color_tex, p11, 0).rgb, vec3(0.0), max_float);
+-
+-    if (any(isnan(c00)) || any(isinf(c00))) c00 = vec3(0.0);
+-    if (any(isnan(c10)) || any(isinf(c10))) c10 = vec3(0.0);
+-    if (any(isnan(c01)) || any(isinf(c01))) c01 = vec3(0.0);
+-    if (any(isnan(c11)) || any(isinf(c11))) c11 = vec3(0.0);
++    vec2 f;
++    uint obj00, obj10, obj01, obj11;
++    vec3 c00, c10, c01, c11;
++    if (same_res) {
++        f = clamp(jitter - vec2(jitter_floor), vec2(0.0), vec2(1.0));
++        int ilx = int(gl_LocalInvocationID.x);
++        int ily = int(gl_LocalInvocationID.y);
++        vec4 s00 = s_in[ily][ilx];
++        vec4 s10 = s_in[ily][ilx + 1];
++        vec4 s01 = s_in[ily + 1][ilx];
++        vec4 s11 = s_in[ily + 1][ilx + 1];
++        c00 = s00.rgb; obj00 = uint(s00.a);
++        c10 = s10.rgb; obj10 = uint(s10.a);
++        c01 = s01.rgb; obj01 = uint(s01.a);
++        c11 = s11.rgb; obj11 = uint(s11.a);
++    } else {
++        vec2 out_size = vec2(out_size_i);
++        vec2 in_size = vec2(in_size_i);
++        vec2 in_uv = (vec2(p) + 0.5) / out_size;
++        vec2 in_pos = in_uv * in_size - 0.5 + jitter;
++        ivec2 b00 = ivec2(floor(in_pos));
++        f = clamp(in_pos - vec2(b00), vec2(0.0), vec2(1.0));
++
++        ivec2 p00 = clamp(b00, ivec2(0), in_max_coord);
++        ivec2 p10 = clamp(b00 + ivec2(1, 0), ivec2(0), in_max_coord);
++        ivec2 p01 = clamp(b00 + ivec2(0, 1), ivec2(0), in_max_coord);
++        ivec2 p11 = clamp(b00 + ivec2(1, 1), ivec2(0), in_max_coord);
++
++        obj00 = uint(texelFetch(gbuffer_tex, p00, 0).a * 255.0 + 0.5) & 63u;
++        obj10 = uint(texelFetch(gbuffer_tex, p10, 0).a * 255.0 + 0.5) & 63u;
++        obj01 = uint(texelFetch(gbuffer_tex, p01, 0).a * 255.0 + 0.5) & 63u;
++        obj11 = uint(texelFetch(gbuffer_tex, p11, 0).a * 255.0 + 0.5) & 63u;
++
++        c00 = clamp(texelFetch(input_color_tex, p00, 0).rgb, vec3(0.0), max_float);
++        c10 = clamp(texelFetch(input_color_tex, p10, 0).rgb, vec3(0.0), max_float);
++        c01 = clamp(texelFetch(input_color_tex, p01, 0).rgb, vec3(0.0), max_float);
++        c11 = clamp(texelFetch(input_color_tex, p11, 0).rgb, vec3(0.0), max_float);
++
++        if (any(isnan(c00)) || any(isinf(c00))) c00 = vec3(0.0);
++        if (any(isnan(c10)) || any(isinf(c10))) c10 = vec3(0.0);
++        if (any(isnan(c01)) || any(isinf(c01))) c01 = vec3(0.0);
++        if (any(isnan(c11)) || any(isinf(c11))) c11 = vec3(0.0);
++    }
+ 
+     float w00 = (1.0 - f.x) * (1.0 - f.y);
+     float w10 = f.x * (1.0 - f.y);
+@@ -217,6 +288,8 @@ void main() {
+     out_color = clamp(out_color, vec3(0.0), max_float);
+     imageStore(result_img, p, vec4(out_color, 1.0));
+ #else
++    if (any(greaterThanEqual(p, out_size_i))) return;
++    vec3 center = loadColor(p);
+     if (amount <= 1e-4) {
+         imageStore(result_img, p, vec4(center, 1.0));
+         return;
+diff --git a/gpu/shadps4/video_core/renderer_vulkan/vk_drive_aa.cpp b/gpu/shadps4/video_core/renderer_vulkan/vk_drive_aa.cpp
+index db0f389..3c91d21 100644
+--- a/gpu/shadps4/video_core/renderer_vulkan/vk_drive_aa.cpp
++++ b/gpu/shadps4/video_core/renderer_vulkan/vk_drive_aa.cpp
+@@ -18,8 +18,10 @@
+ #include "ffx_vk_portable.h"
+ #include "video_core/host_shaders/drive_aa_copy_comp.h"
+ #include "video_core/host_shaders/drive_aa_sharpen_comp.h"
++#include "video_core/host_shaders/drive_aa_sharpen_hdr11_comp.h"
+ #include "video_core/host_shaders/dc_motion_comp.h"
+ #include "video_core/renderer_vulkan/vk_dlss.h"
++#include "video_core/renderer_vulkan/vk_gpu_profiler.h"
+ #include "bbport_neural_settings.h"
+ #include "video_core/renderer_vulkan/vk_drive_motion.h"
+ #include "video_core/renderer_vulkan/vk_camera_motion.h"
+@@ -605,7 +607,17 @@ void DriveAA::CreatePipeline() {
+             }));
+     device.destroyShaderModule(sharpen_module);
+ 
+-    const std::array<vk::DescriptorSetLayoutBinding, 7> dc_bindings = {{
++    const auto sharpen_hdr11_module = CompileSPV(DRIVE_AA_SHARPEN_HDR11_COMP, device);
++    sharpen_hdr11_pipeline = Check(device.createComputePipelineUnique(
++        {}, vk::ComputePipelineCreateInfo{
++                .stage = {.stage = vk::ShaderStageFlagBits::eCompute,
++                          .module = sharpen_hdr11_module,
++                          .pName = "main"},
++                .layout = *sharpen_pipeline_layout,
++            }));
++    device.destroyShaderModule(sharpen_hdr11_module);
++
++    const std::array<vk::DescriptorSetLayoutBinding, 6> dc_bindings = {{
+         {.binding = 0,
+          .descriptorType = vk::DescriptorType::eStorageBuffer,
+          .descriptorCount = 1,
+@@ -630,10 +642,6 @@ void DriveAA::CreatePipeline() {
+          .descriptorType = vk::DescriptorType::eStorageImage,
+          .descriptorCount = 1,
+          .stageFlags = vk::ShaderStageFlagBits::eCompute},
+-        {.binding = 6,
+-         .descriptorType = vk::DescriptorType::eStorageImage,
+-         .descriptorCount = 1,
+-         .stageFlags = vk::ShaderStageFlagBits::eCompute},
+     }};
+     dc_motion_desc_layout = Check(device.createDescriptorSetLayoutUnique({
+         .flags = vk::DescriptorSetLayoutCreateFlagBits::ePushDescriptorKHR,
+@@ -671,7 +679,6 @@ bool DriveAA::EnsureResources(u32 w, u32 h, u32 ow, u32 oh, bool dlss) {
+     for (auto& slot : swizzled_views) {
+         slot.second.reset();
+     }
+-    depth_copy_view.reset();
+     if (context) {
+         ffxVkPortableUpscaleContextDestroy(context);
+         context = nullptr;
+@@ -762,8 +769,6 @@ bool DriveAA::EnsureResources(u32 w, u32 h, u32 ow, u32 oh, bool dlss) {
+          vk::ImageUsageFlagBits::eStorage | vk::ImageUsageFlagBits::eSampled |
+              vk::ImageUsageFlagBits::eTransferSrc,
+          ow, oh);
+-    make(depth_copy_image, depth_copy_view, vk::Format::eR32Sfloat,
+-         vk::ImageUsageFlagBits::eStorage | vk::ImageUsageFlagBits::eSampled, w, h);
+     if (dlss) {
+         make(raw_image, raw_view, vk::Format::eR16G16B16A16Sfloat,
+              vk::ImageUsageFlagBits::eStorage | vk::ImageUsageFlagBits::eSampled, ow, oh);
+@@ -780,6 +785,23 @@ bool DriveAA::EnsureResources(u32 w, u32 h, u32 ow, u32 oh, bool dlss) {
+     return true;
+ }
+ 
++bool DriveAA::WillReplaceTaa(VideoCore::ImageId color_id, VideoCore::ImageId depth_id,
++                             VideoCore::ImageId output_id, bool dc_ok) const {
++    if (!Active() || !color_id || !depth_id || !output_id) {
++        return false;
++    }
++    if (!dc_ok && !motion.Ready()) {
++        return false;
++    }
++    const auto& color = texture_cache.GetImage(color_id);
++    const auto& depth = texture_cache.GetImage(depth_id);
++    const auto& output = texture_cache.GetImage(output_id);
++    const u32 w = color.info.size.width, h = color.info.size.height;
++    return depth.info.size.width == w && depth.info.size.height == h &&
++           output.info.size.width == w && output.info.size.height == h &&
++           bool(output.usage_flags & vk::ImageUsageFlagBits::eStorage);
++}
++
+ void DriveAA::OnTaa(VideoCore::ImageId color_id, VideoCore::ImageId depth_id,
+                     VideoCore::ImageId output_id, VideoCore::ImageId gbuffer_id,
+                     const DcInputs* dc_inputs) {
+@@ -993,13 +1015,18 @@ void DriveAA::Reconstruct(VideoCore::ImageId color_id, VideoCore::ImageId depth_
+                                ? View(depth, depth.info.pixel_format, vk::ImageAspectFlagBits::eStencil)
+                                : depth_view;
+ 
++    const auto mark_aa = [&](u64 key, const char* label) {
++        if (auto* profiler = GpuProfiler::Get(); profiler && profiler->Records(&scheduler)) {
++            profiler->MarkDirect(cmdbuf, key, [=] { return std::string{label}; });
++        }
++    };
++    mark_aa(0xD4AA0001ull, "drive_aa: motion");
++
+     vk::ImageView gbuffer_view{};
+     if (has_dc_inputs && current_gbuffer_id) {
+         auto& gbuffer = texture_cache.GetImage(current_gbuffer_id);
+         const auto gbuffer_format = gbuffer.info.pixel_format;
+         gbuffer_view = View(gbuffer, gbuffer_format, vk::ImageAspectFlagBits::eColor);
+-        barrier(vk::Image(depth_copy_image), vk::ImageLayout::eUndefined, all, vk::AccessFlagBits2::eNone,
+-                vk::PipelineStageFlagBits2::eComputeShader, vk::AccessFlagBits2::eShaderWrite);
+ 
+         const vk::DescriptorBufferInfo buf0_info{
+             current_dc_inputs.buffers[0].buffer,
+@@ -1028,12 +1055,8 @@ void DriveAA::Reconstruct(VideoCore::ImageId color_id, VideoCore::ImageId depth_
+             .imageView = *motion_view,
+             .imageLayout = vk::ImageLayout::eGeneral,
+         };
+-        const vk::DescriptorImageInfo depth_copy_desc_info{
+-            .imageView = *depth_copy_view,
+-            .imageLayout = vk::ImageLayout::eGeneral,
+-        };
+ 
+-        const std::array<vk::WriteDescriptorSet, 7> writes = {{
++        const std::array<vk::WriteDescriptorSet, 6> writes = {{
+             {.dstBinding = 0,
+              .descriptorCount = 1,
+              .descriptorType = vk::DescriptorType::eStorageBuffer,
+@@ -1058,10 +1081,6 @@ void DriveAA::Reconstruct(VideoCore::ImageId color_id, VideoCore::ImageId depth_
+              .descriptorCount = 1,
+              .descriptorType = vk::DescriptorType::eStorageImage,
+              .pImageInfo = &motion_desc_info},
+-            {.dstBinding = 6,
+-             .descriptorCount = 1,
+-             .descriptorType = vk::DescriptorType::eStorageImage,
+-             .pImageInfo = &depth_copy_desc_info},
+         }};
+         const struct {
+             float size_x, size_y;
+@@ -1083,9 +1102,6 @@ void DriveAA::Reconstruct(VideoCore::ImageId color_id, VideoCore::ImageId depth_
+         cmdbuf.pushConstants(*dc_motion_pipeline_layout, vk::ShaderStageFlagBits::eCompute, 0,
+                              sizeof(dc_push), &dc_push);
+         cmdbuf.dispatch((w + 7) / 8, (h + 7) / 8, 1);
+-        barrier(vk::Image(depth_copy_image), vk::ImageLayout::eGeneral,
+-                vk::PipelineStageFlagBits2::eComputeShader, vk::AccessFlagBits2::eShaderWrite, all,
+-                vk::AccessFlagBits2::eShaderRead);
+     } else if (dlss && camera_motion.Ready()) {
+         camera_motion.RecordMotion(cmdbuf, depth_view, *motion_view, w, h, color_view);
+     } else {
+@@ -1176,6 +1192,7 @@ void DriveAA::Reconstruct(VideoCore::ImageId color_id, VideoCore::ImageId depth_
+                            ? -1.0f
+                            : 1.0f;
+     if (dlss) {
++        mark_aa(0xD4AA0002ull, "drive_aa: dlss");
+         bool ok = true;
+         if (new_feature) {
+             ok = dlss->CreateFeature(cmdbuf, dlss_desc);
+@@ -1207,6 +1224,7 @@ void DriveAA::Reconstruct(VideoCore::ImageId color_id, VideoCore::ImageId depth_
+         }
+         dispatched = true;
+     } else if (want_amd) {
++        mark_aa(0xD4AA0003ull, "drive_aa: fsr");
+         if (!amd_ffx) {
+             amd_ffx = std::make_unique<AmdFfxUpscaler>(instance, scheduler);
+         }
+@@ -1289,6 +1307,7 @@ void DriveAA::Reconstruct(VideoCore::ImageId color_id, VideoCore::ImageId depth_
+         }
+         dispatched = true;
+     } else {
++        mark_aa(0xD4AA0003ull, "drive_aa: fsr");
+         FfxVkPortableUpscaleDispatchInfo info{};
+         info.structSize = sizeof(info);
+         info.commandBuffer = cmdbuf;
+@@ -1357,12 +1376,24 @@ void DriveAA::Reconstruct(VideoCore::ImageId color_id, VideoCore::ImageId depth_
+     last_run = std::chrono::steady_clock::now();
+     BbSettings::Get().aa_running = true;
+ 
++    // Native DLAA with neural rendering off: fuse drive_aa_copy into taa_sharpen by writing
++    // directly to the game's B10G11R11 output (eliminates 132.7 MB RGBA16F round-trip + barrier).
++    const bool neural_on = BbNeural::Snapshot().enabled;
++    const bool fused_direct_output = dlss_sanitize && !upscale && output && !neural_on &&
++                                     sharpen_hdr11_pipeline;
++
+     if (dlss_sanitize) {
++        mark_aa(fused_direct_output ? 0xD4AA0005ull : 0xD4AA0004ull,
++                fused_direct_output ? "drive_aa: sharpen+copy (fused)" : "drive_aa: sharpen");
+         barrier(vk::Image(raw_image), vk::ImageLayout::eGeneral, all, rw,
+                 vk::PipelineStageFlagBits2::eComputeShader, vk::AccessFlagBits2::eShaderRead);
++        const vk::ImageView target_view =
++            fused_direct_output ? View(*output, vk::Format::eB10G11R11UfloatPack32,
++                                       vk::ImageAspectFlagBits::eColor)
++                                : *result_view;
+         const vk::DescriptorImageInfo raw_info{.imageView = *raw_view,
+                                                .imageLayout = vk::ImageLayout::eGeneral};
+-        const vk::DescriptorImageInfo result_info{.imageView = *result_view,
++        const vk::DescriptorImageInfo result_info{.imageView = target_view,
+                                                   .imageLayout = vk::ImageLayout::eGeneral};
+         const vk::DescriptorImageInfo input_color_info{.imageView = color_view,
+                                                        .imageLayout = vk::ImageLayout::eGeneral};
+@@ -1400,11 +1431,22 @@ void DriveAA::Reconstruct(VideoCore::ImageId color_id, VideoCore::ImageId depth_
+             .jitter_x = frame_jitter[0],
+             .jitter_y = frame_jitter[1],
+         };
+-        cmdbuf.bindPipeline(vk::PipelineBindPoint::eCompute, *sharpen_pipeline);
++        cmdbuf.bindPipeline(vk::PipelineBindPoint::eCompute,
++                            fused_direct_output ? *sharpen_hdr11_pipeline : *sharpen_pipeline);
+         cmdbuf.pushDescriptorSetKHR(vk::PipelineBindPoint::eCompute, *sharpen_pipeline_layout, 0, writes);
+         cmdbuf.pushConstants(*sharpen_pipeline_layout, vk::ShaderStageFlagBits::eCompute, 0,
+                              sizeof(sharpen_push), &sharpen_push);
+         cmdbuf.dispatch((ow + 7) / 8, (oh + 7) / 8, 1);
++        if (fused_direct_output) {
++            const vk::MemoryBarrier2 done{
++                .srcStageMask = vk::PipelineStageFlagBits2::eComputeShader,
++                .srcAccessMask = vk::AccessFlagBits2::eShaderWrite,
++                .dstStageMask = vk::PipelineStageFlagBits2::eAllCommands,
++                .dstAccessMask = vk::AccessFlagBits2::eShaderRead | vk::AccessFlagBits2::eShaderWrite,
++            };
++            cmdbuf.pipelineBarrier2({.memoryBarrierCount = 1, .pMemoryBarriers = &done});
++            return;
++        }
+         barrier(vk::Image(result_image), vk::ImageLayout::eGeneral,
+                 vk::PipelineStageFlagBits2::eComputeShader, vk::AccessFlagBits2::eShaderWrite, all, rw);
+     }
+@@ -1438,6 +1480,7 @@ void DriveAA::Reconstruct(VideoCore::ImageId color_id, VideoCore::ImageId depth_
+         return;
+     }
+     // The reconstructed picture replaces what the game's pass wrote.
++    mark_aa(0xD4AA0006ull, "drive_aa: copy");
+     const auto out_view = View(*output, vk::Format::eB10G11R11UfloatPack32,
+                                vk::ImageAspectFlagBits::eColor);
+     barrier(vk::Image(result_image), vk::ImageLayout::eGeneral, all, rw,
+diff --git a/gpu/shadps4/video_core/renderer_vulkan/vk_drive_aa.h b/gpu/shadps4/video_core/renderer_vulkan/vk_drive_aa.h
+index e64c64e..162f727 100644
+--- a/gpu/shadps4/video_core/renderer_vulkan/vk_drive_aa.h
++++ b/gpu/shadps4/video_core/renderer_vulkan/vk_drive_aa.h
+@@ -76,6 +76,11 @@ public:
+         float tan_half_fov_y = 0.0f;
+     };
+ 
++    /// Returns true if OnTaa will completely replace `output` (so the game's TAA dispatch can be skipped
++    /// when it produces no extra masks or buffer writes).
++    [[nodiscard]] bool WillReplaceTaa(VideoCore::ImageId color, VideoCore::ImageId depth,
++                                      VideoCore::ImageId output, bool has_dc_inputs) const;
++
+     void OnTaa(VideoCore::ImageId color, VideoCore::ImageId depth, VideoCore::ImageId output,
+                VideoCore::ImageId gbuffer = {}, const DcInputs* dc_inputs = nullptr);
+ 
+@@ -164,13 +169,13 @@ private:
+     vk::UniqueDescriptorSetLayout sharpen_desc_layout;
+     vk::UniquePipelineLayout sharpen_pipeline_layout;
+     vk::UniquePipeline sharpen_pipeline;
++    /// Direct R11G11B10F output variant: fuses drive_aa_copy into taa_sharpen for native DLAA.
++    vk::UniquePipeline sharpen_hdr11_pipeline;
+     /// Views of the result with the swizzles the game samples it with (Redirect).
+     std::array<std::pair<vk::ComponentMapping, vk::UniqueImageView>, 4> swizzled_views{};
+     vk::UniqueDescriptorSetLayout copy_desc_layout;
+     vk::UniquePipelineLayout copy_pipeline_layout;
+     vk::UniquePipeline copy_pipeline;
+-    VideoCore::UniqueImage depth_copy_image;
+-    vk::UniqueImageView depth_copy_view;
+     vk::UniqueDescriptorSetLayout dc_motion_desc_layout;
+     vk::UniquePipelineLayout dc_motion_pipeline_layout;
+     vk::UniquePipeline dc_motion_pipeline;
+diff --git a/gpu/shadps4/video_core/renderer_vulkan/vk_gpu_profiler.cpp b/gpu/shadps4/video_core/renderer_vulkan/vk_gpu_profiler.cpp
+index 38e442a..0921c2d 100644
+--- a/gpu/shadps4/video_core/renderer_vulkan/vk_gpu_profiler.cpp
++++ b/gpu/shadps4/video_core/renderer_vulkan/vk_gpu_profiler.cpp
+@@ -49,6 +49,16 @@ void GpuProfiler::WriteTimestamp(u64 key) {
+     });
+ }
+ 
++void GpuProfiler::WriteTimestampDirect(vk::CommandBuffer cmdbuf, u64 key) {
++    if (used[slice] + 1 >= SliceQueries) {
++        return;
++    }
++    const u32 query = slice * SliceQueries + used[slice]++;
++    keys[slice].push_back(key);
++    current = key;
++    cmdbuf.writeTimestamp2(vk::PipelineStageFlagBits2::eAllCommands, *pool, query);
++}
++
+ void GpuProfiler::BeginFrame() {
+     // Close the frame: one more timestamp without a label.
+     if (used[slice] > 0 && used[slice] < SliceQueries) {
+@@ -127,6 +137,7 @@ namespace Vulkan {
+ void GpuProfiler::Init(const Instance&, Scheduler&) {}
+ GpuProfiler::GpuProfiler(const Instance&, Scheduler& s) : device{}, scheduler{s} {}
+ void GpuProfiler::WriteTimestamp(u64) {}
++void GpuProfiler::WriteTimestampDirect(vk::CommandBuffer, u64) {}
+ void GpuProfiler::BeginFrame() {}
+ void GpuProfiler::Collect(u32) {}
+ void GpuProfiler::Print() {}
+diff --git a/gpu/shadps4/video_core/renderer_vulkan/vk_gpu_profiler.h b/gpu/shadps4/video_core/renderer_vulkan/vk_gpu_profiler.h
+index 380b73d..e8c7557 100644
+--- a/gpu/shadps4/video_core/renderer_vulkan/vk_gpu_profiler.h
++++ b/gpu/shadps4/video_core/renderer_vulkan/vk_gpu_profiler.h
+@@ -39,6 +39,15 @@ public:
+         WriteTimestamp(key);
+     }
+ 
++    /// Synchronous variant when the caller already holds the synced command buffer.
++    template <typename Describe>
++    void MarkDirect(vk::CommandBuffer cmdbuf, u64 key, Describe&& describe) {
++        if (!described.contains(key)) {
++            described.emplace(key, describe());
++        }
++        WriteTimestampDirect(cmdbuf, key);
++    }
++
+     /// The label of the open segment, for Resume after a nested segment (transfers).
+     [[nodiscard]] u64 Current() const noexcept {
+         return current;
+@@ -59,6 +68,7 @@ public:
+ private:
+     GpuProfiler(const Instance& instance, Scheduler& scheduler);
+     void WriteTimestamp(u64 key);
++    void WriteTimestampDirect(vk::CommandBuffer cmdbuf, u64 key);
+     void Collect(u32 slice);
+     void Print();
+ 
+diff --git a/gpu/shadps4/video_core/renderer_vulkan/vk_pipeline_cache.cpp b/gpu/shadps4/video_core/renderer_vulkan/vk_pipeline_cache.cpp
+index c1f4c49..bf7a3ff 100644
+--- a/gpu/shadps4/video_core/renderer_vulkan/vk_pipeline_cache.cpp
++++ b/gpu/shadps4/video_core/renderer_vulkan/vk_pipeline_cache.cpp
+@@ -333,15 +333,23 @@ PipelineCache::PipelineCache(const Instance& instance_, Scheduler& scheduler_,
+             instance_.IsAmdShaderExplicitVertexParameterSupported(),
+         .supports_fragment_shader_barycentric = instance_.IsFragmentShaderBarycentricSupported(),
+         .supports_shader_subgroup_clock = instance_.IsShaderSubgroupClockSupported(),
+-        .needs_manual_interpolation = instance.IsFragmentShaderBarycentricSupported() &&
+-                                      instance.GetDriverID() == vk::DriverId::eNvidiaProprietary,
+-        // bbport: older NVIDIA (Pascal) has no barycentrics; BB_INTERP_INT_FIX=0/1 overrides.
++        // Use hardware fixed-function interpolation + integer-interpolation fix on NVIDIA instead
++        // of software PerVertexKHR interpolation (avoids ~32 ALU ops + 3x attribute registers per
++        // vec4). BB_MANUAL_INTERP=1 restores software barycentric interpolation.
++        .needs_manual_interpolation = [&] {
++            const char* env = std::getenv("BB_MANUAL_INTERP");
++            return env && env[0] == '1' && instance.IsFragmentShaderBarycentricSupported() &&
++                   instance.GetDriverID() == vk::DriverId::eNvidiaProprietary;
++        }(),
++        // bbport: BB_INTERP_INT_FIX=0/1 overrides.
+         .needs_integer_interpolation_fix = [&] {
+             if (const char* env = std::getenv("BB_INTERP_INT_FIX")) {
+                 return env[0] == '1';
+             }
+-            return !instance.IsFragmentShaderBarycentricSupported() &&
+-                   instance.GetDriverID() == vk::DriverId::eNvidiaProprietary;
++            const char* manual = std::getenv("BB_MANUAL_INTERP");
++            const bool manual_on = manual && manual[0] == '1' &&
++                                   instance.IsFragmentShaderBarycentricSupported();
++            return !manual_on && instance.GetDriverID() == vk::DriverId::eNvidiaProprietary;
+         }(),
+         // The game shares workgroup memory between the 64 lanes of a wave without barriers, which holds on
+         // the console because they run in lockstep. A host compiler is free to reorder those loads and stores
+diff --git a/gpu/shadps4/video_core/renderer_vulkan/vk_pipeline_serialization.cpp b/gpu/shadps4/video_core/renderer_vulkan/vk_pipeline_serialization.cpp
+index eedce3f..07e0a0a 100644
+--- a/gpu/shadps4/video_core/renderer_vulkan/vk_pipeline_serialization.cpp
++++ b/gpu/shadps4/video_core/renderer_vulkan/vk_pipeline_serialization.cpp
+@@ -24,15 +24,20 @@ static u32 ShaderBinaryVersion() {
+         const char* lds = std::getenv("BB_LDS_BOUNDS");
+         const char* wide = std::getenv("BB_WIDE_LOADS");
+         const char* motion_log = std::getenv("BB_MOTION_SELECT_LOG");
++        const char* no_fma = std::getenv("BB_SPIRV_NO_FMA");
++        const char* manual_interp = std::getenv("BB_MANUAL_INTERP");
+         // 82: four-phase convex repeat sampling without the coarsest-mip mean/gain.
+         // 83: vehicle motion vectors for DLSS (the motion shaders changed).
+-        return (83u << 16) +
++        // 84: Fragment/Compute FFMA contraction, HW interpolation on NVIDIA, LegacyMul fast-path.
++        return (84u << 16) +
+                (BbSettings::Get().startup_texture_repetition ? 1024u : 0u) +
+                (nan && std::atoi(nan) != 0 ? 1u : 0u) +
+                (undef && std::atoi(undef) != 0 ? 2u : 0u) +
+                (motion_log && motion_log[0] == '1' ? 4u : 0u) +
+                (lds && lds[0] == '0' ? 8u : 0u) +
+                (std::getenv("DR_NO_WAVE_FIX") ? 16u : 0u) +
++               (no_fma && no_fma[0] == '1' ? 32u : 0u) +
++               (manual_interp && manual_interp[0] == '1' ? 64u : 0u) +
+                (!wide || !wide[0] || wide[0] == '1' ? 512u : 0u);
+     }();
+     return version;
+diff --git a/gpu/shadps4/video_core/renderer_vulkan/vk_rasterizer.cpp b/gpu/shadps4/video_core/renderer_vulkan/vk_rasterizer.cpp
+index 8ff14be..fbc0993 100644
+--- a/gpu/shadps4/video_core/renderer_vulkan/vk_rasterizer.cpp
++++ b/gpu/shadps4/video_core/renderer_vulkan/vk_rasterizer.cpp
+@@ -2061,28 +2061,52 @@ void Rasterizer::DispatchRecord(const ComputePipeline* pipeline) {
+         runtime.FlushBarriers();
+     }
+ 
+-    scheduler.EndRendering();
+-    mark();
+-    pipeline->BindResources(set_writes, push_data);
++    static const bool skip_dead_taa_enabled = [] {
++        const char* env = std::getenv("BB_SKIP_DEAD_TAA");
++        return !(env && env[0] == '0');
++    }();
+ 
+-    const vk::Pipeline handle = pipeline->Handle();
+-    const u32 dim_x = cs_program.dim_x, dim_y = cs_program.dim_y, dim_z = cs_program.dim_z;
+-    const vk::Buffer crumb_handle = BB_DIAGNOSTICS && BbRecent::crumb ? crumb_buffer->Handle() : vk::Buffer{};
+-    const u32 crumb = BB_DIAGNOSTICS ? BbRecent::next.load(std::memory_order_relaxed) + 1 : 0;
+-    BbRecent::Dispatch(cs.pgm_hash, dim_x, dim_y, dim_z);
+-    if (FrameCapture::Active()) {
+-        FrameCapture::Dispatch(cs.pgm_hash, dim_x, dim_y, dim_z);
+-    }
+-    scheduler.Record([=](vk::CommandBuffer cmdbuf) {
+-        cmdbuf.bindPipeline(vk::PipelineBindPoint::eCompute, handle);
+-        cmdbuf.dispatch(dim_x, dim_y, dim_z);
+-        if (crumb_handle) {
+-            cmdbuf.writeBufferMarkerAMD(vk::PipelineStageFlagBits::eTopOfPipe, crumb_handle, 0, crumb);
++    // Dead TAA history copy: when DriveAA replaced a maskless 6-image TAA dispatch this frame,
++    // the immediate history-copy dispatch writes only to the game's TAA history buffers that are
++    // read solely by that skipped TAA shader.
++    if (skip_dead_taa_enabled && dead_taa_output && drive_aa->Active() &&
++        bound_images.size() == 4 && cs.images.size() == 4 &&
++        std::ranges::none_of(cs.buffers, [](const auto& b) { return b.is_written; })) {
++        bool reads_out = false;
++        bool writes_hist_color = false;
++        bool writes_hist_depth = false;
++        bool writes_other = false;
++        for (u32 i = 0; i < 4; ++i) {
++            const auto id = bound_images[i];
++            if (cs.images[i].is_written) {
++                if (id == dead_taa_hist_color) {
++                    writes_hist_color = true;
++                } else if (id == dead_taa_hist_depth) {
++                    writes_hist_depth = true;
++                } else {
++                    writes_other = true;
++                }
++            } else if (id == dead_taa_output) {
++                reads_out = true;
++            }
+         }
+-    });
+-    DebugState.IncDispatch();
++        if (reads_out && writes_hist_color && writes_hist_depth && !writes_other) {
++            dead_taa_output = {};
++            dead_taa_hist_color = {};
++            dead_taa_hist_depth = {};
++            ResetBindings(true);
++            return;
++        }
++    }
+ 
+-    // The game's temporal anti-aliasing pass: FSR or DLSS replaces its result.
++    // Detect the game's temporal anti-aliasing pass BEFORE dispatching it: when image_count == 6
++    // (racing, no menu/fade masks written) and no other image or SSBO is written, DriveAA replaces
++    // 100% of bound_images[out] without reading it, so the game's own TAA dispatch is dead work.
++    bool matched_taa = false;
++    bool skip_game_taa = false;
++    u32 taa_out = 0;
++    bool taa_dc_ok = false;
++    DriveAA::DcInputs taa_dc_inputs{};
+     if (drive_aa->Active() && fg_depth) {
+         const auto format = [&](u32 i) {
+             return texture_cache.GetImage(bound_images[i]).info.pixel_format;
+@@ -2095,7 +2119,7 @@ void Rasterizer::DispatchRecord(const ComputePipeline* pipeline) {
+             format(image_count - 1) == vk::Format::eR32Sfloat) {
+             // Menu cameras use one or two R8 masks before the HDR result. The
+             // eight-image variant appears across pre-race camera fade transitions.
+-            // Keep the game's dispatch so it still produces masks for later passes.
++            // Keep the game's dispatch when masks are present so later passes get them.
+             const bool one_mask = image_count == 7;
+             const bool two_masks = image_count == 8;
+             const bool valid_mask = image_count == 6 ||
+@@ -2108,45 +2132,90 @@ void Rasterizer::DispatchRecord(const ComputePipeline* pipeline) {
+             const u32 out = two_masks ? 5 : one_mask ? 4 :
+                 cs.images[3].is_written ? 3 : cs.images[4].is_written ? 4 : 0;
+             if (valid_mask && out && cs.images[out].is_written && format(out) == hdr) {
+-                DriveAA::DcInputs dc_inputs{};
+-                bool dc_ok = false;
++                matched_taa = true;
++                taa_out = out;
+                 if (cs.buffers.size() >= 3 &&
+                     !cs.buffers[0].IsSpecial() && !cs.buffers[1].IsSpecial() && !cs.buffers[2].IsSpecial()) {
+                     const u64 alignment = instance.StorageMinAlignment();
+-                    dc_ok = true;
++                    taa_dc_ok = true;
+                     for (u32 b = 0; b < 3; ++b) {
+                         const auto sharp = cs.buffers[b].GetSharp(cs);
+                         const VAddr addr = sharp.base_address;
+                         const u32 size = sharp.GetSize();
+                         if (!addr || !size) {
+-                            dc_ok = false;
++                            taa_dc_ok = false;
+                             break;
+                         }
+                         auto [buf, offset] = buffer_cache.ObtainBuffer(addr, size, false);
+                         if (!buf) {
+-                            dc_ok = false;
++                            taa_dc_ok = false;
+                             break;
+                         }
+                         const u64 offset_aligned = Common::AlignDown(offset, alignment);
+                         const u64 adjust = offset - offset_aligned;
+-                        dc_inputs.buffers[b] = {
++                        taa_dc_inputs.buffers[b] = {
+                             .buffer = buf->Handle(),
+                             .offset = offset_aligned,
+                             .size = size + adjust,
+                         };
+-                        dc_inputs.dword_offsets[b] = static_cast<u32>(adjust / 4);
++                        taa_dc_inputs.dword_offsets[b] = static_cast<u32>(adjust / 4);
+                     }
+-                    if (dc_ok && memory->IsValidGpuMapping(cs.buffers[0].GetSharp(cs).base_address, 0)) {
++                    if (taa_dc_ok && memory->IsValidGpuMapping(cs.buffers[0].GetSharp(cs).base_address, 0)) {
+                         const auto* f0 = reinterpret_cast<const float*>(cs.buffers[0].GetSharp(cs).base_address);
+-                        dc_inputs.tan_half_fov_y = f0[93];
++                        taa_dc_inputs.tan_half_fov_y = f0[93];
++                    }
++                }
++                if (skip_dead_taa_enabled && image_count == 6 &&
++                    std::ranges::none_of(cs.buffers, [](const auto& b) { return b.is_written; })) {
++                    bool only_out_written = true;
++                    for (u32 i = 0; i < image_count; ++i) {
++                        if (i != out && cs.images[i].is_written) {
++                            only_out_written = false;
++                            break;
++                        }
++                    }
++                    if (only_out_written &&
++                        drive_aa->WillReplaceTaa(bound_images[0], fg_depth, bound_images[out], taa_dc_ok)) {
++                        skip_game_taa = true;
+                     }
+                 }
+-                drive_aa->OnTaa(bound_images[0], fg_depth, bound_images[out], bound_images[1],
+-                                dc_ok ? &dc_inputs : nullptr);
+             }
+         }
+     }
+ 
++    scheduler.EndRendering();
++    if (!skip_game_taa) {
++        mark();
++        pipeline->BindResources(set_writes, push_data);
++
++        const vk::Pipeline handle = pipeline->Handle();
++        const u32 dim_x = cs_program.dim_x, dim_y = cs_program.dim_y, dim_z = cs_program.dim_z;
++        const vk::Buffer crumb_handle = BB_DIAGNOSTICS && BbRecent::crumb ? crumb_buffer->Handle() : vk::Buffer{};
++        const u32 crumb = BB_DIAGNOSTICS ? BbRecent::next.load(std::memory_order_relaxed) + 1 : 0;
++        BbRecent::Dispatch(cs.pgm_hash, dim_x, dim_y, dim_z);
++        if (FrameCapture::Active()) {
++            FrameCapture::Dispatch(cs.pgm_hash, dim_x, dim_y, dim_z);
++        }
++        scheduler.Record([=](vk::CommandBuffer cmdbuf) {
++            cmdbuf.bindPipeline(vk::PipelineBindPoint::eCompute, handle);
++            cmdbuf.dispatch(dim_x, dim_y, dim_z);
++            if (crumb_handle) {
++                cmdbuf.writeBufferMarkerAMD(vk::PipelineStageFlagBits::eTopOfPipe, crumb_handle, 0, crumb);
++            }
++        });
++        DebugState.IncDispatch();
++    }
++
++    if (matched_taa) {
++        drive_aa->OnTaa(bound_images[0], fg_depth, bound_images[taa_out], bound_images[1],
++                        taa_dc_ok ? &taa_dc_inputs : nullptr);
++        if (skip_game_taa) {
++            dead_taa_output = bound_images[taa_out];
++            dead_taa_hist_color = bound_images[taa_out == 3 ? 4 : 3];
++            dead_taa_hist_depth = bound_images[5];
++        }
++    }
++
+     ResetBindings(true);
+     scheduler.KickRecording();
+ }
+@@ -5017,6 +5086,9 @@ void Rasterizer::MarkPass(const GraphicsPipeline* pipeline, const RenderState& s
+ }
+ 
+ void Rasterizer::NoteFrameStart() {
++    dead_taa_output = {};
++    dead_taa_hist_color = {};
++    dead_taa_hist_depth = {};
+     if (auto* profiler = GpuProfiler::Get()) {
+         profiler->BeginFrame();
+     }
+diff --git a/gpu/shadps4/video_core/renderer_vulkan/vk_rasterizer.h b/gpu/shadps4/video_core/renderer_vulkan/vk_rasterizer.h
+index 86922ec..5226307 100644
+--- a/gpu/shadps4/video_core/renderer_vulkan/vk_rasterizer.h
++++ b/gpu/shadps4/video_core/renderer_vulkan/vk_rasterizer.h
+@@ -442,6 +442,11 @@ private:
+     /// since other work (the UI starts: the picture before it is the HUD-less frame).
+     VideoCore::ImageId fg_depth{};
+     u64 fg_depth_area = 0;
++    /// Dead-TAA tracking: when DriveAA replaces a maskless 6-image TAA dispatch, the immediate
++    /// follow-up history copy (output+depth -> hist_color+hist_depth) is also dead work.
++    VideoCore::ImageId dead_taa_output{};
++    VideoCore::ImageId dead_taa_hist_color{};
++    VideoCore::ImageId dead_taa_hist_depth{};
+     /// HDR output: a 3D scene since the last display draw; the next display draw (the UI's first)
+     /// copies the display buffer first; the copies, one per display buffer.
+     bool hdr_scene = false, hdr_capture_next = false, hdr_capture_pending = false;
