@@ -1,7 +1,9 @@
 package modules
 
 import (
+	"encoding/json"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/FoxDenHome/core/dashboard/internal/promtext"
@@ -21,8 +23,12 @@ func rowsOf(st rack.State, title string) map[string]rack.Row {
 }
 
 func loadTinytime(t *testing.T) promtext.Metrics {
+	return loadTinytimeProm(t, "testdata/tinytime.prom")
+}
+
+func loadTinytimeProm(t *testing.T, path string) promtext.Metrics {
 	t.Helper()
-	f, err := os.Open("testdata/tinytime.prom")
+	f, err := os.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +41,7 @@ func loadTinytime(t *testing.T) promtext.Metrics {
 }
 
 func TestTinytimeState(t *testing.T) {
-	st := tinytimeState(loadTinytime(t))
+	st := tinytimeState(loadTinytime(t), nil)
 	if st.Status != rack.StatusOK {
 		t.Errorf("status = %s", st.Status)
 	}
@@ -93,13 +99,138 @@ func TestTinytimeUnlocked(t *testing.T) {
 	} {
 		m[name][0].Value = v
 	}
-	st := tinytimeState(m)
+	st := tinytimeState(m, nil)
 	if st.Status != rack.StatusCrit {
 		t.Errorf("status = %s", st.Status)
 	}
 	// Not running before the first lock is expected, so only a warning.
 	if r := rowsOf(st, "PTP")["Grandmaster running"]; r.Status != rack.StatusWarn {
 		t.Errorf("PTP = %+v", r)
+	}
+}
+
+// loadTinytimeStatus is firmware with /status: its metrics and its JSON,
+// both from the same (host-built) firmware.
+func loadTinytimeStatus(t *testing.T) (promtext.Metrics, *tinytimeStatus) {
+	t.Helper()
+	m := loadTinytimeProm(t, "testdata/tinytime-status.prom")
+	raw, err := os.ReadFile("testdata/tinytime-status.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s tinytimeStatus
+	if err := json.Unmarshal(raw, &s); err != nil {
+		t.Fatal(err)
+	}
+	return m, &s
+}
+
+func TestTinytimeStatusDetail(t *testing.T) {
+	m, s := loadTinytimeStatus(t)
+	st := tinytimeState(m, s)
+	if st.Status != rack.StatusOK {
+		for _, sec := range st.Sections {
+			for _, r := range sec.Rows {
+				if r.Status != "" && r.Status != rack.StatusOK && r.Status != rack.StatusOff {
+					t.Logf("%s / %s: %s (%s)", sec.Title, r.Key, r.Value, r.Status)
+				}
+			}
+		}
+		t.Errorf("status = %s", st.Status)
+	}
+	if st.Summary != "12/18 sats · ±35 ns" {
+		t.Errorf("summary = %q", st.Summary)
+	}
+
+	gnss := rowsOf(st, "GNSS")
+	for k, want := range map[string]string{
+		"Satellites":             "12 used / 18 visible",
+		"GPS":                    "7 used / 9 visible",
+		"GLONASS":                "2 used / 4 visible",
+		"SBAS":                   "0 used / 2 visible",
+		"TDOP":                   "0.78",
+		"Time accuracy estimate": "11 ns",
+		"PPS quantization error": "-4 ns",
+		"Antenna":                "ok, power on",
+		"Survey-in":              "done after 1d 0h, ±1.35 m",
+		"GPS leap seconds":       "18 s",
+	} {
+		if r := gnss[k]; r.Value != want {
+			t.Errorf("GNSS %s = %q, want %q", k, r.Value, want)
+		}
+	}
+
+	src := rowsOf(st, "Time sources")
+	if r := src["PPS (refclock)"]; r.Status != rack.StatusOK || !strings.HasPrefix(r.Value, "selected · offset -19 ns · σ 34 ns · reach 377") {
+		t.Errorf("PPS = %+v", r)
+	}
+	if r := src["NMEA (refclock)"]; r.Status != rack.StatusOK || !strings.Contains(r.Value, "delay 401.88 ms ±1.21 ms") {
+		t.Errorf("NMEA = %+v", r)
+	}
+
+	clients := rowsOf(st, "NTP clients")
+	if r := clients["10.2.1.2"]; r.Status != rack.StatusOK || r.Value != "v4 · 77 requests · every 1m · last 12s ago" {
+		t.Errorf("NTP client = %+v", r)
+	}
+	if r := clients["10.1.0.1"]; r.Status != rack.StatusOff || !strings.Contains(r.Value, "2 dropped") {
+		t.Errorf("idle NTP client = %+v", r)
+	}
+	if _, ok := clients["fd2c:f4cb:63be:1::1"]; !ok {
+		t.Errorf("IPv6 client missing: %+v", clients)
+	}
+
+	if r := rowsOf(st, "PTP clients")["7cc255.fffe.123456-1"]; r.Status != rack.StatusOK || !strings.HasPrefix(r.Value, "4880 delay requests") {
+		t.Errorf("PTP client = %+v", rowsOf(st, "PTP clients"))
+	}
+	ptp := rowsOf(st, "PTP")
+	if r := ptp["Clock class"]; r.Value != "6, locked to primary reference" {
+		t.Errorf("clock class = %+v", r)
+	}
+	if r := ptp["Time source"]; r.Value != "GNSS" {
+		t.Errorf("time source = %+v", r)
+	}
+
+	if len(st.Faceplate) != 2 || st.Faceplate[1].ID != "satellites" || !st.Faceplate[1].Internal {
+		t.Fatalf("faceplate = %+v", st.Faceplate)
+	}
+	sats := st.Faceplate[1].Slots
+	// 18 in view, 3 of them untracked.
+	if len(sats) != 15 || sats[0].Label != "G12" || sats[0].Status != rack.StatusOK || sats[len(sats)-1].Status != rack.StatusOff {
+		t.Errorf("satellite meters: %d, first %+v, last %+v", len(sats), sats[0], sats[len(sats)-1])
+	}
+	if led := st.FindSlot("pps"); led == nil || led.Value != "reach 377" {
+		t.Errorf("PPS LED = %+v", led)
+	}
+}
+
+func TestTinytimeStatusDegraded(t *testing.T) {
+	m, s := loadTinytimeStatus(t)
+	s.Clock.Locked = false
+	s.Clock.GoodSamples = 3
+	s.GNSS.Hardware.Antenna = "short"
+	stale := 120.0
+	s.GNSS.SatellitesAge = &stale
+	st := tinytimeState(m, s)
+	if st.Status != rack.StatusCrit {
+		t.Errorf("status = %s", st.Status)
+	}
+	if r := rowsOf(st, "Time sources")["PPS (refclock)"]; r.Status != rack.StatusWarn || !strings.HasPrefix(r.Value, "locking (3/10 samples within 1.0 µs)") {
+		t.Errorf("PPS = %+v", r)
+	}
+	if r := rowsOf(st, "GNSS")["Receiver detail"]; r.Status != rack.StatusWarn {
+		t.Errorf("stale satellites = %+v", r)
+	}
+	if len(st.Faceplate) != 1 {
+		t.Errorf("stale satellites still drawn")
+	}
+	if led := st.FindSlot("gps"); led.Status != rack.StatusCrit {
+		t.Errorf("GPS LED = %+v", led)
+	}
+}
+
+func TestOffsetSpark(t *testing.T) {
+	if got := offsetSpark([]float64{-20, 0, 20}); got != "▁▅█ -20 ns to 20 ns" {
+		t.Errorf("spark = %q", got)
 	}
 }
 

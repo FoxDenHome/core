@@ -1,0 +1,214 @@
+# HELP tinytime_build_info Firmware version
+# TYPE tinytime_build_info gauge
+tinytime_build_info{version="78bd4711bd8a"} 1
+# HELP tinytime_uptime_seconds Seconds since boot
+# TYPE tinytime_uptime_seconds gauge
+tinytime_uptime_seconds 4924.0791879999997
+# HELP tinytime_free_heap_bytes Free heap
+# TYPE tinytime_free_heap_bytes gauge
+tinytime_free_heap_bytes 512000
+# HELP tinytime_nmea_lines_total NMEA lines received
+# TYPE tinytime_nmea_lines_total counter
+tinytime_nmea_lines_total 68560
+# HELP tinytime_nmea_bad_checksum_total NMEA lines with a bad checksum
+# TYPE tinytime_nmea_bad_checksum_total counter
+tinytime_nmea_bad_checksum_total 0
+# HELP tinytime_gps_i2c_errors_total Failed I2C transfers to the GPS receiver
+# TYPE tinytime_gps_i2c_errors_total counter
+tinytime_gps_i2c_errors_total 0
+# HELP tinytime_gps_rmc_valid_total Valid RMC sentences
+# TYPE tinytime_gps_rmc_valid_total counter
+tinytime_gps_rmc_valid_total 4921
+# HELP tinytime_gps_fix 1 if the last RMC reported a valid fix
+# TYPE tinytime_gps_fix gauge
+tinytime_gps_fix 1
+# HELP tinytime_gps_fix_quality GGA fix quality
+# TYPE tinytime_gps_fix_quality gauge
+tinytime_gps_fix_quality 1
+# HELP tinytime_gps_satellites Satellites used, from GGA
+# TYPE tinytime_gps_satellites gauge
+tinytime_gps_satellites 12
+# HELP tinytime_gps_hdop Horizontal dilution of precision, from GGA
+# TYPE tinytime_gps_hdop gauge
+tinytime_gps_hdop 99.989997863769531
+# HELP tinytime_gps_satellites_visible Satellites in view, from UBX-NAV-SAT
+# TYPE tinytime_gps_satellites_visible gauge
+tinytime_gps_satellites_visible 18
+# HELP tinytime_gps_satellites_tracked Satellites with a signal
+# TYPE tinytime_gps_satellites_tracked gauge
+tinytime_gps_satellites_tracked 15
+# HELP tinytime_gps_used_cno_mean_dbhz Mean carrier-to-noise density of the satellites used
+# TYPE tinytime_gps_used_cno_mean_dbhz gauge
+tinytime_gps_used_cno_mean_dbhz 40.18181818181818
+# HELP tinytime_gps_constellation_satellites Satellites in view per constellation
+# TYPE tinytime_gps_constellation_satellites gauge
+tinytime_gps_constellation_satellites{gnss="GPS",used="true"} 7
+tinytime_gps_constellation_satellites{gnss="GPS",used="false"} 2
+tinytime_gps_constellation_satellites{gnss="SBAS",used="true"} 0
+tinytime_gps_constellation_satellites{gnss="SBAS",used="false"} 2
+tinytime_gps_constellation_satellites{gnss="Galileo",used="true"} 2
+tinytime_gps_constellation_satellites{gnss="Galileo",used="false"} 1
+tinytime_gps_constellation_satellites{gnss="GLONASS",used="true"} 2
+tinytime_gps_constellation_satellites{gnss="GLONASS",used="false"} 2
+# HELP tinytime_gps_dop Dilution of precision, from UBX-NAV-DOP
+# TYPE tinytime_gps_dop gauge
+tinytime_gps_dop{type="g"} 1.52
+tinytime_gps_dop{type="p"} 1.3100000000000001
+tinytime_gps_dop{type="t"} 0.78000000000000003
+tinytime_gps_dop{type="v"} 1.1000000000000001
+tinytime_gps_dop{type="h"} 0.70999999999999996
+# HELP tinytime_gps_time_accuracy_seconds Receiver's time accuracy estimate, from UBX-NAV-CLOCK
+# TYPE tinytime_gps_time_accuracy_seconds gauge
+tinytime_gps_time_accuracy_seconds 1.0999999999999999e-08
+# HELP tinytime_gps_clock_bias_seconds Receiver clock bias, from UBX-NAV-CLOCK
+# TYPE tinytime_gps_clock_bias_seconds gauge
+tinytime_gps_clock_bias_seconds 0.00051234499999999999
+# HELP tinytime_gps_clock_drift Receiver clock drift in s/s, from UBX-NAV-CLOCK
+# TYPE tinytime_gps_clock_drift gauge
+tinytime_gps_clock_drift -6.4000000000000004e-08
+# HELP tinytime_gps_pps_quantization_error_seconds Quantization error of the next PPS edge, from UBX-TIM-TP
+# TYPE tinytime_gps_pps_quantization_error_seconds gauge
+tinytime_gps_pps_quantization_error_seconds -4.2100000000000001e-09
+# HELP tinytime_gps_antenna_status Antenna status: 0 init, 1 unknown, 2 ok, 3 short, 4 open
+# TYPE tinytime_gps_antenna_status gauge
+tinytime_gps_antenna_status 2
+# HELP tinytime_gps_antenna_power Antenna power: 0 off, 1 on, 2 unknown
+# TYPE tinytime_gps_antenna_power gauge
+tinytime_gps_antenna_power 1
+# HELP tinytime_gps_jamming_state Jamming: 0 unknown, 1 ok, 2 warning, 3 critical
+# TYPE tinytime_gps_jamming_state gauge
+tinytime_gps_jamming_state 1
+# HELP tinytime_gps_jamming_indicator CW jamming indicator, 0 (none) to 255
+# TYPE tinytime_gps_jamming_indicator gauge
+tinytime_gps_jamming_indicator 9
+# HELP tinytime_gps_noise_per_ms Noise level from UBX-MON-HW
+# TYPE tinytime_gps_noise_per_ms gauge
+tinytime_gps_noise_per_ms 87
+# HELP tinytime_gps_agc_count AGC monitor, 0 to 8191
+# TYPE tinytime_gps_agc_count gauge
+tinytime_gps_agc_count 2953
+# HELP tinytime_gps_survey_active 1 while the receiver's survey-in runs
+# TYPE tinytime_gps_survey_active gauge
+tinytime_gps_survey_active 0
+# HELP tinytime_gps_survey_valid 1 once the survey-in position is valid
+# TYPE tinytime_gps_survey_valid gauge
+tinytime_gps_survey_valid 1
+# HELP tinytime_gps_leap_seconds GPS-UTC leap seconds, from UBX-NAV-TIMELS
+# TYPE tinytime_gps_leap_seconds gauge
+tinytime_gps_leap_seconds 18
+# HELP tinytime_pps_edges_total PPS edges seen
+# TYPE tinytime_pps_edges_total counter
+tinytime_pps_edges_total 4921
+# HELP tinytime_pps_matched_total PPS edges labelled with an RMC time and fed to the servo
+# TYPE tinytime_pps_matched_total counter
+tinytime_pps_matched_total 4921
+# HELP tinytime_clock_steps_total Times the PTP clock was stepped
+# TYPE tinytime_clock_steps_total counter
+tinytime_clock_steps_total 1
+# HELP tinytime_pps_present 1 if PPS edges are arriving
+# TYPE tinytime_pps_present gauge
+tinytime_pps_present 1
+# HELP tinytime_locked 1 if the PTP clock is locked to GPS
+# TYPE tinytime_locked gauge
+tinytime_locked 1
+# HELP tinytime_offset_seconds PTP clock minus GPS at the last PPS edge
+# TYPE tinytime_offset_seconds gauge
+tinytime_offset_seconds -1.9000000000000001e-08
+# HELP tinytime_frequency_ppb Frequency correction applied to the PTP clock
+# TYPE tinytime_frequency_ppb gauge
+tinytime_frequency_ppb 29363
+# HELP tinytime_read_window_seconds Width of the last PTP clock / capture timer pairing read
+# TYPE tinytime_read_window_seconds gauge
+tinytime_read_window_seconds 1.9e-06
+# HELP tinytime_pps_read_retries_total PTP clock / capture timer pairing reads retried for a wide window
+# TYPE tinytime_pps_read_retries_total counter
+tinytime_pps_read_retries_total 41
+# HELP tinytime_pps_reach PPS edges captured in the last 8 seconds, as a bit mask
+# TYPE tinytime_pps_reach gauge
+tinytime_pps_reach 255
+# HELP tinytime_nmea_reach RMC sentences in the last 8 seconds, as a bit mask
+# TYPE tinytime_nmea_reach gauge
+tinytime_nmea_reach 255
+# HELP tinytime_servo_drift_ppb PI servo's integral term: the oscillator's estimated error
+# TYPE tinytime_servo_drift_ppb gauge
+tinytime_servo_drift_ppb 29361.700000000001
+# HELP tinytime_offset_window_samples PPS offsets in the statistics window
+# TYPE tinytime_offset_window_samples gauge
+tinytime_offset_window_samples 64
+# HELP tinytime_offset_mean_seconds Mean PPS offset over the window
+# TYPE tinytime_offset_mean_seconds gauge
+tinytime_offset_mean_seconds -3.75e-10
+# HELP tinytime_offset_stddev_seconds Standard deviation of the PPS offset over the window
+# TYPE tinytime_offset_stddev_seconds gauge
+tinytime_offset_stddev_seconds 3.4200000000000002e-08
+# HELP tinytime_offset_rms_seconds RMS PPS offset over the window
+# TYPE tinytime_offset_rms_seconds gauge
+tinytime_offset_rms_seconds 3.5100000000000003e-08
+# HELP tinytime_offset_min_seconds Lowest PPS offset in the window
+# TYPE tinytime_offset_min_seconds gauge
+tinytime_offset_min_seconds -5.9999999999999995e-08
+# HELP tinytime_offset_max_seconds Highest PPS offset in the window
+# TYPE tinytime_offset_max_seconds gauge
+tinytime_offset_max_seconds 5.8999999999999999e-08
+# HELP tinytime_nmea_delay_seconds Mean delay from a PPS edge to the RMC labelling it
+# TYPE tinytime_nmea_delay_seconds gauge
+tinytime_nmea_delay_seconds 0.40187600000000001
+# HELP tinytime_ntp_requests_total NTP packets received
+# TYPE tinytime_ntp_requests_total counter
+tinytime_ntp_requests_total 95
+# HELP tinytime_ntp_replies_total NTP replies sent
+# TYPE tinytime_ntp_replies_total counter
+tinytime_ntp_replies_total 95
+# HELP tinytime_ntp_dropped_unsynced_total NTP requests dropped while not locked
+# TYPE tinytime_ntp_dropped_unsynced_total counter
+tinytime_ntp_dropped_unsynced_total 0
+# HELP tinytime_ntp_malformed_total NTP packets that were not valid client requests
+# TYPE tinytime_ntp_malformed_total counter
+tinytime_ntp_malformed_total 0
+# HELP tinytime_ntp_clients NTP clients seen in the last 1024 s (at most the table size)
+# TYPE tinytime_ntp_clients gauge
+tinytime_ntp_clients 2
+# HELP tinytime_ptp_running 1 if the PTP grandmaster is running
+# TYPE tinytime_ptp_running gauge
+tinytime_ptp_running 1
+# HELP tinytime_ptp_tx_messages_total PTP messages sent
+# TYPE tinytime_ptp_tx_messages_total counter
+tinytime_ptp_tx_messages_total{type="Sync"} 4900
+tinytime_ptp_tx_messages_total{type="Delay_Req"} 0
+tinytime_ptp_tx_messages_total{type="Follow_Up"} 4900
+tinytime_ptp_tx_messages_total{type="Delay_Resp"} 4880
+tinytime_ptp_tx_messages_total{type="Announce"} 2450
+# HELP tinytime_ptp_rx_messages_total PTP messages received in the domain
+# TYPE tinytime_ptp_rx_messages_total counter
+tinytime_ptp_rx_messages_total{type="Sync"} 0
+tinytime_ptp_rx_messages_total{type="Delay_Req"} 4880
+tinytime_ptp_rx_messages_total{type="Follow_Up"} 0
+tinytime_ptp_rx_messages_total{type="Delay_Resp"} 0
+tinytime_ptp_rx_messages_total{type="Announce"} 0
+# HELP tinytime_ptp_tx_errors_total PTP messages that failed to send
+# TYPE tinytime_ptp_tx_errors_total counter
+tinytime_ptp_tx_errors_total 0
+# HELP tinytime_ptp_restarts_total Times ptpd exited and was restarted
+# TYPE tinytime_ptp_restarts_total counter
+tinytime_ptp_restarts_total 0
+# HELP tinytime_ptp_clients PTP clients that sent a Delay_Req in the last 60 s
+# TYPE tinytime_ptp_clients gauge
+tinytime_ptp_clients 1
+# HELP tinytime_ptp_foreign_masters Other clocks that announced in the domain in the last 60 s
+# TYPE tinytime_ptp_foreign_masters gauge
+tinytime_ptp_foreign_masters 0
+# HELP tinytime_ptp_domain_number PTP domain
+# TYPE tinytime_ptp_domain_number gauge
+tinytime_ptp_domain_number 0
+# HELP tinytime_ptp_priority1 Announced priority1
+# TYPE tinytime_ptp_priority1 gauge
+tinytime_ptp_priority1 128
+# HELP tinytime_ptp_clock_class Announced clockClass
+# TYPE tinytime_ptp_clock_class gauge
+tinytime_ptp_clock_class 6
+# HELP tinytime_ptp_clock_accuracy Announced clockAccuracy
+# TYPE tinytime_ptp_clock_accuracy gauge
+tinytime_ptp_clock_accuracy 35
+# HELP tinytime_ptp_utc_offset_seconds Announced currentUtcOffset (TAI minus UTC)
+# TYPE tinytime_ptp_utc_offset_seconds gauge
+tinytime_ptp_utc_offset_seconds 37

@@ -8,7 +8,7 @@ It polls devices directly and has no Prometheus dependency, so it keeps working 
 |---|---|
 | SNMP v2c | UPS, ATS, switches, routers, tape library, NVR sensors and disk I/O |
 | node_exporter (`:9100`) | servers: load, memory, ZFS pools, disk inventory |
-| tinytime's `/metrics` (`:80`) | the GPS time server: GNSS, PPS lock, PTP clock offset, NTP and PTP |
+| tinytime's `/metrics` and `/status` (`:80`) | the GPS time server: GNSS and satellites, time sources, PTP clock offset, NTP and PTP clients |
 | smartctl_exporter (`:9633`) | disk health, on by default wherever node-exporter is |
 | UniFi Network API (local console) | PDU per-outlet power and switch PoE (their own SNMP has neither) |
 | UniFi Protect API (on the NVR) | NVR disks, RAID, recording and cameras |
@@ -135,7 +135,7 @@ The ATS is mounted at the back and all it adds is which feed is live, so it does
 
 ### Time servers
 
-The `tinytime` module reads the `tinytime_*` metrics of [FoxDen/tinytime](https://git.foxden.network/FoxDen/tinytime) (ESP32-P4 firmware that disciplines its PTP clock to GPS PPS and serves NTP and PTP from it) at `http://<address>/metrics`. It shows **GNSS**, **PTP clock** (lock, offset at the last PPS edge, frequency correction), **NTP** and **PTP** sections, and GPS, PPS, Lock and PTP LEDs on the faceplate. The PTP grandmaster only starts at the first lock, so it being down before then is a warning, not critical.
+The `tinytime` module reads the `tinytime_*` metrics of [FoxDen/tinytime](https://git.foxden.network/FoxDen/tinytime) (ESP32-P4 firmware that disciplines its PTP clock to GPS PPS and serves NTP and PTP from it) at `http://<address>/metrics`, and the detail that would be one Prometheus series per satellite or client from its JSON at `http://<address>/status` (options `metrics` and `status` override the URLs). It shows **GNSS** (fix, satellites per constellation, DOP, the receiver's time accuracy, PPS quantization error, antenna, jamming, survey-in, leap seconds), **Time sources** (PPS and NMEA like chrony's sources and sourcestats: state, offset, standard deviation, reach), **PTP clock** (lock, offset at the last PPS edge, RMS offset, recent offsets, frequency correction), **NTP** and **NTP clients**, **PTP** and **PTP clients** sections, GPS, PPS, Lock and PTP LEDs on the faceplate, and one signal meter per tracked satellite (used ones green; click one for elevation, azimuth, quality and health). Firmware without `/status` shows only what `/metrics` has. The PTP grandmaster only starts at the first lock, so it being down before then is a warning, not critical.
 
 ### Tape library
 

@@ -1,0 +1,433 @@
+{
+ "version": "78bd4711bd8a",
+ "uptime_s": 4924.079188,
+ "clock": {
+  "locked": true,
+  "pps_present": true,
+  "offset_ns": -19,
+  "freq_ppb": 29363,
+  "drift_ppb": 29361.7,
+  "good_samples": 10,
+  "lock_samples": 10,
+  "lock_threshold_ns": 1000,
+  "steps": 1,
+  "pps_edges": 4921,
+  "pps_matched": 4921,
+  "utc_tai_offset": 37
+ },
+ "sources": [
+  {
+   "name": "PPS",
+   "reach": 255,
+   "last_s": 0.412,
+   "samples": 64,
+   "last_ns": -19,
+   "mean_ns": -0.375,
+   "stddev_ns": 34.2,
+   "rms_ns": 35.1,
+   "min_ns": -60,
+   "max_ns": 59
+  },
+  {
+   "name": "NMEA",
+   "reach": 255,
+   "last_s": 0.009,
+   "samples": 64,
+   "last_ns": 402113000,
+   "mean_ns": 401876000,
+   "stddev_ns": 1210000,
+   "rms_ns": 401878000,
+   "min_ns": 399210000,
+   "max_ns": 404918000
+  }
+ ],
+ "history_ns": [
+  -60,
+  -23,
+  14,
+  51,
+  -33,
+  4,
+  41,
+  -43,
+  -6,
+  31,
+  -53,
+  -16,
+  21,
+  58,
+  -26,
+  11,
+  48,
+  -36,
+  1,
+  38,
+  -46,
+  -9,
+  28,
+  -56,
+  -19,
+  18,
+  55,
+  -29,
+  8,
+  45,
+  -39,
+  -2,
+  35,
+  -49,
+  -12,
+  25,
+  -59,
+  -22,
+  15,
+  52,
+  -32,
+  5,
+  42,
+  -42,
+  -5,
+  32,
+  -52,
+  -15,
+  22,
+  59,
+  -25,
+  12,
+  49,
+  -35,
+  2,
+  39,
+  -45,
+  -8,
+  29,
+  -55,
+  -18,
+  19,
+  56,
+  -19
+ ],
+ "gnss": {
+  "fix": true,
+  "fix_quality": 1,
+  "used": 12,
+  "dop": {
+   "age_s": 0.41,
+   "g": 1.52,
+   "p": 1.31,
+   "t": 0.78,
+   "v": 1.1,
+   "h": 0.71
+  },
+  "clock": {
+   "age_s": 0.41,
+   "bias_ns": 512345,
+   "drift_ns_per_s": -64,
+   "time_accuracy_ns": 11,
+   "freq_accuracy_ps_per_s": 210
+  },
+  "timepulse": {
+   "age_s": 0.41,
+   "qerr_ps": -4210
+  },
+  "hardware": {
+   "age_s": 5.4,
+   "antenna": "ok",
+   "antenna_power": "on",
+   "jamming": "ok",
+   "jamming_indicator": 9,
+   "noise_per_ms": 87,
+   "agc": 2953
+  },
+  "survey": {
+   "age_s": 2.4,
+   "active": false,
+   "valid": true,
+   "duration_s": 86400,
+   "observations": 86400,
+   "mean_variance_mm2": 1810000
+  },
+  "leap": {
+   "age_s": 8.4,
+   "valid": true,
+   "current": 18,
+   "event_valid": true,
+   "change": 0,
+   "time_to_event_s": 0
+  },
+  "satellites_age_s": 0.42,
+  "satellites": [
+   {
+    "gnss": "GPS",
+    "sv": 2,
+    "cno": 44,
+    "elev": 61,
+    "azim": 302,
+    "used": true,
+    "quality": 7,
+    "health": 1,
+    "pr_res_m": -2
+   },
+   {
+    "gnss": "GPS",
+    "sv": 5,
+    "cno": 41,
+    "elev": 38,
+    "azim": 58,
+    "used": true,
+    "quality": 7,
+    "health": 1,
+    "pr_res_m": -1.7
+   },
+   {
+    "gnss": "GPS",
+    "sv": 12,
+    "cno": 47,
+    "elev": 72,
+    "azim": 190,
+    "used": true,
+    "quality": 7,
+    "health": 1,
+    "pr_res_m": -1.4
+   },
+   {
+    "gnss": "GPS",
+    "sv": 13,
+    "cno": 0,
+    "elev": 4,
+    "azim": 331,
+    "used": false,
+    "quality": 1,
+    "health": 1,
+    "pr_res_m": -1.1
+   },
+   {
+    "gnss": "GPS",
+    "sv": 15,
+    "cno": 36,
+    "elev": 22,
+    "azim": 250,
+    "used": true,
+    "quality": 7,
+    "health": 1,
+    "pr_res_m": -0.8
+   },
+   {
+    "gnss": "GPS",
+    "sv": 18,
+    "cno": 39,
+    "elev": 45,
+    "azim": 121,
+    "used": true,
+    "quality": 7,
+    "health": 1,
+    "pr_res_m": -0.5
+   },
+   {
+    "gnss": "GPS",
+    "sv": 20,
+    "cno": 0,
+    "used": false,
+    "quality": 1,
+    "health": 1,
+    "pr_res_m": -0.2
+   },
+   {
+    "gnss": "GPS",
+    "sv": 25,
+    "cno": 43,
+    "elev": 55,
+    "azim": 92,
+    "used": true,
+    "quality": 7,
+    "health": 1,
+    "pr_res_m": 0.1
+   },
+   {
+    "gnss": "GPS",
+    "sv": 29,
+    "cno": 33,
+    "elev": 18,
+    "azim": 40,
+    "used": true,
+    "quality": 7,
+    "health": 1,
+    "pr_res_m": 0.4
+   },
+   {
+    "gnss": "SBAS",
+    "sv": 131,
+    "cno": 38,
+    "elev": 31,
+    "azim": 200,
+    "used": false,
+    "quality": 4,
+    "health": 1,
+    "pr_res_m": 0.7
+   },
+   {
+    "gnss": "SBAS",
+    "sv": 133,
+    "cno": 35,
+    "elev": 28,
+    "azim": 214,
+    "used": false,
+    "quality": 4,
+    "health": 1,
+    "pr_res_m": 1
+   },
+   {
+    "gnss": "Galileo",
+    "sv": 4,
+    "cno": 40,
+    "elev": 48,
+    "azim": 150,
+    "used": true,
+    "quality": 7,
+    "health": 1,
+    "pr_res_m": 1.3
+   },
+   {
+    "gnss": "Galileo",
+    "sv": 9,
+    "cno": 31,
+    "elev": 15,
+    "azim": 280,
+    "used": false,
+    "quality": 4,
+    "health": 1,
+    "pr_res_m": 1.6
+   },
+   {
+    "gnss": "Galileo",
+    "sv": 11,
+    "cno": 42,
+    "elev": 66,
+    "azim": 30,
+    "used": true,
+    "quality": 7,
+    "health": 1,
+    "pr_res_m": 1.9
+   },
+   {
+    "gnss": "GLONASS",
+    "sv": 65,
+    "cno": 37,
+    "elev": 40,
+    "azim": 80,
+    "used": true,
+    "quality": 7,
+    "health": 1,
+    "pr_res_m": 2.2
+   },
+   {
+    "gnss": "GLONASS",
+    "sv": 66,
+    "cno": 29,
+    "elev": 12,
+    "azim": 140,
+    "used": false,
+    "quality": 4,
+    "health": 1,
+    "pr_res_m": 2.5
+   },
+   {
+    "gnss": "GLONASS",
+    "sv": 72,
+    "cno": 0,
+    "elev": 3,
+    "azim": 10,
+    "used": false,
+    "quality": 1,
+    "health": 1,
+    "pr_res_m": 2.8
+   },
+   {
+    "gnss": "GLONASS",
+    "sv": 81,
+    "cno": 40,
+    "elev": 51,
+    "azim": 260,
+    "used": true,
+    "quality": 7,
+    "health": 1,
+    "pr_res_m": 3.1
+   }
+  ]
+ },
+ "ntp": {
+  "requests": 95,
+  "replies": 95,
+  "dropped_unsynced": 0,
+  "malformed": 0,
+  "max_clients": 64,
+  "clients": [
+   {
+    "addr": "10.2.1.2",
+    "version": 4,
+    "poll": 6,
+    "requests": 77,
+    "dropped": 0,
+    "first_s": 4800.0,
+    "last_s": 12.3
+   },
+   {
+    "addr": "fd2c:f4cb:63be:1::1",
+    "version": 4,
+    "poll": 10,
+    "requests": 16,
+    "dropped": 0,
+    "first_s": 4000.0,
+    "last_s": 301.0
+   },
+   {
+    "addr": "10.1.0.1",
+    "version": 3,
+    "poll": 6,
+    "requests": 2,
+    "dropped": 2,
+    "first_s": 4900.0,
+    "last_s": 4890.0
+   }
+  ]
+ },
+ "ptp": {
+  "running": true,
+  "domain": 0,
+  "priority1": 128,
+  "priority2": 128,
+  "clock_class": 6,
+  "clock_accuracy": 35,
+  "time_source": 32,
+  "sync_interval_ms": 1000,
+  "announce_interval_ms": 2000,
+  "utc_offset": 37,
+  "vlan": 2,
+  "tx": {
+   "sync": 4900,
+   "delay_req": 0,
+   "follow_up": 4900,
+   "delay_resp": 4880,
+   "announce": 2450
+  },
+  "rx": {
+   "sync": 0,
+   "delay_req": 4880,
+   "follow_up": 0,
+   "delay_resp": 0,
+   "announce": 0
+  },
+  "tx_errors": 0,
+  "restarts": 0,
+  "max_peers": 32,
+  "clients": [
+   {
+    "identity": "7cc255.fffe.123456",
+    "port": 1,
+    "delay_reqs": 4880,
+    "last_s": 0.6
+   }
+  ],
+  "masters": []
+ }
+}
