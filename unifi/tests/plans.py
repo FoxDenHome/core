@@ -87,6 +87,6 @@ def plan() -> dict[str, Any]:
         "vlans": [
             vlan("mgmt", 1),
             vlan("lan", 2),
-            vlan("retro", 7, ipv6=False),
+            vlan("retro", 51, ipv6=False),
         ],
     }

@@ -7,7 +7,8 @@ It polls devices directly and has no Prometheus dependency, so it keeps working 
 | Source | Used by |
 |---|---|
 | SNMP v2c | UPS, ATS, switches, routers, tape library, NVR sensors and disk I/O |
-| node_exporter (`:9100`) | servers: load, memory, ZFS pools, disk inventory; time servers: chrony, gpsd and ptp4l via the textfile collector |
+| node_exporter (`:9100`) | servers: load, memory, ZFS pools, disk inventory |
+| tinytime's `/metrics` (`:80`) | the GPS time server: GNSS, PPS lock, PTP clock offset, NTP and PTP |
 | smartctl_exporter (`:9633`) | disk health, on by default wherever node-exporter is |
 | UniFi Network API (local console) | PDU per-outlet power and switch PoE (their own SNMP has neither) |
 | UniFi Protect API (on the NVR) | NVR disks, RAID, recording and cameras |
@@ -50,7 +51,7 @@ The config places **module instances** in the rack. A module is a kind of hardwa
       "id": "shelf", "module": "shelf", "u": 12, "height": 2,
       "children": [              // devices sitting side by side on the shelf
         { "id": "islandfox", "module": "mini-pc", "address": "...", "width": 2 },
-        { "id": "ntpi", "module": "raspberry-pi", "address": "..." }
+        { "id": "tinytime", "module": "tinytime", "address": "..." }
       ]
     }
   ]
@@ -119,7 +120,7 @@ A device that can't meter itself can borrow readings from whatever feeds it. `po
   { "device": "pdu-rack", "slot": "3", "label": "PSU 1" },
   { "device": "pdu-rack", "slot": "4", "label": "PSU 2" }
 ] }
-{ "id": "ntpi", "power": [ { "device": "switch-rack", "slot": "0/12", "label": "PoE" } ] }
+{ "id": "tinytime", "power": [ { "device": "switch-rack", "slot": "0/12", "label": "PoE" } ] }
 ```
 
 The device gets a **Power** section with each feed and the total, and its draw is added to its summary. If one of several feeds is off, the device turns yellow, since it's running without its spare. The feeding outlet or port in turn shows what it powers. Readings are merged when the UI fetches the rack, so they're always the feeding device's latest.
@@ -134,7 +135,7 @@ The ATS is mounted at the back and all it adds is which feed is live, so it does
 
 ### Time servers
 
-A `server` whose node_exporter has `chrony_*` metrics gets **Time sync** and **Time sources** sections, and with `gpsd_*` metrics a **GNSS** section plus per-satellite signal meters. The faceplate shows GPS, sync and PPS LEDs. ntpi writes these with `chrony-stats.py` and `gpsd-stats.py` ([FoxDen/ntpi](https://git.foxden.network/FoxDen/ntpi)). Refclocks are judged by reach rather than chrony's state, since a `noselect` refclock always shows as unreachable.
+The `tinytime` module reads the `tinytime_*` metrics of [FoxDen/tinytime](https://git.foxden.network/FoxDen/tinytime) (ESP32-P4 firmware that disciplines its PTP clock to GPS PPS and serves NTP and PTP from it) at `http://<address>/metrics`. It shows **GNSS**, **PTP clock** (lock, offset at the last PPS edge, frequency correction), **NTP** and **PTP** sections, and GPS, PPS, Lock and PTP LEDs on the faceplate. The PTP grandmaster only starts at the first lock, so it being down before then is a warning, not critical.
 
 ### Tape library
 

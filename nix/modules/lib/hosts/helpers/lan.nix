@@ -13,7 +13,7 @@ let
     else
       [ ];
 
-  # Same as DHCP hands out: ntpi on LAN, then the gateway
+  # Same as DHCP hands out: tinytime on LAN, then the gateway
   mkTimeServers =
     vlan:
     if isNativeVLAN vlan then

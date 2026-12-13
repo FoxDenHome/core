@@ -31,7 +31,7 @@ let
         else
           null;
     };
-  # Not foxDen hosts; router (the UniFi console) is also in ssh.nix.
+  # Not a foxDen host: router (the UniFi console), also in ssh.nix.
   fixedHosts = [
     {
       name = "router";
@@ -39,13 +39,6 @@ let
       web = {
         url = "https://router.foxden.network";
         radius = false;
-      };
-    }
-    {
-      name = "ntpi";
-      kvm = {
-        host = "kvm-rack.foxden.network";
-        port = 3;
       };
     }
   ];

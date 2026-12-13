@@ -147,7 +147,7 @@
         "kind": "Panel",
         "spec": {
           "id": 11,
-          "title": "Sync frequency adjustment (absolute offset)",
+          "title": "Sync frequency adjustment",
           "description": "",
           "links": [],
           "data": {
@@ -166,59 +166,12 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "(avg(node_timex_frequency_adjustment_ratio{instance=\"ntpi.foxden.network:9100\"}) - 1) * 1e9",
-                        "legendFormat": "CLOCK_REALTIME <- GPS",
+                        "expr": "tinytime_frequency_ppb{instance=\"tinytime.foxden.network:80\"}",
+                        "legendFormat": "PHC <- GPS PPS",
                         "range": true
                       }
                     },
                     "refId": "B",
-                    "hidden": false
-                  }
-                },
-                {
-                  "kind": "PanelQuery",
-                  "spec": {
-                    "query": {
-                      "kind": "DataQuery",
-                      "group": "prometheus",
-                      "version": "v0",
-                      "datasource": {
-                        "name": "prometheus"
-                      },
-                      "spec": {
-                        "editorMode": "code",
-                        "expr": "avg(ptp4l_sync_frequency{instance=\"ntpi.foxden.network:9100\"})",
-                        "instant": false,
-                        "legendFormat": "eth0 <- GPS",
-                        "range": true
-                      }
-                    },
-                    "refId": "A",
-                    "hidden": false
-                  }
-                },
-                {
-                  "kind": "PanelQuery",
-                  "spec": {
-                    "query": {
-                      "kind": "DataQuery",
-                      "group": "prometheus",
-                      "version": "v0",
-                      "datasource": {
-                        "name": "prometheus"
-                      },
-                      "spec": {
-                        "disableTextWrap": false,
-                        "editorMode": "builder",
-                        "expr": "avg(node_thermal_zone_temp{instance=\"ntpi.foxden.network:9100\", zone=\"0\"})",
-                        "fullMetaSearch": false,
-                        "includeNullMetadata": true,
-                        "legendFormat": "CPU temperature",
-                        "range": true,
-                        "useBackend": false
-                      }
-                    },
-                    "refId": "C",
                     "hidden": false
                   }
                 }
@@ -302,18 +255,6 @@
                   {
                     "matcher": {
                       "id": "byFrameRefID",
-                      "options": "C"
-                    },
-                    "properties": [
-                      {
-                        "id": "unit",
-                        "value": "celsius"
-                      }
-                    ]
-                  },
-                  {
-                    "matcher": {
-                      "id": "byFrameRefID",
                       "options": "B"
                     },
                     "properties": [
@@ -333,7 +274,7 @@
         "kind": "Panel",
         "spec": {
           "id": 12,
-          "title": "PTP sync state",
+          "title": "GPS lock",
           "description": "",
           "links": [],
           "data": {
@@ -352,12 +293,75 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "avg without (slave) (ptp4l_sync_state{instance=\"ntpi.foxden.network:9100\"})",
-                        "legendFormat": " ",
+                        "expr": "tinytime_locked{instance=\"tinytime.foxden.network:80\"}",
+                        "legendFormat": "Locked",
                         "range": true
                       }
                     },
                     "refId": "A",
+                    "hidden": false
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "prometheus"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "tinytime_pps_present{instance=\"tinytime.foxden.network:80\"}",
+                        "legendFormat": "PPS",
+                        "range": true
+                      }
+                    },
+                    "refId": "B",
+                    "hidden": false
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "prometheus"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "tinytime_gps_fix{instance=\"tinytime.foxden.network:80\"}",
+                        "legendFormat": "GPS fix",
+                        "range": true
+                      }
+                    },
+                    "refId": "C",
+                    "hidden": false
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "prometheus"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "tinytime_ptp_running{instance=\"tinytime.foxden.network:80\"}",
+                        "legendFormat": "PTP grandmaster",
+                        "range": true
+                      }
+                    },
+                    "refId": "D",
                     "hidden": false
                   }
                 }
@@ -394,17 +398,12 @@
                       "type": "value",
                       "options": {
                         "0": {
-                          "text": "Unknown",
+                          "text": "No",
                           "color": "red",
-                          "index": 2
-                        },
-                        "1": {
-                          "text": "Unlocked",
-                          "color": "orange",
                           "index": 0
                         },
-                        "2": {
-                          "text": "Locked",
+                        "1": {
+                          "text": "Yes",
                           "color": "green",
                           "index": 1
                         }
@@ -465,34 +464,12 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "chrony_rms_offset{instance=\"ntpi.foxden.network:9100\"} * 1e9",
-                        "legendFormat": "CLOCK_REALTIME <- GPS",
+                        "expr": "tinytime_offset_seconds{instance=\"tinytime.foxden.network:80\"} * 1e9",
+                        "legendFormat": "PHC <- GPS PPS",
                         "range": true
                       }
                     },
                     "refId": "B",
-                    "hidden": false
-                  }
-                },
-                {
-                  "kind": "PanelQuery",
-                  "spec": {
-                    "query": {
-                      "kind": "DataQuery",
-                      "group": "prometheus",
-                      "version": "v0",
-                      "datasource": {
-                        "name": "prometheus"
-                      },
-                      "spec": {
-                        "editorMode": "code",
-                        "expr": "avg without (slave) (ptp4l_sync_offset{instance=\"ntpi.foxden.network:9100\"})",
-                        "instant": false,
-                        "legendFormat": "eth0 <- GPS",
-                        "range": true
-                      }
-                    },
-                    "refId": "A",
                     "hidden": false
                   }
                 }
@@ -582,7 +559,7 @@
         "kind": "Panel",
         "spec": {
           "id": 6,
-          "title": "UTC-TAI offset",
+          "title": "GPS satellites used",
           "description": "",
           "links": [],
           "data": {
@@ -600,14 +577,10 @@
                         "name": "prometheus"
                       },
                       "spec": {
-                        "disableTextWrap": false,
-                        "editorMode": "builder",
-                        "expr": "node_timex_tai_offset_seconds{instance=\"ntpi.foxden.network:9100\"}",
-                        "fullMetaSearch": false,
-                        "includeNullMetadata": true,
+                        "editorMode": "code",
+                        "expr": "tinytime_gps_satellites{instance=\"tinytime.foxden.network:80\"}",
                         "legendFormat": "__auto",
-                        "range": true,
-                        "useBackend": false
+                        "range": true
                       }
                     },
                     "refId": "A",
@@ -643,17 +616,21 @@
               },
               "fieldConfig": {
                 "defaults": {
-                  "unit": "s",
+                  "unit": "none",
                   "thresholds": {
                     "mode": "absolute",
                     "steps": [
                       {
                         "value": null,
-                        "color": "green"
+                        "color": "red"
                       },
                       {
-                        "value": 80,
-                        "color": "red"
+                        "value": 4,
+                        "color": "orange"
+                      },
+                      {
+                        "value": 6,
+                        "color": "green"
                       }
                     ]
                   },

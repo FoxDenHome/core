@@ -29,21 +29,7 @@ let
       ];
       ports = [ 80 ];
     }
-    # The deploy jobs of FoxDen/ntpi and FoxDen/crossfox SSH in as abflash
-    # to flash the image they just built
-    {
-      name = "ntpi";
-      comment = "ci-deploy-ntpi";
-      addresses = [
-        "10.1.0.123"
-        "10.2.0.123"
-        "fd2c:f4cb:63be:1::7b"
-        "fd2c:f4cb:63be:2::7b"
-      ];
-      ports = [ 22 ];
-    }
-    # The deploy job of FoxDen/tinytime pushes firmware over HTTP (tools/ota.py).
-    # tinytime has ntpi's addresses.
+    # The deploy job of FoxDen/tinytime pushes firmware over HTTP (tools/ota.py)
     {
       name = "tinytime";
       comment = "ci-deploy-tinytime";
@@ -55,6 +41,8 @@ let
       ];
       ports = [ 80 ];
     }
+    # The deploy job of FoxDen/crossfox SSHes in as abflash to flash the image
+    # it just built
     {
       name = "crossfox";
       comment = "ci-deploy-crossfox";

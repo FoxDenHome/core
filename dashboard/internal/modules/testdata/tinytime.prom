@@ -1,0 +1,75 @@
+# HELP tinytime_build_info Firmware version
+# TYPE tinytime_build_info gauge
+tinytime_build_info{version="447a36452b2c"} 1
+# HELP tinytime_uptime_seconds Seconds since boot
+# TYPE tinytime_uptime_seconds gauge
+tinytime_uptime_seconds 770.538409
+# HELP tinytime_free_heap_bytes Free heap
+# TYPE tinytime_free_heap_bytes gauge
+tinytime_free_heap_bytes 519608
+# HELP tinytime_nmea_lines_total NMEA lines received
+# TYPE tinytime_nmea_lines_total counter
+tinytime_nmea_lines_total 9971
+# HELP tinytime_nmea_bad_checksum_total NMEA lines with a bad checksum
+# TYPE tinytime_nmea_bad_checksum_total counter
+tinytime_nmea_bad_checksum_total 0
+# HELP tinytime_gps_i2c_errors_total Failed I2C transfers to the GPS receiver
+# TYPE tinytime_gps_i2c_errors_total counter
+tinytime_gps_i2c_errors_total 0
+# HELP tinytime_gps_rmc_valid_total Valid RMC sentences
+# TYPE tinytime_gps_rmc_valid_total counter
+tinytime_gps_rmc_valid_total 767
+# HELP tinytime_gps_fix 1 if the last RMC reported a valid fix
+# TYPE tinytime_gps_fix gauge
+tinytime_gps_fix 1
+# HELP tinytime_gps_fix_quality GGA fix quality
+# TYPE tinytime_gps_fix_quality gauge
+tinytime_gps_fix_quality 1
+# HELP tinytime_gps_satellites Satellites used, from GGA
+# TYPE tinytime_gps_satellites gauge
+tinytime_gps_satellites 12
+# HELP tinytime_gps_hdop Horizontal dilution of precision, from GGA
+# TYPE tinytime_gps_hdop gauge
+tinytime_gps_hdop 99.98999786376953
+# HELP tinytime_pps_edges_total PPS edges seen
+# TYPE tinytime_pps_edges_total counter
+tinytime_pps_edges_total 768
+# HELP tinytime_pps_matched_total PPS edges labelled with an RMC time and fed to the servo
+# TYPE tinytime_pps_matched_total counter
+tinytime_pps_matched_total 767
+# HELP tinytime_clock_steps_total Times the PTP clock was stepped
+# TYPE tinytime_clock_steps_total counter
+tinytime_clock_steps_total 1
+# HELP tinytime_pps_present 1 if PPS edges are arriving
+# TYPE tinytime_pps_present gauge
+tinytime_pps_present 1
+# HELP tinytime_locked 1 if the PTP clock is locked to GPS
+# TYPE tinytime_locked gauge
+tinytime_locked 1
+# HELP tinytime_offset_seconds PTP clock minus GPS at the last PPS edge
+# TYPE tinytime_offset_seconds gauge
+tinytime_offset_seconds -1.7e-08
+# HELP tinytime_frequency_ppb Frequency correction applied to the PTP clock
+# TYPE tinytime_frequency_ppb gauge
+tinytime_frequency_ppb 28337
+# HELP tinytime_read_window_seconds Width of the last PTP clock / capture timer pairing read
+# TYPE tinytime_read_window_seconds gauge
+tinytime_read_window_seconds 1.9e-06
+# HELP tinytime_pps_read_retries_total PTP clock / capture timer pairing reads retried for a wide window
+# TYPE tinytime_pps_read_retries_total counter
+tinytime_pps_read_retries_total 6
+# HELP tinytime_ntp_requests_total NTP packets received
+# TYPE tinytime_ntp_requests_total counter
+tinytime_ntp_requests_total 13
+# HELP tinytime_ntp_replies_total NTP replies sent
+# TYPE tinytime_ntp_replies_total counter
+tinytime_ntp_replies_total 13
+# HELP tinytime_ntp_dropped_unsynced_total NTP requests dropped while not locked
+# TYPE tinytime_ntp_dropped_unsynced_total counter
+tinytime_ntp_dropped_unsynced_total 0
+# HELP tinytime_ntp_malformed_total NTP packets that were not valid client requests
+# TYPE tinytime_ntp_malformed_total counter
+tinytime_ntp_malformed_total 0
+# HELP tinytime_ptp_running 1 if the PTP grandmaster is running
+# TYPE tinytime_ptp_running gauge
+tinytime_ptp_running 1

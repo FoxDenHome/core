@@ -1,7 +1,12 @@
 scrape_configs:
   - job_name: node
     static_configs:
-      - targets: ['bengalfox.foxden.network:9100', 'islandfox.foxden.network:9100', 'ntpi.foxden.network:9100', 'icefox.foxden.network:9100']
+      - targets: ['bengalfox.foxden.network:9100', 'islandfox.foxden.network:9100', 'icefox.foxden.network:9100']
+
+  # GPS time server, ESP32 firmware (FoxDen/tinytime) with its own /metrics
+  - job_name: tinytime
+    static_configs:
+      - targets: ['tinytime.foxden.network:80']
 
   - job_name: telegraf
     static_configs:

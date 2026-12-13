@@ -86,9 +86,9 @@
           ]
         },
         {
-          "id": "ntpi",
-          "module": "raspberry-pi",
-          "address": "ntpi.foxden.network",
+          "id": "tinytime",
+          "module": "tinytime",
+          "address": "tinytime.foxden.network",
           "power": [
             {
               "device": "switch-rack",

@@ -307,14 +307,14 @@ let
           bindLow = true;
           memoryMax = "256M";
         };
-        # systemd-timesyncd keeps the console's clock (from ntpi), this hands it out
+        # systemd-timesyncd keeps the console's clock (from tinytime), this hands it out
         ntpd = {
           description = "NTP server";
           exe = "foxden-ntpd";
           bin = arm64 ntpdPkg "foxden-ntpd";
           config = pkgs.writers.writeJSON "config.json" {
             listen = ntpdListen;
-            # ntpi first, as for the console's own NTP client
+            # tinytime first, as for the console's own NTP client
             # (unifi/unifisync/ntp.py, which only takes IPv4 and hostnames)
             upstreams = [
               "10.1.0.123"

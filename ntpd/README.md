@@ -1,14 +1,14 @@
 # foxden-ntpd
 
 NTP server for the UniFi console (Dream Machine Pro Max). UniFi OS only has an
-NTP client (`systemd-timesyncd`, which keeps the console's clock from ntpi),
+NTP client (`systemd-timesyncd`, which keeps the console's clock from tinytime),
 but DHCP hands out each VLAN's gateway address as NTP server, as on the
 MikroTik routers. This answers there.
 
 It doesn't discipline the clock, it hands it out (RFC 5905 server mode, client
 requests only) and vouches for it:
 
-- Every `poll` (64s) it queries the `upstreams` in order (ntpi first, then
+- Every `poll` (64s) it queries the `upstreams` in order (tinytime first, then
   public servers) and takes the first that is synchronized and agrees with
   the system clock within `max_offset` (100ms). Clients see stratum
   upstream + 1, its address as reference ID, and root delay and dispersion

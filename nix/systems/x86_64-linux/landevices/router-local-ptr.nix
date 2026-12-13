@@ -1,15 +1,9 @@
 { lib, ... }:
 let
+  # tinytime is untagged on 1 and tagged on 2 (FoxDen/tinytime)
   vlans = [
     1
     2
-    3
-    4
-    5
-    6
-    7
-    8
-    9
   ];
 
   ipv4Root = "10.in-addr.arpa";
@@ -27,14 +21,14 @@ in
           fqdn = "123.0.${vlan}.${ipv4Root}";
           type = "PTR";
           ttl = 3600;
-          value = "ntpi.foxden.network.";
+          value = "tinytime.foxden.network.";
           horizon = "internal";
         }
         {
           fqdn = "b.7.0.0.0.0.0.0.0.0.0.0.0.0.0.0.${vlan}.0.0.0.${ipv6Root}";
           type = "PTR";
           ttl = 3600;
-          value = "ntpi.foxden.network.";
+          value = "tinytime.foxden.network.";
           horizon = "internal";
         }
       ]

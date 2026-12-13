@@ -4,7 +4,7 @@ panel, Advanced, in the device settings): the site setting ntp
 
 systemd-timesyncd on the console keeps its clock from these, and foxden-ntpd
 (apps, nix/modules/lib/udm.nix) hands that clock out to the VLANs. The UI
-only takes IPv4 addresses and hostnames, no IPv6. ntpi goes by address, not
+only takes IPv4 addresses and hostnames, no IPv6. tinytime goes by address, not
 its hostname: the console's clock must not wait on DNS.
 """
 
@@ -17,7 +17,7 @@ KIND = "ntp setting"
 KEY = "ntp"
 SLOTS = 4
 
-# ntpi first, as foxden-ntpd's upstreams in nix/modules/lib/udm.nix
+# tinytime first, as foxden-ntpd's upstreams in nix/modules/lib/udm.nix
 SERVERS = ["10.1.0.123", "pool.ntp.org"]
 
 

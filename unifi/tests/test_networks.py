@@ -74,7 +74,7 @@ class TestDesired(unittest.TestCase):
         self.assertEqual(lan["dhcpdv6_dns_2"], "")
 
     def test_ipv4_only(self) -> None:
-        self.assertNotIn("ipv6_interface_type", self.wanted["7"])
+        self.assertNotIn("ipv6_interface_type", self.wanted["51"])
 
 
 class TestPlan(unittest.TestCase):

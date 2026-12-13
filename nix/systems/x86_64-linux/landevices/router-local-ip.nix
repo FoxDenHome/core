@@ -30,6 +30,6 @@ in
   config.foxDen.dns.records = lib.flatten [
     # The UniFi console (Dream Machine Pro Max) is the gateway
     (mkDevice "router" "0.1" "1")
-    (mkDevice "ntpi" "0.123" "7b")
+    (mkDevice "tinytime" "0.123" "7b")
   ];
 }
