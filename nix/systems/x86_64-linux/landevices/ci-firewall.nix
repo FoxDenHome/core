@@ -42,6 +42,19 @@ let
       ];
       ports = [ 22 ];
     }
+    # The deploy job of FoxDen/tinytime pushes firmware over HTTP (tools/ota.py).
+    # tinytime has ntpi's addresses.
+    {
+      name = "tinytime";
+      comment = "ci-deploy-tinytime";
+      addresses = [
+        "10.1.0.123"
+        "10.2.0.123"
+        "fd2c:f4cb:63be:1::7b"
+        "fd2c:f4cb:63be:2::7b"
+      ];
+      ports = [ 80 ];
+    }
     {
       name = "crossfox";
       comment = "ci-deploy-crossfox";
