@@ -144,7 +144,7 @@ let
     })
     (mkPlanVlan {
       name = "retro";
-      id = 7;
+      id = 51;
       mtu = 1500;
       ipv6 = false;
     })

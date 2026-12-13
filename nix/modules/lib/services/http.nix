@@ -291,15 +291,6 @@ in
       options.foxDen.services.tlsHardwareAcceleration = nixpkgs.lib.mkEnableOption "Enable TLS hardware acceleration";
 
       config.foxDen.services.trustedProxies = [
-        "10.1.0.0/23"
-        "10.2.0.0/23"
-        "10.3.0.0/23"
-        "10.4.0.0/23"
-        "10.5.0.0/23"
-        "10.6.0.0/23"
-        "10.7.0.0/23"
-        "10.8.0.0/23"
-        "10.9.0.0/23"
         # foxIngress on the UniFi console (landevices/udm-apps.nix). Without it every
         # public client looks like 10.2.2.1 and passes the 10.0.0.0/8 bypasses.
         "10.2.2.1/32"

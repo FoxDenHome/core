@@ -103,7 +103,7 @@ class TestPlan(unittest.TestCase):
             actions,
             [
                 (sync.CREATE, "vlan 2 (lan)"),
-                (sync.CREATE, "vlan 7 (retro)"),
+                (sync.CREATE, "vlan 51 (retro)"),
                 (sync.DELETE, "vlan 99 (old)"),
                 (sync.UPDATE, "vlan 1 (mgmt)"),
             ],

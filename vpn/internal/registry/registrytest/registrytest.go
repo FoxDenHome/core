@@ -35,7 +35,7 @@ func New() *Console {
 			{ID: "lan-id", Name: "lan", Purpose: "corporate", Enabled: true,
 				IPSubnet: "10.2.0.1/16", IPv6Subnet: "fd2c:f4cb:63be:2::1/64", IPv6InterfaceType: "static"},
 			{ID: "retro-id", Name: "retro", Purpose: "corporate", Enabled: true,
-				IPSubnet: "10.7.0.1/16", IPv6Subnet: "fd2c:f4cb:63be:7::1/64", IPv6InterfaceType: "none"},
+				IPSubnet: "10.51.0.1/16", IPv6Subnet: "fd2c:f4cb:63be:33::1/64", IPv6InterfaceType: "none"},
 			{ID: "mgmt-id", Name: "mgmt", Purpose: "corporate", Enabled: false, IPSubnet: "10.1.0.1/16"},
 		},
 		NextID: 100,
