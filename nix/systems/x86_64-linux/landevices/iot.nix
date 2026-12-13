@@ -35,7 +35,7 @@
             driver.name = "null";
             dns.fqdns = [ "${name}.foxden.network" ];
             inherit mac;
-            addresses = [ "10.2.12.${toString idx}/16" ];
+            addresses = [ "10.3.12.${toString idx}/16" ];
           };
         }
       );

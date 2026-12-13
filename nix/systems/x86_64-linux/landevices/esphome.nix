@@ -1,31 +1,10 @@
 { ... }:
 {
-  # The UPSes and the ATS (mgmt VLAN) send SNMP traps to the line scope
+  # The UPSes and the ATS (mgmt) send SNMP traps to the line scope
   # (HomeAssistant/config, esphome/custom-linescope.yaml), which captures the
-  # mains waveform around them. mgmt -> lan isn't allowed by default.
-  config.foxDen.firewall.rules =
-    map
-      (source: {
-        table = "filter";
-        chain = "forward";
-        action = "accept";
-        source = {
-          host = source;
-        };
-        destination = {
-          host = "custom-linescope";
-        };
-        dstport = 162;
-        protocol = "udp";
-        comment = "snmptrap-${source}-custom-linescope";
-      })
-      [
-        "ups-rack"
-        "ats-rack"
-        "ups-dori-office"
-      ];
+  # mains waveform around them: mgmt -> iot is open (iot-firewall.nix).
 
-  # ESPHome devices (HomeAssistant/config, esphome/*.yaml) live in 10.2.13.0/16
+  # ESPHome devices (HomeAssistant/config, esphome/*.yaml) live in 10.3.13.0/16 (iot)
   config.foxDen.hosts.hosts =
     let
       mkHost = (
@@ -34,7 +13,7 @@
             driver.name = "null";
             dns.fqdns = [ "${name}.foxden.network" ];
             inherit mac;
-            addresses = [ "10.2.13.${toString idx}/16" ];
+            addresses = [ "10.3.13.${toString idx}/16" ];
           };
         }
       );

@@ -3,6 +3,7 @@
 the MikroTik routers.
 
   networks      VLANs, gateway addresses, DHCP scopes, IPv6 (routers.json)
+  mdns          the mDNS reflector, on the VLANs with mdns (routers.json)
   vpn           WireGuard: wg-vpn, wg-s2s and its peers, wg-cghmn and its route
   reservations  DHCP reservations, named after nix (dhcp.json.router)
   dns           local DNS records and forwarders (dns.json, internal)
@@ -48,6 +49,7 @@ from unifisync import (
     ddns,
     dns,
     firewall,
+    mdns,
     networks,
     nix,
     ntp,
@@ -60,6 +62,7 @@ from unifisync.api import Client
 
 SECTIONS = [
     "networks",
+    "mdns",
     "vpn",
     "reservations",
     "dns",
@@ -92,6 +95,9 @@ def plan_section(
     if section == "networks":
         p = networks.plan(client, inputs.get("routers.json"))
         return p, lambda c: networks.apply(client, c)
+    if section == "mdns":
+        p = mdns.plan(client, inputs.get("routers.json"))
+        return p, lambda c: mdns.apply(client, c)
     if section == "vpn":
         p, vpn_context = vpn.plan(client, inputs.get("routers.json"))
         p.changes.sort(key=vpn.sort_key)

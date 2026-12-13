@@ -14,6 +14,7 @@ python3 -m unittest                        # tests
 | Section        | From (flake output)               | To                                     | API         |
 | -------------- | --------------------------------- | -------------------------------------- | ----------- |
 | `networks`     | `routers.json`                    | networks (VLANs, DHCP scopes, IPv6)    | classic     |
+| `mdns`         | `routers.json` (`mdns`)           | the mDNS reflector (all services) on those VLANs | classic, v2 |
 | `vpn`          | `routers.json` + `vpn.py`         | WireGuard tunnels, s2s peers, route    | classic, v2 |
 | `reservations` | `dhcp.json.router`                | client records with a fixed IP         | classic     |
 | `dns`          | `dns.json` (`internal`)           | static DNS (records, forwarders)       | v2          |
@@ -123,6 +124,12 @@ from `http://mailer.foxden.network:9002/dkim.json`.
   plan points at them are handed out as the gateway, and the two routers'
   DHCP pools become one range. VLAN 1 (`mgmt`) is the console's default
   network. VLANs without IPv4 are unmanaged (layer 2 only).
+- **mDNS.** The MikroTiks had no reflector, as everything that needed one
+  shared `lan`. Since `iot` (VLAN 3) split off, the gateway reflects every
+  service type between the VLANs with `mdns = true` (lan, iot), so AirPlay,
+  HomeKit and printing still find each other. The site setting `mdns` holds
+  the mode, the v2 global network config (`global/config/network`,
+  Network 11) the networks.
 - **IPv6.** Static ULA per VLAN with SLAAC, which is what every host in nix is
   addressed from. There's no public IPv6 (as on the routers), so clients have
   no IPv6 internet. A delegated prefix from the ISP on top is the way back.

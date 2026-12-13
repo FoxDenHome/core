@@ -42,6 +42,9 @@ let
       # Preferred NTP servers handed out over DHCPv4/DHCPv6, ahead of the routers
       ntp ? [ ],
       ntp6 ? [ ],
+      # The gateway reflects mDNS between all VLANs that set this (AirPlay,
+      # HomeKit, printers, ... across lan and iot)
+      mdns ? false,
     }:
     let
       net = "10.${toString id}";
@@ -59,6 +62,7 @@ let
         native
         leaseTime
         interfaceList
+        mdns
         ;
       vlanId = id;
       ipv4 = {
@@ -116,6 +120,15 @@ let
       leaseTime = "1d";
       ntp = [ "10.2.0.123" ];
       ntp6 = [ "${ula}:2::7b" ];
+      mdns = true;
+    })
+    # Smart home devices and HomeAssistant, which controls them. lan reaches
+    # into it, it doesn't reach back (landevices/iot-firewall.nix)
+    (mkPlanVlan {
+      name = "iot";
+      id = 3;
+      leaseTime = "1d";
+      mdns = true;
     })
     (mkPlanVlan {
       name = "lab";
@@ -143,6 +156,7 @@ let
       native = false;
       leaseTime = "1h";
       interfaceList = "iface-cghmn";
+      mdns = false;
       ipv4 = {
         network = "100.68.41.0/24";
         gateway = "100.68.41.1";

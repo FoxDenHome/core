@@ -43,6 +43,9 @@ let
           type = nullOr ints.unsigned;
           default = null;
         };
+        # sriov: the VF's VLAN. macvtap: 0 rides the parent (its PVID),
+        # anything else a VLAN device <parent>.<vlan> under it, the same one
+        # the macvlan host driver uses
         vlan = lib.mkOption {
           type = ints.unsigned;
           default = 0;
@@ -298,11 +301,17 @@ let
     if net.type == "macvtap" then
       let
         tap = mkTapName vm net.ifName;
+        link = if net.vlan == 0 then net.parent else "${net.parent}.${toString net.vlan}";
+        # Shared with other VMs and macvlan hosts on the VLAN, so never deleted
+        mkVlan = lib.optionalString (net.vlan != 0) ''
+          ip link add link ${eSA net.parent} name ${eSA link} type vlan id ${toString net.vlan} 2>/dev/null || true
+          ip link set dev ${eSA link} addrgenmode none up
+        '';
       in
       {
         setup = ''
-          ip link del ${tap} 2>/dev/null || true
-          ip link add link ${eSA net.parent} name ${tap} address ${mac} type macvtap mode bridge
+          ${mkVlan}ip link del ${tap} 2>/dev/null || true
+          ip link add link ${eSA link} name ${tap} address ${mac} type macvtap mode bridge
           ip link set ${tap} up
           tapdev="/dev/tap$(cat /sys/class/net/${tap}/ifindex)"
           maxtries=100

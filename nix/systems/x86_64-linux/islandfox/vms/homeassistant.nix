@@ -10,6 +10,9 @@
       network.default = {
         type = "macvtap";
         parent = "ens1np0";
+        # iot, with the devices it controls: discovery (mDNS, SSDP,
+        # broadcasts) and Matter need the same link
+        vlan = 3;
         trustGuestRxFilters = true;
       };
     };
@@ -58,11 +61,11 @@
       webservice.enable = true;
       mac = "52:54:00:e9:7e:50";
       addresses = [
-        "10.2.12.2/16"
+        "10.3.12.2/16"
         # Set by hand in HAOS. Without an AAAA the gateway forwards AAAA
         # queries to public DNS, whose CNAME to wan then makes clients resolve
         # the WAN address for A, too
-        "fd2c:f4cb:63be:2::c02/64"
+        "fd2c:f4cb:63be:3::c02/64"
       ];
     };
   };
