@@ -48,10 +48,23 @@
     return d;
   };
   const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
-  const rgba = (h, a) => `rgba(${rgb(h).join(',')},${a})`;
+  const rgbaMemo = new Map();
+  const rgba = (h, a) => {
+    const k = h + a;
+    let v = rgbaMemo.get(k);
+    if (v === undefined) rgbaMemo.set(k, (v = `rgba(${rgb(h).join(',')},${a})`));
+    return v;
+  };
   const bright = (h) => {
     const [r, g, b] = rgb(h);
     return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 > 0.3;
+  };
+  for (const f of FLAGS) f.bright = f.colors.filter(bright);
+  const canvas = (w, h) => {
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.ceil(w));
+    c.height = Math.max(1, Math.ceil(h));
+    return c;
   };
   const cruiseAt = (run) => 650 + 850 * (1 - Math.exp(-Math.max(0, run) / 150000));
   const bpmFor = (cruise) => Math.round(128 + ((cruise - 650) / 850) * 50);
@@ -226,7 +239,11 @@
 
       if (L >= 3) {
         const m = this.motif[(bar % 2) * 16 + s];
-        if (m) this.lead(m.n + (L >= 5 && bar % 4 >= 2 ? 12 : 0), t, m.len * sx);
+        if (m) {
+          this.lead(m.n, t, m.len * sx);
+          // The last stage adds a soft glassy echo of the hook an octave up.
+          if (L >= 5 && bar % 4 >= 2) this.shimmer(m.n + 12, t, m.len * sx);
+        }
       }
     }
 
@@ -405,6 +422,22 @@
       }
     }
 
+    bonk() {
+      if (this.ok()) this.sweep(190, 70, 0.12, 0.09, 'triangle');
+    }
+
+    shimmer(n, t, len) {
+      const f = this.lowpass(4500, 0.5);
+      const g = this.gain(0, this.duck, this.delay, this.verb);
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(0.035, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.004, t + len + 0.25);
+      g.gain.linearRampToValueAtTime(0, t + len + 0.3);
+      f.connect(g);
+      this.voice('triangle', mtof(n), t, t + len + 0.32, f, -4);
+      this.voice('sine', mtof(n) * 2, t, t + len + 0.32, this.gain(0.3, f), 4);
+    }
+
     bell(n, t, peak = 0.1) {
       const g = this.gain(0, this.sfx, this.verb);
       g.gain.setValueAtTime(0, t);
@@ -507,20 +540,37 @@
 
   // ---------------------------------------------------------------- track
 
+  // Index of the last x in the ascending array `xs` (through `ix`, if given) at or before x.
+  const search = (xs, x, n, ix) => {
+    let lo = 0;
+    let hi = n - 1;
+    while (hi - lo > 1) {
+      const m = (lo + hi) >> 1;
+      if (xs[ix ? ix[m] : m] <= x) lo = m;
+      else hi = m;
+    }
+    return lo;
+  };
+
   // One unbroken run of track, sampled every DS units along its length.
   // Points inside loops are flagged; the rest (the "floor") always moves
   // rightwards, so it can be looked up by x for landings.
+  // A piece is solid down to the bottom of the world, unless it is `thick`:
+  // then it is a floating slab (a fork's upper path) with a tunnel beneath.
   class Piece {
-    constructor(x, y) {
+    constructor(x, y, thick = 0) {
       this.xs = [x];
       this.ys = [y];
       this.as = [0];
       this.loop = [false];
       this.floor = [0];
+      this.loops = []; // [i0, i1]: the points of each loop, with the floor point either side
       this.boosts = [];
       this.zones = []; // { s0, s1, v }: minimum speed while grounded in [s0, s1]
       this.minY = y;
       this.maxY = y;
+      this.h = 0; // heading of the pen while generating
+      this.thick = thick;
     }
     get n() {
       return this.xs.length;
@@ -561,24 +611,46 @@
       const i = clamp(Math.floor(s / DS), 0, this.n - 2);
       return angDiff(this.as[i + 1], this.as[i]) / DS;
     }
+    // Index into `floor` of the last floor point at or before x.
+    floorIdx(x) {
+      return search(this.xs, x, this.floor.length, this.floor);
+    }
     floorAt(x) {
       const F = this.floor;
       const xs = this.xs;
       if (x < xs[F[0]] || x > xs[F[F.length - 1]]) return null;
-      let lo = 0;
-      let hi = F.length - 1;
-      while (hi - lo > 1) {
-        const m = (lo + hi) >> 1;
-        if (xs[F[m]] <= x) lo = m;
-        else hi = m;
-      }
+      const lo = this.floorIdx(x);
       const ia = F[lo];
-      const ib = F[hi];
+      const ib = F[Math.min(lo + 1, F.length - 1)];
       const dx = xs[ib] - xs[ia];
       const t = dx > 1e-6 ? clamp((x - xs[ia]) / dx, 0, 1) : 0;
       // Across a loop the floor skips the loop: land after it.
       const s = (ib === ia + 1 ? ia + t : ib - 1 + t) * DS;
       return { y: lerp(this.ys[ia], this.ys[ib], t), s, a: lerp(this.as[ia], this.as[ib], t) };
+    }
+  }
+
+  // A ceiling over the track `under`, solid above the line: a cave's roof, or
+  // the underside of a fork's upper path (`slab`, which draws it).
+  class Roof {
+    constructor(xs, ys, under, slab = null) {
+      this.xs = xs;
+      this.ys = ys;
+      this.under = under;
+      this.slab = slab;
+      this.x0 = xs[0];
+      this.x1 = xs[xs.length - 1];
+    }
+    idx(x) {
+      return search(this.xs, x, this.xs.length);
+    }
+    at(x) {
+      const { xs, ys } = this;
+      if (x < this.x0 || x > this.x1) return null;
+      const i = this.idx(x);
+      const j = Math.min(i + 1, xs.length - 1);
+      const dx = xs[j] - xs[i];
+      return dx > 1e-6 ? lerp(ys[i], ys[j], (x - xs[i]) / dx) : ys[i];
     }
   }
 
@@ -604,11 +676,27 @@
         userSelect: 'none',
         cursor: 'pointer',
       });
-      this.ctx = c.getContext('2d');
+      // Opaque: the page never shows through, and the browser can skip blending it.
+      this.ctx = c.getContext('2d', { alpha: false });
+      // Scanlines and vignette never change: the browser composites them over
+      // the canvas, instead of the game painting them over every pixel each frame.
+      const fx = (this.fx = document.createElement('div'));
+      Object.assign(fx.style, {
+        position: 'fixed',
+        left: '0',
+        top: '0',
+        width: '100vw',
+        height: '100vh',
+        zIndex: '2147483001',
+        pointerEvents: 'none',
+        opacity: '0',
+        transition: 'opacity 0.6s ease',
+      });
       document.body.appendChild(c);
+      document.body.appendChild(fx);
       this.prevOverflow = document.documentElement.style.overflow;
       document.documentElement.style.overflow = 'hidden';
-      requestAnimationFrame(() => (c.style.opacity = '1'));
+      requestAnimationFrame(() => (c.style.opacity = fx.style.opacity = '1'));
 
       this.best = store.get('best', 0);
       this.sound = new Sound(store.get('muted', false));
@@ -618,7 +706,10 @@
       this.t = 0;
       this.stars = Array.from({ length: 140 }, () => ({ x: Math.random(), y: Math.random() * 0.62, z: rand(0.2, 1), p: rand(0, TAU) }));
       this.streaks = Array.from({ length: 26 }, () => ({ y: Math.random(), o: Math.random(), l: rand(0.08, 0.25), v: rand(0.8, 1.6) }));
-      this.scan = this.makeScanlines();
+      this.texts = new Map();
+      this.res = 1; // render resolution, lowered if frames come too slowly
+      this.ivs = [];
+      this.perfSkip = 1;
 
       this.resize();
       this.reset();
@@ -657,37 +748,55 @@
       window.removeEventListener('keyup', this.onKeyUp, true);
       window.removeEventListener('blur', this.onBlur);
       document.removeEventListener('visibilitychange', this.onVisibility);
-      this.canvas.style.opacity = '0';
+      this.canvas.style.opacity = this.fx.style.opacity = '0';
       setTimeout(() => {
         cancelAnimationFrame(this.raf);
         this.canvas.remove();
+        this.fx.remove();
         document.documentElement.style.overflow = this.prevOverflow;
         game = null;
       }, 600);
     }
 
-    makeScanlines() {
-      const s = document.createElement('canvas');
-      s.width = 1;
-      s.height = 3;
-      const x = s.getContext('2d');
-      x.fillStyle = 'rgba(0,0,0,0.22)';
-      x.fillRect(0, 0, 1, 1);
-      return this.ctx.createPattern(s, 'repeat');
-    }
-
     resize() {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      this.dpr = dpr;
       this.W = window.innerWidth;
       this.H = window.innerHeight;
-      this.canvas.width = Math.round(this.W * dpr);
-      this.canvas.height = Math.round(this.H * dpr);
+      const { W, H } = this;
+      this.applyRes();
       // ~720 world units tall, but at least ~900 wide on narrow screens.
-      this.baseScale = Math.min(this.H / 720, this.W / 900);
+      this.baseScale = Math.min(H / 720, W / 900);
       this.zoom = this.zoom || 1;
       this.applyZoom();
-      this.vignette = null;
+      const r0 = Math.min(W, H) * 0.35;
+      const r1 = Math.max(W, H) * 0.75;
+      this.fx.style.background = `repeating-linear-gradient(rgba(0,0,0,0.22) 0 1px, transparent 1px 3px), radial-gradient(circle closest-corner, rgba(0,0,0,0) ${r0}px, rgba(0,0,0,0.55) ${r1}px)`;
+      this.fx.style.backgroundSize = 'auto, 100% 100%';
+    }
+
+    // Canvas pixels per CSS pixel: the device's, times `res`.
+    applyRes() {
+      const px = Math.min(window.devicePixelRatio || 1, 2) * this.res;
+      this.canvas.width = Math.round(this.W * px);
+      this.canvas.height = Math.round(this.H * px);
+      this.px = this.canvas.width / this.W;
+      this.sprites = {};
+      this.texts.clear();
+    }
+
+    // Too slow for the screen (under ~45 fps)? Draw fewer pixels.
+    perf(iv) {
+      if (this.state === 'paused' || iv > 250) return;
+      this.ivs.push(iv);
+      if (this.ivs.length < 40) return;
+      const med = this.ivs.sort((a, b) => a - b)[20];
+      this.ivs.length = 0;
+      if (this.perfSkip > 0) return this.perfSkip--;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      if (med > 22 && dpr * this.res > 0.65) {
+        this.res = Math.max(0.65 / dpr, this.res * 0.8);
+        this.applyRes();
+        this.perfSkip = 1;
+      }
     }
 
     applyZoom() {
@@ -698,11 +807,12 @@
 
     reset() {
       this.pieces = [];
+      this.roofs = [];
       this.newPiece(-1200, 400);
-      this.heading = 0;
       this.arc(2400, 0);
       this.crystals = [];
       this.walls = [];
+      this.lastWallX = -Infinity;
       this.particles = [];
       this.trail = [];
       this.ghosts = [];
@@ -875,7 +985,7 @@
     }
 
     flagColor(i) {
-      const cs = this.flag().colors.filter(bright);
+      const cs = this.flag().bright;
       return cs[((i % cs.length) + cs.length) % cs.length];
     }
 
@@ -910,17 +1020,15 @@
 
     newPiece(x, y) {
       this.pieces.push(new Piece(x, y));
-      this.heading = 0;
     }
 
     // Steer the pen: `len` units of track while turning by `turn` radians.
-    arc(len, turn, loop = false) {
-      const pc = this.cur;
+    arc(len, turn, loop = false, pc = this.cur) {
       const n = Math.max(1, Math.round(len / DS));
       const da = turn / n;
       let x = pc.x1;
       let y = pc.y1;
-      let a = this.heading;
+      let a = pc.h;
       for (let k = 0; k < n; k++) {
         const am = a + da / 2;
         x += Math.cos(am) * DS;
@@ -928,7 +1036,7 @@
         a += da;
         pc.push(x, y, a, loop);
       }
-      this.heading = a;
+      pc.h = a;
     }
 
     generate(untilX) {
@@ -945,8 +1053,10 @@
       }
       const d = 1 - Math.exp(-run / 60000);
       const last = this.lastFeature;
-      const big = last === 'loop' || last === 'loop2' || last === 'ramp' || last === 'gap';
+      const big = last === 'loop' || last === 'loop2' || last === 'ramp' || last === 'gap' || last === 'cave' || last === 'fork';
       let opts = [
+        ['cave', run > 3000 && !big ? 0.6 : 0],
+        ['fork', run > 4500 && !big && y < 420 && y > -250 ? 0.6 : 0],
         ['flat', 0.8],
         ['hill', 1.6],
         ['valley', 1.2],
@@ -995,6 +1105,10 @@
           return this.fRamp(y);
         case 'gap':
           return this.fGap(y, d);
+        case 'cave':
+          return this.fCave(d);
+        case 'fork':
+          return this.fFork(d);
       }
     }
 
@@ -1020,10 +1134,10 @@
       this.arc(L, 0);
       const run = this.run(pc.x1);
       const d = 1 - Math.exp(-run / 60000);
-      if (hazards && L >= 500 && run > 2500 && Math.random() < 0.3 + 0.4 * d) {
-        const pt = pc.at(s0 + L * rand(0.45, 0.6));
+      const pt = pc.at(s0 + L * rand(0.45, 0.6));
+      if (hazards && L >= 500 && run > 2500 && Math.random() < 0.3 + 0.4 * d && this.wallRoom(pt.x)) {
         const h = rand(60, 85);
-        this.walls.push({ x: pt.x - 13, y: pt.y, w: 26, h, alive: true });
+        this.addWall(pt.x, pt.y, h);
         for (let k = -2; k <= 2; k++) this.crystals.push({ x: pt.x + k * 45, y: pt.y - h - 45 + Math.abs(k) * 18, i: this.crystalN++ });
       } else if (Math.random() < 0.5) this.surfCrystals(pc, s0 + 60, s0 + L - 40, 55, 38);
     }
@@ -1034,7 +1148,7 @@
       this.arc(L / 4, -alpha);
       this.arc(L / 2, 2 * alpha);
       this.arc(L / 4, -alpha);
-      this.heading = 0;
+      pc.h = 0;
       if (crystals && Math.random() < 0.6) this.surfCrystals(pc, s0 + 30, pc.len - 30, 55, 38);
     }
 
@@ -1045,7 +1159,7 @@
       this.arc(L / 4, alpha * dir);
       this.arc(L / 2, 0);
       this.arc(L / 4, -alpha * dir);
-      this.heading = 0;
+      pc.h = 0;
       if (Math.random() < 0.5) this.surfCrystals(pc, s0 + 40, pc.len - 40, 60, 40);
     }
 
@@ -1056,9 +1170,11 @@
       for (let k = 0; k < count; k++) {
         const R = rand(130, 185);
         const s0 = pc.len;
+        const i0 = pc.n - 1;
         this.arc(TAU * R, -TAU, true);
-        this.heading = 0;
+        pc.h = 0;
         pc.as[pc.n - 1] = 0;
+        pc.loops.push([i0, pc.n - 1]);
         this.surfCrystals(pc, s0 + 40, pc.len - 40, 48, 38);
         this.arc(k < count - 1 ? 90 : 280, 0);
       }
@@ -1115,6 +1231,124 @@
       this.arc(450, 0);
     }
 
+    // Firewalls stand far enough apart that the dash is ready again for the
+    // next one, with time to react, even at boosted speed.
+    wallRoom(x) {
+      return x - this.lastWallX > 1.6 * cruiseAt(this.run(x)) + 400;
+    }
+
+    addWall(x, y, h) {
+      this.walls.push({ x: x - 13, y, w: 26, h, alive: true });
+      this.lastWallX = x;
+    }
+
+    // A firewall from floor to `roof`: plainly no way over, only a dash gets
+    // through. Returns false, placing nothing, if it would follow another too closely.
+    gate(pc, s, roof) {
+      const pt = pc.at(s);
+      if (!this.wallRoom(pt.x)) return false;
+      this.addWall(pt.x, pt.y, pt.y - roof.at(pt.x) + 4);
+      return true;
+    }
+
+    // A tunnel: the track runs on under a ceiling, with a sloping mouth at each end.
+    fCave(d) {
+      const pc = this.cur;
+      const mouth = 260;
+      const sA = pc.len;
+      this.arc(mouth, 0);
+      const s0 = pc.len;
+      const flats = [];
+      const sign = Math.random() < 0.5 ? 1 : -1;
+      for (let L = rand(1400, 2400); L > 0; ) {
+        if (Math.random() < 0.5) {
+          const l = rand(350, 550);
+          flats.push([pc.len, l]);
+          this.arc(l, 0);
+          L -= l;
+        } else {
+          const l = rand(600, 850);
+          this.fHill(l, rand(0.08, 0.18) * (Math.random() < 0.5 ? sign : -sign), false);
+          L -= l;
+        }
+      }
+      const s1 = pc.len;
+      this.arc(mouth, 0);
+      // The roof hangs `C` above the floor, wobbling a little, and lifts away at the mouths.
+      const C = rand(165, 200);
+      const ph = rand(0, TAU);
+      const xs = [];
+      const ys = [];
+      for (let s = sA; s <= pc.len; s += DS * 4) {
+        const pt = pc.at(s);
+        const m = s < s0 ? (s0 - s) / mouth : s > s1 ? (s - s1) / mouth : 0;
+        const e = m * m * (3 - 2 * m);
+        xs.push(pt.x);
+        ys.push(pt.y - C - 18 * Math.sin(s * 0.005 + ph) * (1 - e) - 420 * e);
+      }
+      const roof = new Roof(xs, ys, pc);
+      // The shade inside fades in and out over the mouths.
+      roof.fade = [pc.at(s0).x, pc.at(s1).x];
+      this.roofs.push(roof);
+      const gates = this.run(pc.at(s0).x) > 2500;
+      for (const [s, l] of flats) {
+        if (gates && Math.random() < 0.3 + 0.4 * d && this.gate(pc, s + l * rand(0.45, 0.6), roof)) {
+          this.surfCrystals(pc, s + 40, s + l * 0.35, 45, 38);
+        } else this.surfCrystals(pc, s + 40, s + l - 40, 55, 38);
+      }
+    }
+
+    // A fork: the track dips into a tunnel under an upper path. Jump at the fork
+    // to take the high road, or run on to take the low one.
+    fFork(d) {
+      const pc = this.cur;
+      this.arc(220, 0);
+      const y = pc.y1;
+      const sF = pc.len;
+      const dip = (dir) => {
+        const L = 520;
+        this.arc(L / 4, 0.5 * dir);
+        this.arc(L / 2, 0);
+        this.arc(L / 4, -0.5 * dir);
+        pc.h = 0;
+      };
+      dip(1);
+      const sLow = pc.len;
+      this.arc(rand(1100, 1800), 0);
+      const sRise = pc.len;
+      dip(-1);
+      this.arc(200, 0);
+
+      // The upper path: a slab whose underside stays clear of the low road's runner.
+      const T = 46;
+      const top = y - rand(70, 100);
+      const need = top + T + HB_H + 28;
+      let sa = sF;
+      while (pc.at(sa).y < need) sa += DS;
+      let sb = sRise;
+      while (pc.at(sb + DS).y >= need) sb += DS;
+      const xa = pc.at(sa).x;
+      const slab = new Piece(xa, top, T);
+      this.arc(pc.at(sb).x - xa, 0, false, slab);
+      this.pieces.splice(this.pieces.length - 1, 0, slab);
+      const roof = new Roof(slab.xs, slab.ys.map((v) => v + T), pc, slab);
+      this.roofs.push(roof);
+
+      // Crystals trace the jump up onto it, then line the high road.
+      const v = cruiseAt(this.run(pc.at(sF).x));
+      const takeoff = pc.at(sF).x - v * 0.06;
+      for (let tt = 0.08; tt < 1; tt += 0.07) {
+        const x = takeoff + v * tt;
+        const cy = y - (JUMP_V * tt - (G * tt * tt) / 2) - HB_H / 2;
+        if (x > xa + 40 || (tt > JUMP_V / G && cy > top - HB_H / 2)) break;
+        this.crystals.push({ x, y: cy, i: this.crystalN++ });
+      }
+      this.surfCrystals(slab, 80, slab.len - 60, 55, 38);
+      // The low road: a firewall gate to dash through, or a few crystals.
+      const lowMid = (sLow + sRise) / 2;
+      if (!(Math.random() < 0.4 + 0.4 * d && this.gate(pc, lowMid, roof))) this.surfCrystals(pc, sLow + 80, sRise - 80, 140, 38);
+    }
+
     // --- simulation
 
     update(dt) {
@@ -1130,10 +1364,6 @@
       if (this.state !== 'dead') this.updatePlayer(dt);
 
       this.generate(this.camX + this.viewW + 1600);
-      const cut = this.camX - 1500;
-      while (this.pieces.length > 1 && this.pieces[0].x1 < cut && this.pieces[0] !== p.ground) this.pieces.shift();
-      this.crystals = this.crystals.filter((c) => c.x > cut && !c.taken);
-      this.walls = this.walls.filter((w) => w.x > cut);
 
       if (this.state === 'play') {
         const run = this.run(p.x);
@@ -1160,16 +1390,31 @@
         this.camY += (ty - this.camY) * Math.min(1, dt * 4);
       }
 
-      for (const q of this.particles) {
+      const ps = this.particles;
+      let n = 0;
+      for (const q of ps) {
         q.life -= dt;
+        if (q.life <= 0) continue;
         q.vy += q.g * dt;
         q.x += q.vx * dt;
         q.y += q.vy * dt;
         q.vx *= 1 - 1.5 * dt;
+        ps[n++] = q;
       }
-      this.particles = this.particles.filter((q) => q.life > 0);
+      ps.length = n;
       this.shake = Math.max(0, this.shake - dt * 30);
       this.flash = Math.max(0, this.flash - dt * 3);
+    }
+
+    // Once a frame: drop what has scrolled out of sight.
+    tidy() {
+      const cut = this.camX - 1500;
+      const keep = (o) => o.x > cut;
+      const last = this.cur;
+      this.pieces = this.pieces.filter((pc) => pc.x1 >= cut || pc === last || pc === this.p.ground);
+      this.roofs = this.roofs.filter((r) => r.x1 >= cut);
+      this.crystals = this.crystals.filter((c) => keep(c) && !c.taken);
+      this.walls = this.walls.filter(keep);
     }
 
     updatePlayer(dt) {
@@ -1233,6 +1478,7 @@
         p.rot += angDiff(target, p.rot) * Math.min(1, dt * 8);
         p.airPh += ((p.vy < 0 ? 0.0 : 0.42) - p.airPh) * Math.min(1, dt * 6);
         if (this.airCollide(prevX, prevY)) return;
+        if (!p.ground) this.ceiling();
       }
 
       if (p.buffer > 0 && this.tryJump()) p.buffer = 0;
@@ -1296,6 +1542,8 @@
         if (p.x < pc.x0 || p.x > pc.x1) continue;
         const f1 = pc.floorAt(p.x);
         if (!f1 || p.y < f1.y) continue;
+        // Under a slab: running the low road beneath it.
+        if (pc.thick && p.y - HB_H > f1.y + pc.thick - 8) continue;
         const f0 = prevX >= pc.x0 ? pc.floorAt(prevX) : null;
         if (f0 && prevY <= f0.y + 4) {
           this.land(pc, f1);
@@ -1303,15 +1551,43 @@
         }
         if (!f0) {
           // Came in from the side of this piece.
-          if (p.y - f1.y < 24) {
+          if (p.y - f1.y < 24 + pc.thick * 0.4) {
             this.land(pc, f1);
             return false;
+          }
+          if (pc.thick) {
+            // The nose of a slab only knocks you down onto the low road.
+            this.bonk(f1.y + pc.thick);
+            continue;
           }
           this.die('crashed into a wall');
           return true;
         }
       }
       return false;
+    }
+
+    // Hit a ceiling at `ry`: pushed down below it, rising speed lost.
+    bonk(ry) {
+      const p = this.p;
+      p.y = ry + HB_H;
+      if (p.vy > -200) {
+        p.vy = Math.max(p.vy, 0);
+        return;
+      }
+      p.vy = 80;
+      this.shake = Math.max(this.shake, 3);
+      this.sound.bonk();
+      for (let i = 0; i < 8; i++) this.particle(p.x + rand(-12, 12), ry + 2, rand(-160, 160), rand(40, 220), 0.3, '#ff5cf4', 3, 900);
+    }
+
+    ceiling() {
+      const p = this.p;
+      for (const r of this.roofs) {
+        if (p.x < r.x0 || p.x > r.x1) continue;
+        const ry = r.at(p.x);
+        if (ry < p.y - 4 && p.y - HB_H < ry) this.bonk(ry);
+      }
     }
 
     land(pc, f) {
@@ -1402,6 +1678,7 @@
 
     frame(now) {
       if (this.closing && !this.canvas.isConnected) return;
+      this.perf(now - this.last);
       const dt = Math.min(0.1, (now - this.last) / 1000);
       this.last = now;
       this.acc += dt;
@@ -1409,60 +1686,85 @@
         this.update(STEP);
         this.acc -= STEP;
       }
+      this.tidy();
       this.render();
       this.raf = requestAnimationFrame((n) => this.frame(n));
     }
 
     render() {
-      const { ctx, dpr, W, H } = this;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      this.drawBackground();
+      const { ctx, px, W, H } = this;
+      // The background is all soft glow and distant hills: on a sharp screen,
+      // draw it at one canvas pixel per CSS pixel and scale it up.
+      const bpx = Math.min(px, 1);
+      if (bpx < px) {
+        const bg = this.bg || (this.bg = canvas(1, 1));
+        const bw = Math.round(W * bpx);
+        const bh = Math.round(H * bpx);
+        if (bg.width !== bw || bg.height !== bh) {
+          bg.width = bw;
+          bg.height = bh;
+        }
+        const b = bg.getContext('2d', { alpha: false });
+        b.setTransform(bpx, 0, 0, bpx, 0, 0);
+        this.drawBackground(b);
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.drawImage(bg, 0, 0, this.canvas.width, this.canvas.height);
+      } else {
+        ctx.setTransform(px, 0, 0, px, 0, 0);
+        this.drawBackground(ctx);
+      }
 
       const sx = this.shake ? rand(-this.shake, this.shake) : 0;
       const sy = this.shake ? rand(-this.shake, this.shake) : 0;
-      const s = this.scale * dpr;
-      ctx.setTransform(s, 0, 0, s, (-this.camX * this.scale + sx) * dpr, (-this.camY * this.scale + sy) * dpr);
+      const s = this.scale * px;
+      ctx.setTransform(s, 0, 0, s, (-this.camX * this.scale + sx) * px, (-this.camY * this.scale + sy) * px);
       this.drawWorld();
 
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.setTransform(px, 0, 0, px, 0, 0);
       this.drawStreaks();
       if (this.flash > 0) {
         ctx.fillStyle = `rgba(120,230,255,${this.flash * 0.18})`;
         ctx.fillRect(0, 0, W, H);
       }
-      ctx.fillStyle = this.scan;
-      ctx.fillRect(0, 0, W, H);
-      if (!this.vignette) {
-        const v = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.35, W / 2, H / 2, Math.max(W, H) * 0.75);
-        v.addColorStop(0, 'rgba(0,0,0,0)');
-        v.addColorStop(1, 'rgba(0,0,0,0.55)');
-        this.vignette = v;
-      }
-      ctx.fillStyle = this.vignette;
-      ctx.fillRect(0, 0, W, H);
       this.drawHud();
+    }
+
+    // A small canvas drawn once and reused, kept until the next resize.
+    sprite(key, w, h, draw) {
+      let c = this.sprites[key];
+      if (!c) {
+        c = this.sprites[key] = canvas(w * this.px, h * this.px);
+        const x = c.getContext('2d');
+        x.scale(c.width / w, c.height / h);
+        draw(x);
+      }
+      return c;
     }
 
     drawStreaks() {
       const { ctx, W, H } = this;
       const a = this.state === 'dead' ? 0 : (this.sf - 0.25) * 0.5;
       if (a <= 0) return;
+      const img = this.sprite('streak', 64, 1, (x) => {
+        const g = x.createLinearGradient(0, 0, 64, 0);
+        g.addColorStop(0, 'rgba(255,200,255,1)');
+        g.addColorStop(1, 'rgba(255,200,255,0)');
+        x.fillStyle = g;
+        x.fillRect(0, 0, 64, 1);
+      });
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = Math.min(1, a);
       for (const s of this.streaks) {
         const len = s.l * W * (0.5 + this.sf);
         const x = W - ((((this.t * s.v * 1.8 + s.o) % 1.3) * (W + len * 2)) | 0) + len;
-        const g = ctx.createLinearGradient(x, 0, x + len, 0);
-        g.addColorStop(0, `rgba(255,200,255,${a})`);
-        g.addColorStop(1, 'rgba(255,200,255,0)');
-        ctx.fillStyle = g;
-        ctx.fillRect(x, s.y * H, len, 1.5);
+        ctx.drawImage(img, x, s.y * H, len, 1.5);
       }
       ctx.restore();
     }
 
-    drawBackground() {
-      const { ctx, W, H, t } = this;
+    drawBackground(ctx) {
+      const { W, H, t } = this;
       const yRef = this.camY + this.viewH * 0.6 - 400;
       const hz = clamp(H * 0.62 - yRef * this.scale * 0.08, H * 0.4, H * 0.8);
       const sky = ctx.createLinearGradient(0, 0, 0, hz);
@@ -1485,15 +1787,16 @@
       // Synthwave sun, striped in the current flag, pulsing with the beat.
       const beat = this.sound.ac ? Math.pow(1 - ((this.sound.ac.currentTime * this.sound.bpm) / 60) % 1, 3) : 0;
       const lvl = Math.min(1, this.sound.level || 0);
-      const r = Math.min(W, H) * 0.24 * (1 + 0.015 * beat * lvl);
+      const r0 = Math.min(W, H) * 0.24;
+      const r = r0 * (1 + 0.015 * beat * lvl);
       const cx = W * 0.68;
       const cy = hz - r * 0.3;
       ctx.save();
       ctx.beginPath();
       ctx.rect(0, 0, W, hz);
       ctx.clip();
-      if (this.flagFade < 1) this.drawSun(cx, cy, r, FLAGS[this.prevFlag].colors, 1 - this.flagFade);
-      this.drawSun(cx, cy, r, this.flag().colors, this.flagFade);
+      if (this.flagFade < 1) this.drawSun(ctx, cx, cy, r0, r, this.prevFlag, 1 - this.flagFade);
+      this.drawSun(ctx, cx, cy, r0, r, this.flagIdx, this.flagFade);
       ctx.restore();
 
       for (const [par, base, amp, col, fill] of [
@@ -1545,32 +1848,40 @@
       ctx.restore();
     }
 
-    drawSun(cx, cy, r, colors, alpha) {
-      const { ctx } = this;
-      ctx.save();
-      ctx.globalAlpha = alpha * 0.85;
-      ctx.beginPath();
-      ctx.arc(cx, cy, r, 0, TAU);
-      ctx.clip();
+    // The sun of flag `fi`, drawn once at radius r0 and scaled to r.
+    drawSun(ctx, cx, cy, r0, r, fi, alpha) {
+      const colors = FLAGS[fi].colors;
       const n = colors.length;
-      const bh = (2 * r) / n;
-      for (let i = 0; i < n; i++) {
-        ctx.fillStyle = colors[i];
-        ctx.fillRect(cx - r, cy - r + i * bh, 2 * r, bh + 1);
-      }
-      ctx.globalCompositeOperation = 'destination-out';
-      for (let k = 0; k < 7; k++) ctx.fillRect(cx - r, cy + r * (0.05 + k * 0.14), 2 * r, 1 + k * 1.6);
-      ctx.restore();
-      ctx.save();
+      const d = 2 * r0;
+      const disc = this.sprite('sun' + fi, d, d, (x) => {
+        x.beginPath();
+        x.arc(r0, r0, r0, 0, TAU);
+        x.clip();
+        const bh = d / n;
+        for (let i = 0; i < n; i++) {
+          x.fillStyle = colors[i];
+          x.fillRect(0, i * bh, d, bh + 1);
+        }
+        x.globalCompositeOperation = 'destination-out';
+        for (let k = 0; k < 7; k++) x.fillRect(0, r0 * (1.05 + k * 0.14), d, 1 + k * 1.6);
+      });
+      const h = 3.2 * r0;
+      const halo = this.sprite('halo' + fi, h, h, (x) => {
+        const mid = colors[Math.floor(n / 2)];
+        const g = x.createRadialGradient(h / 2, h / 2, r0 * 0.8, h / 2, h / 2, r0 * 1.6);
+        g.addColorStop(0, rgba(mid, 0.6));
+        g.addColorStop(1, rgba(mid, 0));
+        x.fillStyle = g;
+        x.fillRect(0, 0, h, h);
+      });
+      const k = r / r0;
+      ctx.globalAlpha = alpha * 0.85;
+      ctx.drawImage(disc, cx - r, cy - r, d * k, d * k);
       ctx.globalAlpha = alpha * 0.35;
       ctx.globalCompositeOperation = 'lighter';
-      const mid = colors[Math.floor(n / 2)];
-      const halo = ctx.createRadialGradient(cx, cy, r * 0.8, cx, cy, r * 1.6);
-      halo.addColorStop(0, rgba(mid, 0.6));
-      halo.addColorStop(1, rgba(mid, 0));
-      ctx.fillStyle = halo;
-      ctx.fillRect(cx - r * 1.6, cy - r * 1.6, r * 3.2, r * 3.2);
-      ctx.restore();
+      ctx.drawImage(halo, cx - h * k * 0.5, cy - h * k * 0.5, h * k, h * k);
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = 1;
     }
 
     drawPiece(pc, left, right, bottom) {
@@ -1578,11 +1889,10 @@
       const F = pc.floor;
       const xs = pc.xs;
       const ys = pc.ys;
+      const T = pc.thick;
       // Visible floor range.
-      let a = 0;
-      while (a < F.length - 1 && xs[F[a + 1]] < left) a++;
-      let b = a;
-      while (b < F.length - 1 && xs[F[b]] < right) b++;
+      const a = pc.floorIdx(left);
+      const b = Math.min(F.length - 1, pc.floorIdx(right) + 1);
 
       const path = () => {
         ctx.beginPath();
@@ -1590,51 +1900,56 @@
         for (let k = a + 1; k <= b; k++) ctx.lineTo(xs[F[k]], ys[F[k]]);
       };
 
-      // Body of the ground.
-      const g = ctx.createLinearGradient(0, pc.minY, 0, pc.maxY + 600);
+      // Body of the ground: down out of sight, or a slab's thickness.
+      const g = ctx.createLinearGradient(0, pc.minY, 0, T ? pc.maxY + T : pc.maxY + 600);
       g.addColorStop(0, 'rgba(40,0,70,0.96)');
       g.addColorStop(0.3, 'rgba(16,0,34,0.94)');
-      g.addColorStop(1, 'rgba(5,0,12,0.75)');
+      g.addColorStop(1, T ? 'rgba(16,0,34,0.94)' : 'rgba(5,0,12,0.75)');
       path();
-      ctx.lineTo(xs[F[b]], bottom);
-      ctx.lineTo(xs[F[a]], bottom);
+      if (T) for (let k = b; k >= a; k--) ctx.lineTo(xs[F[k]], ys[F[k]] + T);
+      else {
+        ctx.lineTo(xs[F[b]], bottom);
+        ctx.lineTo(xs[F[a]], bottom);
+      }
       ctx.closePath();
       ctx.fillStyle = g;
       ctx.fill();
 
-      // Circuit traces hanging off the surface.
-      ctx.strokeStyle = 'rgba(200,0,200,0.28)';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      const dots = [];
-      for (let k = a; k <= b; k++) {
-        const i = F[k];
-        if (i % 8) continue;
-        const h = 30 + ((i * 37) % 90);
-        const jog = (i % 3) - 1;
-        const x = xs[i];
-        const y = ys[i];
-        ctx.moveTo(x, y + 10);
-        ctx.lineTo(x, y + h * 0.5);
-        ctx.lineTo(x + jog * 14, y + h * 0.5 + 14);
-        ctx.lineTo(x + jog * 14, y + h);
-        dots.push(x + jog * 14, y + h);
+      if (T) {
+        // The slab's underside: the low road's ceiling.
+        ctx.beginPath();
+        ctx.moveTo(xs[F[a]], ys[F[a]] + T);
+        for (let k = a + 1; k <= b; k++) ctx.lineTo(xs[F[k]], ys[F[k]] + T);
+        ctx.strokeStyle = 'rgba(160,40,200,0.8)';
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+      } else {
+        // Circuit traces hanging off the surface.
+        ctx.strokeStyle = 'rgba(200,0,200,0.28)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        const dots = [];
+        for (let k = a; k <= b; k++) {
+          const i = F[k];
+          if (i % 8) continue;
+          const h = 30 + ((i * 37) % 90);
+          const jog = (i % 3) - 1;
+          const x = xs[i];
+          const y = ys[i];
+          ctx.moveTo(x, y + 10);
+          ctx.lineTo(x, y + h * 0.5);
+          ctx.lineTo(x + jog * 14, y + h * 0.5 + 14);
+          ctx.lineTo(x + jog * 14, y + h);
+          dots.push(x + jog * 14, y + h);
+        }
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(255,90,240,0.45)';
+        for (let k = 0; k < dots.length; k += 2) ctx.fillRect(dots[k] - 3, dots[k + 1] - 3, 6, 6);
       }
-      ctx.stroke();
-      ctx.fillStyle = 'rgba(255,90,240,0.45)';
-      for (let k = 0; k < dots.length; k += 2) ctx.fillRect(dots[k] - 3, dots[k + 1] - 3, 6, 6);
 
       // Loops: a ring of track standing on the floor.
-      let k = 0;
-      while (k < pc.n) {
-        if (!pc.loop[k]) {
-          k++;
-          continue;
-        }
-        let e = k;
-        while (e < pc.n && pc.loop[e]) e++;
-        if (xs[k] < right + 400 && xs[k] > left - 400) this.drawLoop(pc, k - 1, e - 1);
-        k = e;
+      for (const [i0, i1] of pc.loops) {
+        if (xs[i0] < right + 400 && xs[i0] > left - 400) this.drawLoop(pc, i0, i1);
       }
 
       // Neon edge, drawn wide-and-faint then thin-and-bright instead of shadowBlur.
@@ -1649,29 +1964,30 @@
       // Cliff faces at the ends.
       ctx.beginPath();
       if (xs[F[a]] >= left - 20 && a === 0) {
-        ctx.moveTo(pc.x0, bottom);
+        ctx.moveTo(pc.x0, T ? pc.ys[0] + T : bottom);
         ctx.lineTo(pc.x0, pc.ys[0]);
       }
       if (b === F.length - 1 && xs[F[b]] <= right + 20) {
         ctx.moveTo(pc.x1, pc.y1);
-        ctx.lineTo(pc.x1, bottom);
+        ctx.lineTo(pc.x1, T ? pc.y1 + T : bottom);
       }
       ctx.stroke();
 
       // Data pulses racing along the surface.
+      if (!this.pulse) {
+        this.pulse = ctx.createLinearGradient(-50, 0, 0, 0);
+        this.pulse.addColorStop(0, 'rgba(255,255,255,0)');
+        this.pulse.addColorStop(1, 'rgba(255,255,255,0.9)');
+      }
       for (let q = 0; q < 2; q++) {
         const s = (t * 900 + q * 700 + pc.x0) % (pc.len + 300);
         if (s > pc.len) continue;
         const pt = pc.at(s);
         if (pt.loop || pt.x < left || pt.x > right) continue;
-        ctx.fillStyle = 'rgba(255,255,255,0.85)';
         ctx.save();
         ctx.translate(pt.x, pt.y);
         ctx.rotate(pt.a);
-        const pg = ctx.createLinearGradient(-50, 0, 0, 0);
-        pg.addColorStop(0, 'rgba(255,255,255,0)');
-        pg.addColorStop(1, 'rgba(255,255,255,0.9)');
-        ctx.fillStyle = pg;
+        ctx.fillStyle = this.pulse;
         ctx.fillRect(-50, -1.5, 50, 3);
         ctx.restore();
       }
@@ -1756,15 +2072,96 @@
       }
     }
 
+    // A cave's roof: rock from the line up out of sight.
+    drawRoof(r, left, right, top) {
+      const { ctx } = this;
+      const { xs, ys } = r;
+      const a = r.idx(left);
+      const b = Math.min(xs.length - 1, r.idx(right) + 1);
+      let low = -Infinity;
+      for (let k = a; k <= b; k++) low = Math.max(low, ys[k]);
+      const g = ctx.createLinearGradient(0, low - 500, 0, low);
+      g.addColorStop(0, 'rgba(5,0,12,0.9)');
+      g.addColorStop(0.7, 'rgba(16,0,34,0.95)');
+      g.addColorStop(1, 'rgba(40,0,70,0.97)');
+      ctx.beginPath();
+      ctx.moveTo(xs[a], top);
+      for (let k = a; k <= b; k++) ctx.lineTo(xs[k], ys[k]);
+      ctx.lineTo(xs[b], top);
+      ctx.closePath();
+      ctx.fillStyle = g;
+      ctx.fill();
+
+      // Circuit traces running up into the rock.
+      ctx.strokeStyle = 'rgba(200,0,200,0.22)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      for (let k = a; k <= b; k++) {
+        const i = Math.round(xs[k] / (DS * 4));
+        if (i % 2) continue;
+        const h = 25 + ((i * 53) % 80);
+        const jog = (i % 3) - 1;
+        ctx.moveTo(xs[k], ys[k] - 10);
+        ctx.lineTo(xs[k], ys[k] - h * 0.5);
+        ctx.lineTo(xs[k] + jog * 14, ys[k] - h * 0.5 - 14);
+        ctx.lineTo(xs[k] + jog * 14, ys[k] - h);
+      }
+      ctx.stroke();
+
+      ctx.beginPath();
+      if (a === 0) ctx.moveTo(xs[0], top);
+      else ctx.moveTo(xs[a], ys[a]);
+      for (let k = a; k <= b; k++) ctx.lineTo(xs[k], ys[k]);
+      if (b === xs.length - 1) ctx.lineTo(xs[b], top);
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = 'rgba(255,60,240,0.2)';
+      ctx.lineWidth = 12;
+      ctx.stroke();
+      ctx.strokeStyle = '#ff5cf4';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+    }
+
     drawWorld() {
       const { ctx, t } = this;
       const left = this.camX - 60;
       const right = this.camX + this.viewW + 60;
+      const top = this.camY - 40;
       const bottom = this.camY + this.viewH + 40;
 
+      // Shade the inside of tunnels.
+      for (const r of this.roofs) {
+        if (r.x0 > right || r.x1 < left) continue;
+        const { xs, ys } = r;
+        if (r.fade) {
+          const g = ctx.createLinearGradient(r.x0, 0, r.x1, 0);
+          const w = r.x1 - r.x0;
+          g.addColorStop(0, 'rgba(5,0,12,0)');
+          g.addColorStop((r.fade[0] - r.x0) / w, 'rgba(5,0,12,0.5)');
+          g.addColorStop((r.fade[1] - r.x0) / w, 'rgba(5,0,12,0.5)');
+          g.addColorStop(1, 'rgba(5,0,12,0)');
+          ctx.fillStyle = g;
+        } else ctx.fillStyle = 'rgba(5,0,12,0.5)';
+        const a = r.idx(left);
+        const b = Math.min(xs.length - 1, r.idx(right) + 1);
+        const step = r.slab ? 4 : 1;
+        ctx.beginPath();
+        ctx.moveTo(xs[a], ys[a]);
+        for (let k = a; k <= b; k += step) ctx.lineTo(xs[k], ys[k]);
+        ctx.lineTo(xs[b], ys[b]);
+        for (let k = b; k >= a; k -= step) {
+          const f = r.under.floorAt(xs[k]);
+          ctx.lineTo(xs[k], f ? f.y : ys[k]);
+        }
+        ctx.fill();
+      }
       for (const pc of this.pieces) {
         if (pc.x0 > right + 400 || pc.x1 < left - 400) continue;
         this.drawPiece(pc, left, right, bottom);
+      }
+      for (const r of this.roofs) {
+        if (r.slab || r.x0 > right || r.x1 < left) continue;
+        this.drawRoof(r, left, right, top);
       }
 
       for (const w of this.walls) {
@@ -1841,46 +2238,81 @@
       const colors = this.flag().colors;
       const m = colors.length;
       const thick = 22;
-      const sh = thick / m;
-      // Per-point normals so the ribbon bends through loops.
-      const nx = new Array(n);
-      const ny = new Array(n);
+      // Smooth the path the tail took (it kinks when the fox lands or turns),
+      // then give each point a normal so the ribbon bends through loops.
+      const cx = new Float32Array(n);
+      const cy = new Float32Array(n);
       for (let k = 0; k < n; k++) {
-        const a = trail[Math.max(0, k - 1)];
-        const b = trail[Math.min(n - 1, k + 1)];
-        const dx = b.x - a.x;
-        const dy = b.y - a.y;
+        let sx = 0;
+        let sy = 0;
+        let w = 0;
+        for (let j = Math.max(0, k - 2); j <= Math.min(n - 1, k + 2); j++) {
+          sx += trail[j].x;
+          sy += trail[j].y;
+          w++;
+        }
+        // Keep the head pinned to the tail so the ribbon doesn't detach.
+        const f = (n - 1 - k) / 3;
+        const keep = f < 1 ? 1 - f : 0;
+        cx[k] = lerp(sx / w, trail[k].x, keep);
+        cy[k] = lerp(sy / w, trail[k].y, keep);
+      }
+      const nx = new Float32Array(n);
+      const ny = new Float32Array(n);
+      for (let k = 0; k < n; k++) {
+        const a = Math.max(0, k - 2);
+        const b = Math.min(n - 1, k + 2);
+        const dx = cx[b] - cx[a];
+        const dy = cy[b] - cy[a];
         const l = Math.hypot(dx, dy) || 1;
         nx[k] = -dy / l;
         ny[k] = dx / l;
       }
-      ctx.save();
-      ctx.lineJoin = 'round';
-      const chunks = 6;
-      const per = Math.ceil(n / chunks);
-      for (let i = 0; i < m; i++) {
-        const off = -thick / 2 + (i + 0.5) * sh;
-        ctx.strokeStyle = colors[i];
-        ctx.lineWidth = sh + 0.6;
-        for (let c = 0; c < chunks; c++) {
-          const k0 = n - 1 - c * per;
-          const k1 = Math.max(0, k0 - per - 1);
-          if (k0 <= 0) break;
-          ctx.globalAlpha = 0.95 * (1 - c / chunks);
-          ctx.beginPath();
-          for (let k = k0; k >= k1; k--) {
-            const age = (n - 1 - k) / n;
-            const wave = Math.sin(k * 0.5 - this.t * 14) * 4 * age;
-            const o = off * (1 + age * 0.5) + wave;
-            const x = trail[k].x + nx[k] * o;
-            const y = trail[k].y + ny[k] * o;
-            if (k === k0) ctx.moveTo(x, y);
-            else ctx.lineTo(x, y);
-          }
-          ctx.stroke();
+      // Each stripe's edges: the ribbon fans out a little and ripples as it ages,
+      // then narrows to a point.
+      const edge = (j, k, out) => {
+        const age = (n - 1 - k) / (n - 1);
+        const w = thick * (1 + age * 0.6) * Math.min(1, (1 - age) * 3);
+        const o = (j / m - 0.5) * w + Math.sin(k * 0.45 - this.t * 14) * 4 * age + out;
+        return [cx[k] + nx[k] * o, cy[k] + ny[k] * o];
+      };
+      // Draw a curve through the points with quadratic midpoints, so it has no corners.
+      const curve = (pts, start) => {
+        if (start) ctx.moveTo(pts[0][0], pts[0][1]);
+        else ctx.lineTo(pts[0][0], pts[0][1]);
+        for (let i = 1; i < pts.length - 1; i++) {
+          ctx.quadraticCurveTo(pts[i][0], pts[i][1], (pts[i][0] + pts[i + 1][0]) / 2, (pts[i][1] + pts[i + 1][1]) / 2);
         }
+        const e = pts[pts.length - 1];
+        ctx.lineTo(e[0], e[1]);
+      };
+      // One gradient along the ribbon fades every stripe out the same way.
+      const hx = cx[n - 1];
+      const hy = cy[n - 1];
+      let tx = cx[0];
+      let ty = cy[0];
+      if (Math.hypot(tx - hx, ty - hy) < 1) tx = hx - 1;
+      const lower = [];
+      const upper = [];
+      for (let i = 0; i < m; i++) {
+        lower.length = upper.length = 0;
+        for (let k = n - 1; k >= 0; k--) {
+          // Stripes overlap the next by a hair, which it then covers: no seams.
+          lower.push(edge(i, k, 0));
+          upper.push(edge(i + 1, k, i < m - 1 ? 0.6 : 0));
+        }
+        upper.reverse();
+        const g = ctx.createLinearGradient(hx, hy, tx, ty);
+        g.addColorStop(0, rgba(colors[i], 0.95));
+        g.addColorStop(0.55, rgba(colors[i], 0.6));
+        g.addColorStop(1, rgba(colors[i], 0));
+        ctx.beginPath();
+        curve(lower, true);
+        curve(upper, false);
+        ctx.closePath();
+        ctx.fillStyle = g;
+        ctx.fill();
       }
-      ctx.restore();
     }
 
     // The fox, facing right with its feet at (0, 0) before rotation.
@@ -1993,10 +2425,12 @@
 
       // Body: rump, arched back, deep chest, tucked belly.
       const mx = (hip.x + sh.x) / 2;
-      const body = ctx.createLinearGradient(0, -42, 0, -14);
-      body.addColorStop(0, '#ffa64d');
-      body.addColorStop(1, '#e0601a');
-      ctx.fillStyle = body;
+      if (!this.foxBody) {
+        this.foxBody = ctx.createLinearGradient(0, -42, 0, -14);
+        this.foxBody.addColorStop(0, '#ffa64d');
+        this.foxBody.addColorStop(1, '#e0601a');
+      }
+      ctx.fillStyle = this.foxBody;
       ctx.beginPath();
       ctx.moveTo(hip.x - 11, hip.y + 4);
       ctx.quadraticCurveTo(hip.x - 13, hip.y - 9, hip.x - 1, hip.y - 10);
@@ -2107,23 +2541,58 @@
       ctx.restore();
     }
 
-    text(str, x, y, size, { color = '#ffd6ff', align = 'center', glow = '#c800c8', weight = 'bold', fill } = {}) {
-      const { ctx } = this;
-      ctx.font = `${weight} ${size}px ${FONT}`;
-      ctx.textAlign = align;
-      ctx.textBaseline = 'middle';
-      ctx.shadowColor = glow;
-      ctx.shadowBlur = size * 0.5;
-      ctx.fillStyle = fill || color;
-      ctx.fillText(str, x, y);
-      ctx.shadowBlur = 0;
-    }
-
-    flagGradient(x0, x1) {
-      const g = this.ctx.createLinearGradient(x0, 0, x1, 0);
-      const cs = this.flag().colors.filter(bright);
-      cs.forEach((c, i) => g.addColorStop(cs.length === 1 ? 0 : i / (cs.length - 1), c));
-      return g;
+    // Text with a neon glow. A shadow blur is slow to draw, so each glowing
+    // string is drawn once into a small canvas and reused while it is shown.
+    // `flag` paints it in the flag's colours, from x + flag[0] to x + flag[1].
+    text(str, x, y, size, { color = '#ffd6ff', align = 'center', glow = '#c800c8', weight = 'bold', flag } = {}) {
+      const { ctx, texts } = this;
+      const font = `${weight} ${size}px ${FONT}`;
+      if (glow === 'transparent') {
+        ctx.font = font;
+        ctx.textAlign = align;
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = color;
+        ctx.fillText(str, x, y);
+        return;
+      }
+      const key = `${str}|${font}|${color}|${align}|${glow}|${flag ? this.flagIdx + ':' + flag : ''}`;
+      let e = texts.get(key);
+      if (e) texts.delete(key);
+      else {
+        ctx.font = font;
+        const w = ctx.measureText(str).width;
+        const pad = size;
+        // Reuse the least recently shown canvas once there are plenty.
+        let c = null;
+        if (texts.size >= 40) {
+          const [k0, e0] = texts.entries().next().value;
+          texts.delete(k0);
+          c = e0.c;
+        }
+        const cw = w + pad * 2;
+        const ch = size * 1.4 + pad * 2;
+        c = c || canvas(1, 1);
+        c.width = Math.ceil(cw * this.px);
+        c.height = Math.ceil(ch * this.px);
+        const g = c.getContext('2d');
+        g.scale(this.px, this.px);
+        g.font = font;
+        g.textAlign = 'left';
+        g.textBaseline = 'middle';
+        g.shadowColor = glow;
+        g.shadowBlur = size * 0.5;
+        const dx = align === 'center' ? w / 2 : align === 'right' ? w : 0;
+        if (flag) {
+          const fg = g.createLinearGradient(pad + dx + flag[0], 0, pad + dx + flag[1], 0);
+          const cs = this.flag().bright;
+          cs.forEach((col, i) => fg.addColorStop(cs.length === 1 ? 0 : i / (cs.length - 1), col));
+          g.fillStyle = fg;
+        } else g.fillStyle = color;
+        g.fillText(str, pad, ch / 2);
+        e = { c, w: cw, h: ch, dx: dx + pad };
+      }
+      texts.set(key, e);
+      ctx.drawImage(e.c, x - e.dx, y - e.h / 2, e.w, e.h);
     }
 
     drawHud() {
@@ -2147,7 +2616,7 @@
         this.text(`${m} m  ·  ◆ ${this.got}  ·  ${Math.round(this.speed / 10)} Mb/s`, 24, 68 * u, 15 * u, { align: 'left', weight: 'normal', color: 'rgba(255,214,255,0.8)' });
         if (this.combo > 1 && this.t - this.lastPick < 0.9) {
           const mult = Math.min(8, 1 + Math.floor(this.combo / 5));
-          this.text(`combo ${this.combo}${mult > 1 ? `  ×${mult}` : ''}`, 24, 94 * u, 15 * u, { align: 'left', weight: 'normal', fill: this.flagGradient(24, 24 + 160 * u) });
+          this.text(`combo ${this.combo}${mult > 1 ? `  ×${mult}` : ''}`, 24, 94 * u, 15 * u, { align: 'left', weight: 'normal', flag: [0, 160 * u] });
         }
         this.text(`stage ${this.stage} · ${this.sound.bpm || bpmFor(this.cruise)} bpm`, W - 126, 29, 13, { align: 'right', weight: 'normal', color: 'rgba(255,214,255,0.6)', glow: 'transparent' });
       }
@@ -2156,21 +2625,22 @@
       if (this.state === 'ready') {
         const a = Math.min(1, this.stateT * 1.5);
         ctx.globalAlpha = a;
-        this.text('fox.run', cx, H * 0.2, 64 * u, { fill: this.flagGradient(cx - 150 * u, cx + 150 * u), glow: '#ff3cf0' });
+        this.text('fox.run', cx, H * 0.2, 64 * u, { flag: [-150 * u, 150 * u], glow: '#ff3cf0' });
         this.text('full speed through the wires', cx, H * 0.2 + 48 * u, 16 * u, { weight: 'normal' });
         const hint = [
           'space / click / tap — jump (again in mid-air)',
           'shift / x / right-click / tap right side — dash: speed burst, smashes firewalls',
           'hit the boost pads, ride the loops, fly off the ramps',
+          'at a fork, jump for the high road or run the tunnel below',
           `every ${FLAG_EVERY} crystals the flag changes ♥`,
           'm — music    p — pause    esc — back to the site',
         ];
         hint.forEach((h, i) => this.text(h, cx, H * 0.2 + (92 + i * 24) * u, 14 * u, { weight: 'normal', color: 'rgba(255,214,255,0.8)', glow: 'transparent' }));
         ctx.globalAlpha = a * (0.6 + 0.4 * Math.sin(this.t * 4));
-        this.text('jump to start', cx, H * 0.2 + 230 * u, 20 * u);
+        this.text('jump to start', cx, H * 0.2 + 254 * u, 20 * u);
         if (this.best > 0) {
           ctx.globalAlpha = a * 0.7;
-          this.text(`best ${this.best.toLocaleString('en-US')}`, cx, H * 0.2 + 260 * u, 14 * u, { weight: 'normal' });
+          this.text(`best ${this.best.toLocaleString('en-US')}`, cx, H * 0.2 + 284 * u, 14 * u, { weight: 'normal' });
         }
         ctx.globalAlpha = 1;
       } else if (this.state === 'dead') {
@@ -2180,7 +2650,7 @@
         ctx.fillRect(0, 0, W, H);
         this.text('connection lost', cx, H * 0.32, 46 * u, { color: '#ff7ab0', glow: '#ff2a6d' });
         this.text(this.why || '', cx, H * 0.32 + 40 * u, 16 * u, { weight: 'normal', color: 'rgba(255,214,255,0.8)', glow: 'transparent' });
-        this.text(this.score.toLocaleString('en-US'), cx, H * 0.32 + 96 * u, 40 * u, { fill: this.flagGradient(cx - 100 * u, cx + 100 * u) });
+        this.text(this.score.toLocaleString('en-US'), cx, H * 0.32 + 96 * u, 40 * u, { flag: [-100 * u, 100 * u] });
         this.text(this.newBest ? '★ new best ★' : `best ${this.best.toLocaleString('en-US')}`, cx, H * 0.32 + 136 * u, 16 * u, { weight: 'normal' });
         if (this.stateT > 0.7) {
           ctx.globalAlpha = 0.6 + 0.4 * Math.sin(this.t * 4);
@@ -2196,7 +2666,7 @@
 
       for (const ts of this.toasts) {
         ctx.globalAlpha = Math.min(1, ts.t * 5, (2.2 - ts.t) * 2);
-        this.text(ts.text, cx, H * 0.8 - ts.t * 14, 20 * u, { fill: this.flagGradient(cx - 120 * u, cx + 120 * u) });
+        this.text(ts.text, cx, H * 0.8 - ts.t * 14, 20 * u, { flag: [-120 * u, 120 * u] });
       }
       ctx.restore();
     }
