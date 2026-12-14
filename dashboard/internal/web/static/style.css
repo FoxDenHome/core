@@ -332,8 +332,11 @@ button:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
 .card table { width: 100%; border-collapse: collapse; font: 12px var(--mono); }
 .card td { padding: 4px 12px; vertical-align: top; }
 .card tr + tr td { border-top: 1px solid #161c23; }
-.card td:first-child { color: var(--muted); white-space: nowrap; width: 1%; padding-right: 18px; }
-.card td:last-child { word-break: break-word; }
+.card td:first-child { color: var(--muted); width: 1%; padding-right: 18px; }
+/* keys keep to one line up to a cap, so one long key (an IPv6 address)
+   can't squeeze the values into a sliver; longer ones wrap */
+.card td:first-child .k { display: block; width: max-content; max-width: 20ch; overflow-wrap: anywhere; }
+.card td:last-child { overflow-wrap: anywhere; }
 .card td.s-warn, .card td.s-crit { color: var(--s); }
 .card td.s-off { color: var(--faint); }
 .card.focus .cards-inner { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }

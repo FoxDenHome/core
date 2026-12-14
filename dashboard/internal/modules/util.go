@@ -18,6 +18,14 @@ func enumText[K comparable](names map[K]string, v K) string {
 	return fmt.Sprintf("unknown (%v)", v)
 }
 
+// plural counts n of a noun that takes an s.
+func plural(n int, noun string) string {
+	if n == 1 {
+		return "1 " + noun
+	}
+	return fmt.Sprintf("%d %ss", n, noun)
+}
+
 // driveCounterSettle is how long a rise in a drive's error counters (grown
 // defects, reallocated sectors, …) warns for after it last rose.
 const driveCounterSettle = 30 * 24 * time.Hour

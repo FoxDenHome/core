@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"net/netip"
 	"sort"
 	"strconv"
 	"strings"
@@ -803,7 +804,7 @@ func (b *tinytimeBuild) ntp() rack.Section {
 func (b *tinytimeBuild) ntpClients() rack.Section {
 	sec := rack.Section{Title: "NTP clients"}
 	for _, c := range b.s.NTP.Clients {
-		parts := []string{fmt.Sprintf("v%d", c.Version), fmt.Sprintf("%d requests", c.Requests)}
+		parts := []string{fmt.Sprintf("v%d", c.Version), plural(c.Requests, "request")}
 		first, okF := age(c.First)
 		last, okL := age(c.Last)
 		if okF && okL && c.Requests > 1 {
@@ -817,7 +818,11 @@ func (b *tinytimeBuild) ntpClients() rack.Section {
 		if !okL || last > ntpIdle {
 			st = rack.StatusOff
 		}
-		sec.AddStatus(c.Addr, strings.Join(parts, " · "), st)
+		addr := c.Addr
+		if a, err := netip.ParseAddr(addr); err == nil {
+			addr = a.String() // the firmware prints IPv6 uppercase and unshortened
+		}
+		sec.AddStatus(addr, strings.Join(parts, " · "), st)
 	}
 	return sec
 }
@@ -927,7 +932,7 @@ func (b *tinytimeBuild) ptpPeers() rack.Section {
 	}
 	for _, c := range b.s.PTP.Clients {
 		sec.AddStatus(fmt.Sprintf("%s-%d", c.Identity, c.Port),
-			fmt.Sprintf("%d delay requests · last %s", c.DelayReqs, ago(c.Last)), idle(c.Last))
+			plural(c.DelayReqs, "delay request")+" · last "+ago(c.Last), idle(c.Last))
 	}
 	for _, gm := range b.s.PTP.Masters {
 		sec.AddStatus(fmt.Sprintf("Grandmaster %s-%d", gm.Identity, gm.Port),

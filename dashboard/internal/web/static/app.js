@@ -198,7 +198,7 @@ function renderTally() {
 /* ---------- details ---------- */
 
 function table(rows) {
-  return `<table>${rows.map((r) => `<tr><td>${esc(r.k)}</td><td class="${r.s ? "s-" + r.s : ""}">${esc(r.v)}</td></tr>`).join("")}</table>`;
+  return `<table>${rows.map((r) => `<tr><td><span class="k">${esc(r.k)}</span></td><td class="${r.s ? "s-" + r.s : ""}">${esc(r.v)}</td></tr>`).join("")}</table>`;
 }
 
 function card(sec) {
