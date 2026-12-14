@@ -103,7 +103,7 @@ func newUNVR(defaults unvrOptions) func(*Env, *config.Device) (Driver, error) {
 		if err != nil {
 			return nil, fmt.Errorf("device %s: %w", dev.ID, err)
 		}
-		return &unvr{env: env, dev: dev, opts: opts, client: client}, nil
+		return &unvr{env: env, dev: dev, opts: opts, client: client, counters: baseline{settle: driveCounterSettle}}, nil
 	}
 }
 
@@ -347,7 +347,7 @@ func (n *unvr) storage(st *rack.State, nvr *protectNVR) []string {
 			s, text := rack.StatusOK, formatFloat(*b, "")
 			if grew := n.counters.growth(d.Serial+"/bad sectors", *b); grew > 0 {
 				s = rack.StatusWarn
-				text += fmt.Sprintf(" (+%s since dashboard start)", formatFloat(grew, ""))
+				text += fmt.Sprintf(" (+%s recently)", formatFloat(grew, ""))
 			}
 			add("Bad sectors", text, s)
 		}

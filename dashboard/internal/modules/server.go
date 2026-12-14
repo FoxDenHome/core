@@ -147,7 +147,7 @@ func newServer(defaults serverOptions) func(*Env, *config.Device) (Driver, error
 				return nil, fmt.Errorf("device %s: bays: %d labels for %d slots", dev.ID, len(b.Labels), len(b.Slots))
 			}
 		}
-		return &server{env: env, dev: dev, opts: opts}, nil
+		return &server{env: env, dev: dev, opts: opts, counters: baseline{settle: driveCounterSettle}}, nil
 	}
 }
 
@@ -566,7 +566,7 @@ func (s *server) fillDisk(slot *rack.Slot, d *disk, smart promtext.Metrics, key 
 		if c.growthOnly {
 			if grew := s.counters.growth(d.serial+"/"+c.label, v); grew > 0 {
 				st = c.status
-				text += fmt.Sprintf(" (+%s since dashboard start)", formatFloat(grew, ""))
+				text += fmt.Sprintf(" (+%s recently)", formatFloat(grew, ""))
 			}
 		} else if v > 0 {
 			st = c.status

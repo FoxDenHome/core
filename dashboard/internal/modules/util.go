@@ -18,27 +18,53 @@ func enumText[K comparable](names map[K]string, v K) string {
 	return fmt.Sprintf("unknown (%v)", v)
 }
 
+// driveCounterSettle is how long a rise in a drive's error counters (grown
+// defects, reallocated sectors, …) warns for after it last rose.
+const driveCounterSettle = 30 * 24 * time.Hour
+
 // baseline tracks lifetime counters where an old non-zero value is normal and
 // only an increase means something is happening.
 type baseline struct {
-	mu    sync.Mutex
-	first map[string]float64
+	// settle, if set, accepts a rise once the counter has held still that
+	// long, so a one-off blip warns for a while and then clears. Zero keeps
+	// a rise until the dashboard restarts.
+	settle time.Duration
+
+	mu   sync.Mutex
+	seen map[string]*counterSeen
 }
 
-// growth returns how much a counter rose since it was first seen. The baseline
-// is in memory, so a restart accepts whatever the counter is at then.
+type counterSeen struct {
+	base, last float64
+	rose       time.Time
+}
+
+// growth returns how much a counter rose since it was first seen (or, with
+// settle, since it last held still for that long). The baseline is in memory,
+// so a restart accepts whatever the counter is at then.
 func (b *baseline) growth(key string, v float64) float64 {
+	return b.growthAt(key, v, time.Now())
+}
+
+func (b *baseline) growthAt(key string, v float64, now time.Time) float64 {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.first == nil {
-		b.first = map[string]float64{}
+	if b.seen == nil {
+		b.seen = map[string]*counterSeen{}
 	}
-	base, ok := b.first[key]
-	if !ok || v < base {
-		b.first[key] = v
+	c, ok := b.seen[key]
+	if !ok || v < c.base {
+		b.seen[key] = &counterSeen{base: v, last: v}
 		return 0
 	}
-	return v - base
+	if v > c.last {
+		c.rose = now
+	}
+	c.last = v
+	if b.settle > 0 && now.Sub(c.rose) >= b.settle {
+		c.base = v
+	}
+	return v - c.base
 }
 
 // expand turns "0/{1..24},sfp1" into ["0/1", ..., "0/24", "sfp1"].

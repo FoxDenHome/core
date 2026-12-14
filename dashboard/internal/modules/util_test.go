@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/FoxDenHome/core/dashboard/internal/promtext"
 )
@@ -75,6 +76,29 @@ func TestGrowth(t *testing.T) {
 		{0, 0},  // counter reset (drive swapped) starts over
 	} {
 		if got := b.growth("serial/CRC errors", c.v); got != c.want {
+			t.Errorf("step %d: growth(%v) = %v, want %v", i, c.v, got, c.want)
+		}
+	}
+}
+
+func TestGrowthSettle(t *testing.T) {
+	b := baseline{settle: time.Hour}
+	t0 := time.Unix(0, 0)
+	for i, c := range []struct {
+		at      time.Duration
+		v, want float64
+	}{
+		{0, 1, 0}, // first sight is the baseline
+		{time.Minute, 2, 1},
+		{50 * time.Minute, 2, 1},
+		{61 * time.Minute, 2, 0}, // held still an hour: accepted
+		{62 * time.Minute, 3, 1},
+		{90 * time.Minute, 4, 2}, // rising again extends it
+		{140 * time.Minute, 4, 2},
+		{150 * time.Minute, 4, 0},
+		{151 * time.Minute, 0, 0}, // reset (reboot) starts over
+	} {
+		if got := b.growthAt("tx", c.v, t0.Add(c.at)); got != c.want {
 			t.Errorf("step %d: growth(%v) = %v, want %v", i, c.v, got, c.want)
 		}
 	}

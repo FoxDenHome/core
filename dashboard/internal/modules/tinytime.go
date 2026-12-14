@@ -38,6 +38,10 @@ const (
 	// NTP's longest usual poll interval.
 	ntpIdle = 1024 * time.Second
 	ptpIdle = 60 * time.Second
+
+	// counterSettle is how long a rise in an error counter warns for after
+	// it last rose.
+	counterSettle = time.Hour
 )
 
 type tinytimeOptions struct {
@@ -51,6 +55,9 @@ type tinytime struct {
 	env  *Env
 	dev  *config.Device
 	opts tinytimeOptions
+
+	// counters warns on error counters only while they're rising.
+	counters *baseline
 }
 
 func init() {
@@ -69,7 +76,7 @@ func init() {
 			if opts.Status == "" && dev.Address != "" {
 				opts.Status = fmt.Sprintf("http://%s/status", dev.Address)
 			}
-			return &tinytime{env: env, dev: dev, opts: opts}, nil
+			return &tinytime{env: env, dev: dev, opts: opts, counters: &baseline{settle: counterSettle}}, nil
 		},
 	})
 }
@@ -106,7 +113,7 @@ func (t *tinytime) Poll(ctx context.Context) (rack.State, error) {
 			detailErr = nil
 		}
 	}
-	st := tinytimeState(m, detail)
+	st := tinytimeState(m, detail, t.counters)
 	if detailErr != nil {
 		st.Sections = append(st.Sections, rack.Section{Title: "Detail", Rows: []rack.Row{
 			{Key: "/status", Value: detailErr.Error(), Status: rack.StatusWarn},
@@ -330,9 +337,9 @@ var ptpTimeSources = map[int]string{
 
 // tinytimeState builds the device's state from one scrape and, if the
 // firmware has it, its /status. Whatever neither has is left out.
-func tinytimeState(m promtext.Metrics, s *tinytimeStatus) rack.State {
+func tinytimeState(m promtext.Metrics, s *tinytimeStatus, counters *baseline) rack.State {
 	st := rack.State{Status: rack.StatusOK}
-	b := &tinytimeBuild{m: m, s: s, leds: map[string]*rack.Slot{}}
+	b := &tinytimeBuild{m: m, s: s, counters: counters, leds: map[string]*rack.Slot{}}
 	b.led = tinytimeLEDs()
 	for i := range b.led.Slots {
 		b.leds[b.led.Slots[i].ID] = &b.led.Slots[i]
@@ -375,6 +382,8 @@ type tinytimeBuild struct {
 	leds    map[string]*rack.Slot
 	sats    rack.Group
 	summary []string
+
+	counters *baseline
 }
 
 func (b *tinytimeBuild) system() rack.Section {
@@ -880,15 +889,27 @@ func (b *tinytimeBuild) ptp() rack.Section {
 	if v, ok := m.Value("tinytime_ptp_rx_messages_total", map[string]string{"type": "Delay_Req"}); ok {
 		ptp.Add("Delay requests received", formatFloat(v, ""))
 	}
-	if v, ok := m.Value("tinytime_ptp_tx_errors_total", nil); ok {
-		st := rack.StatusOK
-		if v > 0 {
-			st = rack.StatusWarn
+	// Lifetime counts: a past blip is normal, so only a recent rise warns.
+	for _, c := range []struct {
+		metric, label string
+		hideZero      bool
+	}{
+		{"tinytime_ptp_tx_errors_total", "Send errors", false},
+		{"tinytime_ptp_restarts_total", "ptpd restarts", true},
+	} {
+		v, ok := m.Value(c.metric, nil)
+		if !ok {
+			continue
 		}
-		ptp.AddStatus("Send errors", formatFloat(v, ""), st)
-	}
-	if v, ok := m.Value("tinytime_ptp_restarts_total", nil); ok && v > 0 {
-		ptp.AddStatus("ptpd restarts", formatFloat(v, ""), rack.StatusWarn)
+		st, text := rack.StatusOK, formatFloat(v, "")
+		if grew := b.counters.growth(c.metric, v); grew > 0 {
+			st = rack.StatusWarn
+			text += fmt.Sprintf(" (+%s recently)", formatFloat(grew, ""))
+		}
+		if c.hideZero && v == 0 {
+			continue
+		}
+		ptp.AddStatus(c.label, text, st)
 	}
 	return ptp
 }

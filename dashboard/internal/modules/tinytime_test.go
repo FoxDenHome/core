@@ -5,6 +5,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/FoxDenHome/core/dashboard/internal/promtext"
 	"github.com/FoxDenHome/core/dashboard/internal/rack"
@@ -41,7 +42,7 @@ func loadTinytimeProm(t *testing.T, path string) promtext.Metrics {
 }
 
 func TestTinytimeState(t *testing.T) {
-	st := tinytimeState(loadTinytime(t), nil)
+	st := tinytimeState(loadTinytime(t), nil, &baseline{})
 	if st.Status != rack.StatusOK {
 		t.Errorf("status = %s", st.Status)
 	}
@@ -99,7 +100,7 @@ func TestTinytimeUnlocked(t *testing.T) {
 	} {
 		m[name][0].Value = v
 	}
-	st := tinytimeState(m, nil)
+	st := tinytimeState(m, nil, &baseline{})
 	if st.Status != rack.StatusCrit {
 		t.Errorf("status = %s", st.Status)
 	}
@@ -127,7 +128,7 @@ func loadTinytimeStatus(t *testing.T) (promtext.Metrics, *tinytimeStatus) {
 
 func TestTinytimeStatusDetail(t *testing.T) {
 	m, s := loadTinytimeStatus(t)
-	st := tinytimeState(m, s)
+	st := tinytimeState(m, s, &baseline{})
 	if st.Status != rack.StatusOK {
 		for _, sec := range st.Sections {
 			for _, r := range sec.Rows {
@@ -210,7 +211,7 @@ func TestTinytimeStatusDegraded(t *testing.T) {
 	s.GNSS.Hardware.Antenna = "short"
 	stale := 120.0
 	s.GNSS.SatellitesAge = &stale
-	st := tinytimeState(m, s)
+	st := tinytimeState(m, s, &baseline{})
 	if st.Status != rack.StatusCrit {
 		t.Errorf("status = %s", st.Status)
 	}
@@ -245,5 +246,21 @@ func TestFormatSeconds(t *testing.T) {
 		if got := formatSeconds(v); got != want {
 			t.Errorf("formatSeconds(%v) = %q, want %q", v, got, want)
 		}
+	}
+}
+
+func TestTinytimeSendErrors(t *testing.T) {
+	m, s := loadTinytimeStatus(t)
+	b := &baseline{settle: time.Hour}
+	set := func(v float64) rack.Row {
+		m["tinytime_ptp_tx_errors_total"][0].Value = v
+		return rowsOf(tinytimeState(m, s, b), "PTP")["Send errors"]
+	}
+	// An old count at dashboard start is accepted.
+	if r := set(1); r.Status != rack.StatusOK || r.Value != "1" {
+		t.Errorf("baseline = %+v", r)
+	}
+	if r := set(2); r.Status != rack.StatusWarn || r.Value != "2 (+1 recently)" {
+		t.Errorf("rise = %+v", r)
 	}
 }
