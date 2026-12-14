@@ -78,6 +78,8 @@ button:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
 .rack-pane {
   border-right: 1px solid var(--line);
   overflow-y: auto;
+  /* the auto-sized column must leave room for the scrollbar, or the rack scrolls sideways */
+  scrollbar-gutter: stable;
   padding: 20px 20px 32px;
 }
 .rack-scroll { overflow-x: auto; }
@@ -155,7 +157,7 @@ button:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   padding: 3px 8px;
   overflow: hidden;
 }
@@ -178,7 +180,7 @@ button:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
   height: 2px;
   background: var(--line-strong);
 }
-.dev.shelf > .dev { position: relative; left: auto; right: auto; flex-basis: 0; min-width: 0; }
+.dev.shelf > .dev { position: relative; left: auto; right: auto; flex-basis: 0; min-width: min-content; }
 
 /* ---------- faceplate groups ---------- */
 .grp { display: grid; gap: 2px; flex: none; justify-content: start; }
@@ -265,6 +267,7 @@ button:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
 .led.s-ok i, .led.s-warn i, .led.s-crit i { background: var(--s); box-shadow: 0 0 5px var(--s); }
 .led.s-ok, .led.s-warn, .led.s-crit { color: var(--text); }
 .led .val { color: var(--muted); }
+.grp:has(> .led) { column-gap: 6px; }
 .full .led { font-size: 12px; gap: 8px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 3px; }
 .full .led i { width: 9px; height: 9px; }
 
@@ -363,7 +366,9 @@ button:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
   .full .meter .bar { width: 160px; }
 }
 
-.dev.shelf > .dev .dev-id { width: auto; flex: 1; border-right: 0; }
+.dev.shelf > .dev .dev-id { width: auto; flex: 1; border-right: 0; min-width: min-content; }
+/* the name sets how narrow a shelf passenger may get, so it's never cut off */
+.dev.shelf > .dev .dev-name { min-width: max-content; }
 .dev.shelf > .dev .dev-face:empty { display: none; }
 .dev-face:empty { display: none; }
 

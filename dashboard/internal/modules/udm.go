@@ -116,7 +116,7 @@ func newUDM(defaults udmOptions) func(*Env, *config.Device) (Driver, error) {
 
 func (d *udm) Skeleton() rack.State {
 	st := rack.State{Status: rack.StatusUnknown}
-	st.Faceplate = append(st.Faceplate, rack.Group{ID: "leds", Kind: rack.KindLED, Label: "Status", Rows: 1, Slots: []rack.Slot{
+	st.Faceplate = append(st.Faceplate, rack.Group{ID: "leds", Kind: rack.KindLED, Label: "Status", Rows: 2, Slots: []rack.Slot{
 		{ID: "console", Label: "Console", Status: rack.StatusUnknown},
 		{ID: "network", Label: "Network", Status: rack.StatusUnknown},
 		{ID: "internet", Label: "Internet", Status: rack.StatusUnknown},
