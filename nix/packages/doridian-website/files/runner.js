@@ -2225,10 +2225,44 @@
   document.addEventListener('mousedown', (e) => {
     if (e.detail > 1 && !interactive(e.target) && onRainbow(e.clientX, e.clientY)) e.preventDefault();
   });
-  document.addEventListener('dblclick', (e) => {
-    if (game || interactive(e.target) || !onRainbow(e.clientX, e.clientY)) return;
+  const trigger = () => {
     const sel = window.getSelection && window.getSelection();
     if (sel) sel.removeAllRanges();
     open();
+  };
+  document.addEventListener('dblclick', (e) => {
+    if (game || interactive(e.target) || !onRainbow(e.clientX, e.clientY)) return;
+    trigger();
   });
+
+  // On touch screens a double tap zooms, so a long press on the ring opens it.
+  let hold = null;
+  const cancelHold = () => {
+    if (hold) clearTimeout(hold.timer);
+    hold = null;
+  };
+  document.addEventListener('pointerdown', (e) => {
+    cancelHold();
+    if (e.pointerType === 'mouse' || !e.isPrimary || game || interactive(e.target) || !onRainbow(e.clientX, e.clientY)) return;
+    hold = {
+      x: e.clientX,
+      y: e.clientY,
+      timer: setTimeout(() => {
+        hold = null;
+        if (navigator.vibrate) navigator.vibrate(15);
+        trigger();
+      }, 500),
+    };
+  });
+  document.addEventListener('pointermove', (e) => {
+    if (hold && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > 12) cancelHold();
+  });
+  document.addEventListener('pointerup', cancelHold);
+  document.addEventListener('pointercancel', cancelHold);
+  // No long-press menu or text selection on the ring.
+  for (const type of ['contextmenu', 'selectstart']) {
+    document.addEventListener(type, (e) => {
+      if (hold || (game && type === 'contextmenu')) e.preventDefault();
+    });
+  }
 })();
