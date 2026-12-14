@@ -4,7 +4,7 @@
   # (HomeAssistant/config, esphome/custom-linescope.yaml), which captures the
   # mains waveform around them: mgmt -> iot is open (iot-firewall.nix).
 
-  # ESPHome devices (HomeAssistant/config, esphome/*.yaml) live in 10.3.13.0/16 (iot)
+  # ESPHome devices (HomeAssistant/config, esphome/*.yaml) live in 10.3.12.0/16 (iot)
   config.foxDen.hosts.hosts =
     let
       mkHost = (
@@ -13,7 +13,7 @@
             driver.name = "null";
             dns.fqdns = [ "${name}.foxden.network" ];
             inherit mac;
-            addresses = [ "10.3.13.${toString idx}/16" ];
+            addresses = [ "10.3.12.${toString idx}/16" ];
           };
         }
       );
