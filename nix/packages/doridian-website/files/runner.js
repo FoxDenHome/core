@@ -27,6 +27,7 @@
   const BUFFER = 0.13;
   const DASH_T = 0.28;
   const DASH_BOOST = 520;
+  const DASH_CD = 0.55; // between dashes
   const STEP = 1 / 120;
   const DS = 6; // track sample spacing
   const HB_W = 40;
@@ -856,6 +857,8 @@
       this.flash = 0;
       this.stage = 1;
       this.newBest = false;
+      this.dashWas = true;
+      this.dashFlash = 0;
     }
 
     setState(s) {
@@ -915,7 +918,7 @@
       const p = this.p;
       if (p.dashT > 0 || !p.dashReady || p.dashCd > 0) return;
       p.dashT = DASH_T;
-      p.dashCd = 0.55;
+      p.dashCd = DASH_CD;
       if (p.ground) p.v = Math.min(MAX_V, Math.max(p.v, this.cruise) + DASH_BOOST);
       else {
         p.dashReady = false;
@@ -1424,6 +1427,11 @@
       p.coyote -= dt;
       p.buffer -= dt;
       p.dashCd -= dt;
+      // Flash the dash meter as the dash comes back.
+      const avail = this.dashAvail();
+      if (avail && !this.dashWas) this.dashFlash = 0.45;
+      this.dashWas = avail;
+      this.dashFlash = Math.max(0, this.dashFlash - dt);
       p.squash = Math.max(0, p.squash - dt * 5);
       const dashing = p.dashT > 0;
       if (dashing) p.dashT -= dt;
@@ -1510,7 +1518,7 @@
         if (dx * dx + dy * dy < reach * reach) this.pick(c);
       }
 
-      const tr = this.tailRoot();
+      const tr = this.trailRoot();
       this.trail.push(tr);
       if (this.trail.length > 44) this.trail.shift();
       const lg = this.ghosts[this.ghosts.length - 1];
@@ -2209,6 +2217,7 @@
       if (this.state !== 'dead') {
         for (const g of this.ghosts) this.drawFox(g.x, g.y, g.rot, (g.life / 0.2) * 0.35, 1.2);
         this.drawFox(p.x, p.y, p.rot, 1, p.dashT > 0 ? 1.2 : 1);
+        if (this.state === 'play') this.drawDashMeter();
       }
 
       ctx.save();
@@ -2221,11 +2230,48 @@
       ctx.restore();
     }
 
-    // Where the tail joins the body, in world space (the trail starts here).
-    tailRoot() {
+    dashAvail() {
       const p = this.p;
-      const lx = -24 * 1.1;
-      const ly = -33 * 1.1;
+      return p.dashT <= 0 && p.dashCd <= 0 && p.dashReady;
+    }
+
+    // A small bar over the fox: fills while the dash recharges, flashes when it
+    // is back, then fades away. After an air dash it stays, dim, until landing.
+    drawDashMeter() {
+      const { ctx } = this;
+      const p = this.p;
+      const locked = !p.dashReady && p.dashCd <= 0;
+      const charging = p.dashCd > 0;
+      const flash = this.dashFlash;
+      if (!charging && !locked && flash <= 0) return;
+      const w = 46;
+      const h = 6;
+      const x = p.x - w / 2;
+      const y = p.y - 84;
+      const fill = charging ? 1 - p.dashCd / DASH_CD : 1;
+      ctx.save();
+      ctx.globalAlpha = charging || locked ? 1 : flash / 0.45;
+      ctx.fillStyle = 'rgba(5,0,12,0.7)';
+      ctx.fillRect(x - 2, y - 2, w + 4, h + 4);
+      if (locked) {
+        ctx.fillStyle = 'rgba(160,40,200,0.35)';
+        ctx.fillRect(x, y, w, h);
+      } else {
+        ctx.fillStyle = flash > 0 ? '#ffffff' : '#5bcefa';
+        ctx.fillRect(x, y, w * fill, h);
+      }
+      ctx.strokeStyle = locked ? 'rgba(255,92,244,0.5)' : flash > 0 ? 'rgba(255,255,255,0.9)' : 'rgba(91,206,250,0.8)';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(x - 2, y - 2, w + 4, h + 4);
+      ctx.restore();
+    }
+
+    // Where the trail starts, in world space: inside the fox's rump, so its
+    // front end is always hidden under the body, whatever the tail is doing.
+    trailRoot() {
+      const p = this.p;
+      const lx = -6 * 1.1;
+      const ly = -28 * 1.1;
       const c = Math.cos(p.rot);
       const s = Math.sin(p.rot);
       return { x: p.x + c * lx - s * ly, y: p.y + s * lx + c * ly };
@@ -2272,7 +2318,9 @@
       // then narrows to a point.
       const edge = (j, k, out) => {
         const age = (n - 1 - k) / (n - 1);
-        const w = thick * (1 + age * 0.6) * Math.min(1, (1 - age) * 3);
+        // Narrow at the front too, to fit under the body.
+        const front = Math.min(1, 0.3 + (n - 1 - k) * 0.2);
+        const w = thick * (1 + age * 0.6) * Math.min(1, (1 - age) * 3) * front;
         const o = (j / m - 0.5) * w + Math.sin(k * 0.45 - this.t * 14) * 4 * age + out;
         return [cx[k] + nx[k] * o, cy[k] + ny[k] * o];
       };
