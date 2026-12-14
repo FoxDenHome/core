@@ -1,0 +1,44 @@
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: tinytime not locked
+    folder: General Alerting
+    interval: 1m
+    rules:
+      - uid: tinytime-lock
+        title: tinytime not locked
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              editorMode: code
+              expr: "tinytime_locked{job=\"tinytime\"} * tinytime_ptp_running{job=\"tinytime\"}"
+              instant: true
+              legendFormat: "tinytime"
+              refId: A
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: lt
+                    params:
+                      - 1
+              refId: C
+        dashboardUid: mqTCPng4k
+        panelId: 12
+        noDataState: Alerting
+        execErrState: Alerting
+        for: 5m
+        annotations:
+          __dashboardUid__: mqTCPng4k
+          __panelId__: "12"
+          summary: "tinytime is not serving GPS time"
+          description: "tinytime's PTP clock isn't locked to GPS PPS or its PTP grandmaster is down (or tinytime can't be scraped). While unlocked it drops NTP requests."
+        isPaused: false

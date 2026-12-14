@@ -1,0 +1,44 @@
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: Host clock unsynchronized
+    folder: General Alerting
+    interval: 1m
+    rules:
+      - uid: host-clock-sync
+        title: Host clock unsynchronized
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              editorMode: code
+              expr: "node_timex_sync_status"
+              instant: true
+              legendFormat: "{{instance}}"
+              refId: A
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: lt
+                    params:
+                      - 1
+              refId: C
+        dashboardUid: mqTCPng4k
+        panelId: 8
+        noDataState: NoData
+        execErrState: Alerting
+        for: 15m
+        annotations:
+          __dashboardUid__: mqTCPng4k
+          __panelId__: "8"
+          summary: "{{ $labels.instance }}'s clock is not synchronized"
+          description: "The kernel reports {{ $labels.instance }}'s clock as unsynchronized: systemd-timesyncd can't reach a time server."
+        isPaused: false

@@ -1,0 +1,44 @@
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: tinytime offset high
+    folder: General Alerting
+    interval: 1m
+    rules:
+      - uid: tinytime-offset
+        title: tinytime offset high
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              editorMode: code
+              expr: "tinytime_offset_rms_seconds{job=\"tinytime\"}"
+              instant: true
+              legendFormat: "tinytime"
+              refId: A
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params:
+                      - 1e-06
+              refId: C
+        dashboardUid: mqTCPng4k
+        panelId: 4
+        noDataState: OK
+        execErrState: Alerting
+        for: 10m
+        annotations:
+          __dashboardUid__: mqTCPng4k
+          __panelId__: "4"
+          summary: "tinytime's clock is drifting from PPS"
+          description: "The RMS offset of tinytime's PTP clock from GPS PPS over the last 64 edges is {{ humanizeDuration $values.A.Value }}, above 1 \u00b5s (normally tens of ns)."
+        isPaused: false

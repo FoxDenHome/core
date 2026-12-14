@@ -6,3 +6,8 @@ deleteRules:
   uid: gjlqfAk4z
 - orgId: 1
   uid: jGAkbBjnk
+# NTP sanity and NTP stratum: node_exporter's ntp collector, which only ntpi had
+- orgId: 1
+  uid: jMAkxBCnkz
+- orgId: 1
+  uid: qM0zxBjnk
