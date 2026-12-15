@@ -35,7 +35,7 @@ export interface SpeedZone {
 export interface Crystal {
   x: number;
   y: number;
-  /** Its number: picks its colour from the flag. */
+  /** Its number: picks its colour from the theme. */
   i: number;
   taken?: boolean;
 }

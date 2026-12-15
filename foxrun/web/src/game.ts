@@ -6,16 +6,14 @@ import {
   CATCHUP_FULL,
   CATCHUP_SURGE,
   DASH_BOOST,
-  FLAGS,
-  FLAG_EVERY,
   METRE,
   SPAWN_BEHIND,
   STEP,
   bpmFor,
   cruiseAt,
   stageAt,
+  THEME_EVERY,
 } from './config';
-import type { Flag } from './config';
 import { Effects } from './effects';
 import { Input } from './input';
 import { Online, SEND_EVERY, cleanName } from './net';
@@ -23,6 +21,8 @@ import type { RunState } from './net';
 import { Player } from './player';
 import type { PlayerHost } from './player';
 import { Prompt } from './prompt';
+import { THEMES, ThemeDeck } from './themes';
+import type { Theme } from './themes';
 import { Renderer } from './render';
 import { Sound } from './sound';
 import type { Crystal } from './track';
@@ -90,9 +90,10 @@ export class Game implements PlayerHost {
   /** Where the score starts counting (a run online may start part way along). */
   private scoreFrom = 0;
 
-  flagIdx = 3;
-  prevFlag = 3;
-  flagFade = 1;
+  private themes = new ThemeDeck();
+  themeIdx = this.themes.next();
+  prevTheme = this.themeIdx;
+  themeFade = 1;
 
   // Online.
   online: Online | null = null;
@@ -413,7 +414,7 @@ export class Game implements PlayerHost {
       pose: p,
       dashing: p.dashing,
       score: this.score,
-      flag: this.flagIdx,
+      theme: this.themeIdx,
       why: this.why,
     });
   }
@@ -433,24 +434,24 @@ export class Game implements PlayerHost {
     this.dashBoost = DASH_BOOST * (1 + k);
   }
 
-  // --- flags & scoring
+  // --- themes & scoring
 
-  get flag(): Flag {
-    return FLAGS[this.flagIdx];
+  get theme(): Theme {
+    return THEMES[this.themeIdx];
   }
 
-  flagColor(i: number): string {
-    const cs = this.flag.bright;
+  pieceColor(i: number): string {
+    const cs = this.theme.pieces;
     return cs[((i % cs.length) + cs.length) % cs.length];
   }
 
-  nextFlag(): void {
-    this.prevFlag = this.flagIdx;
-    this.flagIdx = (this.flagIdx + 1) % FLAGS.length;
-    this.flagFade = 0;
+  nextTheme(): void {
+    this.prevTheme = this.themeIdx;
+    this.themeIdx = this.themes.next();
+    this.themeFade = 0;
     this.sound.flag();
     const p = this.player;
-    this.fx.burst(p.x, p.y - 20, 40, [150, 520], 0.9, (i) => this.flagColor(i), 5);
+    this.fx.burst(p.x, p.y - 20, 40, [150, 520], 0.9, (i) => this.pieceColor(i), 5);
   }
 
   bonus(points: number): void {
@@ -464,12 +465,12 @@ export class Game implements PlayerHost {
     this.extra += 10 * this.comboMult;
     this.got++;
     this.sound.pickup(this.combo);
-    const col = this.flagColor(c.i);
+    const col = this.pieceColor(c.i);
     for (let i = 0; i < 8; i++) {
       const a = rand(0, Math.PI * 2);
       this.fx.particle(c.x, c.y, Math.cos(a) * rand(60, 220), Math.sin(a) * rand(60, 220), 0.45, col, 3);
     }
-    if (this.got % FLAG_EVERY === 0) this.nextFlag();
+    if (this.got % THEME_EVERY === 0) this.nextTheme();
   }
 
   get comboMult(): number {
@@ -485,7 +486,7 @@ export class Game implements PlayerHost {
     for (let i = 0; i < 80; i++) {
       const a = rand(0, Math.PI * 2);
       const s = rand(80, 650);
-      this.fx.particle(p.x, p.y - 20, Math.cos(a) * s, Math.sin(a) * s - 200, rand(0.6, 1.4), this.flagColor(i), rand(3, 7), 900);
+      this.fx.particle(p.x, p.y - 20, Math.cos(a) * s, Math.sin(a) * s - 200, rand(0.6, 1.4), this.pieceColor(i), rand(3, 7), 900);
     }
     if (this.score > this.best) {
       this.best = this.score;
@@ -499,7 +500,7 @@ export class Game implements PlayerHost {
 
   private update(dt: number, now: number): void {
     this.t += dt;
-    this.flagFade = Math.min(1, this.flagFade + dt * 1.2);
+    this.themeFade = Math.min(1, this.themeFade + dt * 1.2);
     this.fx.tick(dt);
     if (this.state === 'paused') return;
     this.stateT += dt;

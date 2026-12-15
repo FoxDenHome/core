@@ -33,12 +33,6 @@ export const rgba = (h: string, a: number): string => {
   return v;
 };
 
-/** Bright enough to read against the night sky. */
-export const bright = (h: string): boolean => {
-  const [r, g, b] = rgb(h);
-  return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 > 0.3;
-};
-
 export const makeCanvas = (w: number, h: number): HTMLCanvasElement => {
   const c = document.createElement('canvas');
   c.width = Math.max(1, Math.ceil(w));

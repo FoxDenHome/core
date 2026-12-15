@@ -41,7 +41,7 @@ export interface PlayerHost {
   readonly cruise: number;
   /** What a dash adds to it. */
   readonly dashBoost: number;
-  flagColor(i: number): string;
+  pieceColor(i: number): string;
   die(why: string): void;
   pick(c: Crystal): void;
   bonus(points: number): void;
@@ -164,7 +164,7 @@ export class Player implements FoxPose {
     }
     host.fx.shakeAtLeast(4);
     host.sound.dash();
-    for (let i = 0; i < 14; i++) host.fx.particle(this.x - 20, this.y - rand(5, 35), rand(-500, -150), rand(-60, 60), 0.4, host.flagColor(i), 4);
+    for (let i = 0; i < 14; i++) host.fx.particle(this.x - 20, this.y - rand(5, 35), rand(-500, -150), rand(-60, 60), 0.4, host.pieceColor(i), 4);
   }
 
   // --- simulation
@@ -457,7 +457,7 @@ export class Player implements FoxPose {
       sound.jump(true);
       for (let i = 0; i < 16; i++) {
         const a = (i / 16) * TAU;
-        this.host.fx.particle(this.x, this.y - 10, Math.cos(a) * 220, Math.sin(a) * 90 + 120, 0.35, this.host.flagColor(i), 3);
+        this.host.fx.particle(this.x, this.y - 10, Math.cos(a) * 220, Math.sin(a) * 90 + 120, 0.35, this.host.pieceColor(i), 3);
       }
     } else return false;
     this.coyote = 0;

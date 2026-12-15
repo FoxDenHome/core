@@ -58,7 +58,7 @@ export class Input {
       if (!e.repeat) g.pressDash();
     } else if (k === 'm') g.toggleMute();
     else if (k === 'p') g.pause(g.state !== 'paused');
-    else if (k === 'f') g.nextFlag();
+    else if (k === 'f') g.nextTheme();
     else if (menu && g.button(k)) {
       // A menu button's key.
     } else handled = false;

@@ -1,7 +1,8 @@
 // Drawing a frame: the synthwave sky, the world, the other players, the fox,
 // then the HUD (hud.ts) over it all.
 
-import { DASH_CD, DASH_T, DS, FLAGS, FONT, METRE } from './config';
+import { DASH_CD, DASH_T, DS, FONT, METRE } from './config';
+import { THEMES } from './themes';
 import { drawCurl, drawFox, drawWing } from './fox';
 import type { Game } from './game';
 import { drawHud } from './hud';
@@ -239,7 +240,7 @@ export class Renderer {
       ctx.fillText(str, x, y);
       return;
     }
-    const key = `${str}|${font}|${color}|${align}|${glow}|${flag ? this.g.flagIdx + ':' + flag.join(',') : ''}`;
+    const key = `${str}|${font}|${color}|${align}|${glow}|${flag ? this.g.themeIdx + ':' + flag.join(',') : ''}`;
     let e = texts.get(key);
     if (e) texts.delete(key);
     else {
@@ -272,7 +273,7 @@ export class Renderer {
       const dx = align === 'center' ? w / 2 : align === 'right' ? w : 0;
       if (flag) {
         const fg = t.createLinearGradient((pad + dx + flag[0]) * px, 0, (pad + dx + flag[1]) * px, 0);
-        const cs = this.g.flag.bright;
+        const cs = this.g.theme.pieces;
         cs.forEach((col, i) => fg.addColorStop(cs.length === 1 ? 0 : i / (cs.length - 1), col));
         t.fillStyle = fg;
       } else t.fillStyle = color;
@@ -392,7 +393,7 @@ export class Renderer {
       ctx.fillRect(x, s.y * H, s.z * 2, s.z * 2);
     }
 
-    // Synthwave sun, striped in the current flag, pulsing with the beat.
+    // Synthwave sun, striped in the current theme, pulsing with the beat.
     const beat = g.sound.beat();
     const lvl = Math.min(1, g.sound.level);
     const r0 = Math.min(W, H) * 0.24;
@@ -403,8 +404,8 @@ export class Renderer {
     ctx.beginPath();
     ctx.rect(0, 0, W, hz);
     ctx.clip();
-    if (g.flagFade < 1) this.drawSun(ctx, cx, cy, r0, r, g.prevFlag, 1 - g.flagFade);
-    this.drawSun(ctx, cx, cy, r0, r, g.flagIdx, g.flagFade);
+    if (g.themeFade < 1) this.drawSun(ctx, cx, cy, r0, r, g.prevTheme, 1 - g.themeFade);
+    this.drawSun(ctx, cx, cy, r0, r, g.themeIdx, g.themeFade);
     ctx.restore();
 
     // Two ranges of hills, the far one slower.
@@ -458,9 +459,9 @@ export class Renderer {
     ctx.restore();
   }
 
-  /** The sun of flag `fi`, drawn once at radius r0 and scaled to r. */
+  /** The sun of theme `fi`, drawn once at radius r0 and scaled to r. */
   private drawSun(ctx: CanvasRenderingContext2D, cx: number, cy: number, r0: number, r: number, fi: number, alpha: number): void {
-    const colors = FLAGS[fi].colors;
+    const colors = THEMES[fi].sun;
     const n = colors.length;
     const d = 2 * r0;
     const disc = this.sprite('sun' + fi, d, d, (x) => {
@@ -544,7 +545,7 @@ export class Renderer {
 
     for (const c of world.crystals) {
       if (c.x > right || c.x < left) continue;
-      const col = g.flagColor(c.i);
+      const col = g.pieceColor(c.i);
       const y = c.y + Math.sin(t * 3 + c.x * 0.02) * 4;
       const hw = 3 + 9 * Math.abs(Math.cos(t * 2.2 + c.x * 0.013));
       ctx.fillStyle = rgba(col, 0.22);
@@ -1077,7 +1078,7 @@ export class Renderer {
     const trail = g.player.trail;
     const n = trail.length;
     if (n < 4 || g.state === 'dead') return;
-    const colors = g.flag.colors;
+    const colors = g.theme.sun;
     const m = colors.length;
     const thick = 22;
     // Smooth the path the tail took (it kinks when the fox lands or turns),

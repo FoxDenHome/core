@@ -1,7 +1,7 @@
 // The HUD, in screen space over the world: score, the title and game-over
 // screens, and, online, the room: who is in it, and where they are.
 
-import { FLAG_EVERY, METRE, bpmFor } from './config';
+import { THEME_EVERY, METRE, bpmFor } from './config';
 import { TOAST_T } from './effects';
 import type { Game } from './game';
 import type { Renderer } from './render';
@@ -52,7 +52,7 @@ export function drawHud(r: Renderer, g: Game): void {
   ctx.restore();
 }
 
-/** Score, distance, speed; the stage and seed. */
+/** Score, distance, speed; the stage, theme and seed. */
 function drawRunInfo(r: Renderer, g: Game, u: number): void {
   const { W } = g;
   r.text(g.score.toLocaleString('en-US'), 24, 34 * u, 30 * u, { align: 'left' });
@@ -74,7 +74,12 @@ function drawRunInfo(r: Renderer, g: Game, u: number): void {
   }
   const plain = { align: 'right', weight: 'normal', glow: 'transparent' } as const;
   r.text(`stage ${g.stage} · ${g.sound.bpm || bpmFor(g.cruise)} bpm`, W - 126, 29, 13, { ...plain, color: 'rgba(255,214,255,0.6)' });
-  r.text(g.online ? `room ${g.online.room}` : `seed ${g.seed}`, W - 126, 47, 13, { ...plain, color: 'rgba(255,214,255,0.45)' });
+  const theme = `♥ ${g.theme.name}`;
+  // Fades in when it changes, painted in its own colours.
+  withAlpha(r, 0.45 + 0.55 * g.themeFade, () =>
+    r.text(theme, W - 126, 47, 13, { align: 'right', weight: 'normal', glow: 'rgba(5,0,12,0.8)', flag: [-r.measure(theme, 13, 'normal'), 0] }),
+  );
+  r.text(g.online ? `room ${g.online.room}` : `seed ${g.seed}`, W - 126, 65, 13, { ...plain, color: 'rgba(255,214,255,0.45)' });
 }
 
 function withAlpha(r: Renderer, a: number, draw: () => void): void {
@@ -84,7 +89,7 @@ function withAlpha(r: Renderer, a: number, draw: () => void): void {
   r.ctx.globalAlpha = prev;
 }
 
-/** Who is in the room, furthest first, under the stage and seed. */
+/** Who is in the room, furthest first, under the stage, theme and seed. */
 function drawRoster(r: Renderer, g: Game): void {
   const online = g.online;
   if (!online) return;
@@ -92,7 +97,7 @@ function drawRoster(r: Renderer, g: Game): void {
   const now = performance.now();
   const status = online.link === 'online' ? '' : online.link === 'connecting' ? '  · connecting…' : '  · offline, retrying';
   const plain = { align: 'right', weight: 'normal', glow: 'transparent' } as const;
-  let y = g.state === 'ready' ? 29 : 71;
+  let y = g.state === 'ready' ? 29 : 89;
   if (g.state === 'ready' || status) {
     r.text(`room ${online.room}${status}`, W - 126, y, 13, { ...plain, color: 'rgba(255,214,255,0.6)' });
     y += 18;
@@ -153,7 +158,7 @@ function drawTitle(r: Renderer, g: Game, u: number): void {
     'hit the boost pads, ride the loops, fly off the ramps',
     'at a fork, jump for the high road or run the tunnel below',
     'wings: flap through the pylons  ·  ball: no running, only momentum',
-    `every ${FLAG_EVERY} crystals the flag changes ♥`,
+    `every ${THEME_EVERY} crystals the flag changes ♥`,
     g.online ? 'm — music    esc — back to the site    (no pausing online: the others run on)' : 'm — music    p — pause    esc — back to the site',
   ];
   const menu = titleMenu(g);

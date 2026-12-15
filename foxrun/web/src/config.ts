@@ -1,22 +1,5 @@
-// The game's tuning: physics, flags, stages. World units: the view is ~720
+// The game's tuning: physics, stages (the flags are in themes.ts). World units: the view is ~720
 // units tall. Times are in seconds.
-
-import { bright } from './util';
-
-export interface Flag {
-  name: string;
-  colors: readonly string[];
-  /** The colours bright enough to draw with on the dark background. */
-  bright: readonly string[];
-}
-
-// Same flags, same colours as the rainbow in style.css (outermost band first).
-export const FLAGS: readonly Flag[] = [
-  { name: 'pride', colors: ['#444444', '#784f17', '#ee2824', '#f46d1d', '#f5f011', '#52bf37', '#2851a9', '#9c158f'] },
-  { name: 'non-binary', colors: ['#fff430', '#ffffff', '#9c59d1', '#444444'] },
-  { name: 'pan', colors: ['#ff218c', '#ffd800', '#21b1ff'] },
-  { name: 'trans', colors: ['#5bcefa', '#f5a9b8', '#ffffff', '#f5a9b8', '#5bcefa'] },
-].map((f) => ({ ...f, bright: f.colors.filter(bright) }));
 
 // Running.
 export const G = 2600; // gravity in the air
@@ -61,7 +44,7 @@ export const STEP = 1 / 120; // simulation step
 export const DS = 6; // track sample spacing
 export const HB_W = 40; // the fox's hitbox
 export const HB_H = 40;
-export const FLAG_EVERY = 40; // crystals per flag change
+export const THEME_EVERY = 40; // crystals per theme change
 /** World units per metre on the HUD. */
 export const METRE = 60;
 // Distance at which each music level (1..5) kicks in.

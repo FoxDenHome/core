@@ -20,6 +20,7 @@ rainbow, or long-press it), and the relay that lets people run it together.
 | `world.ts` | the track generator, seeded |
 | `track.ts` | pieces of track, roofs, and what stands on them |
 | `render.ts`, `fox.ts`, `hud.ts` | drawing the world, the fox, the HUD |
+| `themes.ts` | the pride flags the sun, trail and crystals cycle through |
 | `net.ts` | the online room |
 | `sound.ts` | the synthesised music and effects |
 | `input.ts`, `prompt.ts`, `effects.ts`, `config.ts`, `util.ts` | the rest |
@@ -27,6 +28,19 @@ rainbow, or long-press it), and the relay that lets people run it together.
 The track comes from a seed: `world.ts` draws everything that shapes it from
 one seeded generator, in order, and nothing else may draw from it. The same
 seed then builds the same track, relative to where the run starts.
+
+## Themes
+
+The game starts on a random theme, a pride flag, and moves on to another
+every `THEME_EVERY` crystals (`config.ts`), showing its name at the top
+right. The next is drawn at random from those not among the last
+`THEME_GAP` shown (half of them), so none comes back too soon. To add one, add a
+name and the flag's stripes, top first, in their real colours, to
+`THEME_DEFS` in `themes.ts`. The game fits them to its night sky itself: the
+sun and trail lift stripes too dark to see against it (black becomes a dark
+grey), and the crystals, sparks and lettering use the colours lifted until
+they read, without black and grey. A theme can set `sun` or `pieces` to pick
+those colours by hand instead.
 
 ## Running together
 

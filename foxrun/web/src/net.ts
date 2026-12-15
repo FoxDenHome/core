@@ -8,6 +8,7 @@
 // the world depends on how long each title screen was up.
 
 import type { FoxPose } from './fox';
+import { THEMES } from './themes';
 import type { PowerKind } from './track';
 import { TAU, angDiff, clamp, lerp } from './util';
 
@@ -27,7 +28,7 @@ export interface Status {
   pose: FoxPose;
   dashing: boolean;
   score: number;
-  flag: number;
+  theme: number;
   why: string;
 }
 
@@ -51,7 +52,7 @@ export interface Rival {
   state: RunState;
   epoch: number;
   score: number;
-  flag: number;
+  theme: number;
   why: string;
   heard: number;
   snaps: Snapshot[];
@@ -144,7 +145,7 @@ const encode = (s: Status): Wire => ({
   rl: r3(s.pose.roll % TAU),
   d: s.dashing ? 1 : 0,
   sc: Math.round(s.score),
-  f: s.flag,
+  f: s.theme,
   ...(s.state === 'dead' ? { w: s.why } : {}),
 });
 
@@ -224,7 +225,7 @@ export class Online {
   private rival(id: number): Rival {
     let r = this.rivals.get(id);
     if (!r) {
-      r = { id, name: '', color: colorOf(id), state: 'ready', epoch: -1, score: 0, flag: 0, why: '', heard: performance.now(), snaps: [] };
+      r = { id, name: '', color: colorOf(id), state: 'ready', epoch: -1, score: 0, theme: 0, why: '', heard: performance.now(), snaps: [] };
       this.rivals.set(id, r);
     }
     return r;
@@ -282,7 +283,7 @@ export class Online {
     r.state = state;
     r.epoch = epoch;
     r.score = num(w.sc, 0, 1e9);
-    r.flag = num(w.f, 0, 3);
+    r.theme = num(w.f, 0, THEMES.length - 1);
     r.why = state === 'dead' ? cleanName(String(w.w ?? '').slice(0, 40)) : '';
     r.heard = now;
     r.snaps.push({
