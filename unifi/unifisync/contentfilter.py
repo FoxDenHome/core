@@ -32,7 +32,6 @@ NAME = "blocked domains"
 NETWORKS = ["retro"]
 # Answered NXDOMAIN by the MikroTik DNS
 BLOCKED_DOMAINS = [
-    "lunapixel.gg",
     "playstation.net",
     "playstation.com",
     "playstation.org",
