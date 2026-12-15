@@ -107,6 +107,18 @@ export class Player implements FoxPose {
     this.v = v;
   }
 
+  /** Put the fox down `s` along `pc`, running at `v`. */
+  placeOn(pc: Piece, s: number, v: number): void {
+    const pt = pc.at(s);
+    this.ground = pc;
+    this.s = s;
+    this.x = pt.x;
+    this.y = pt.y;
+    this.rot = pt.a;
+    this.v = v;
+    this.trail.length = 0;
+  }
+
   get air(): boolean {
     return !this.ground;
   }

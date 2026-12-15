@@ -153,7 +153,7 @@ function drawTitle(r: Renderer, g: Game, u: number): void {
     'at a fork, jump for the high road or run the tunnel below',
     'wings: flap through the pylons  ·  ball: no running, only momentum',
     `every ${FLAG_EVERY} crystals the flag changes ♥`,
-    'm — music    p — pause    esc — back to the site',
+    g.online ? 'm — music    esc — back to the site    (no pausing online: the others run on)' : 'm — music    p — pause    esc — back to the site',
   ];
   hint.forEach((h, i) => r.text(h, cx, top + (92 + i * 24) * u, 14 * u, { weight: 'normal', color: DIM, glow: 'transparent' }));
   ctx.globalAlpha = a * (0.6 + 0.4 * Math.sin(g.t * 4));

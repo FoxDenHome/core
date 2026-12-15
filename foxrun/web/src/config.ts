@@ -54,6 +54,8 @@ export const BALL_R = 21;
 export const CATCHUP_FROM = 3000;
 export const CATCHUP_FULL = 18000;
 export const CATCHUP_SURGE = 0.3;
+/** Online, a new run starts at most this far behind the leader (with a score of 0). */
+export const SPAWN_BEHIND = 2.5 * CATCHUP_FULL;
 
 export const STEP = 1 / 120; // simulation step
 export const DS = 6; // track sample spacing
@@ -65,6 +67,13 @@ export const METRE = 60;
 // Distance at which each music level (1..5) kicks in.
 export const STAGES = [0, 7000, 22000, 45000, 80000];
 export const FONT = 'ui-monospace, Menlo, Consolas, "DejaVu Sans Mono", monospace';
+
+/** The stage (1..5) `run` units into a run. */
+export const stageAt = (run: number): number => {
+  let stage = 1;
+  while (stage < STAGES.length && run >= STAGES[stage]) stage++;
+  return stage;
+};
 
 /** Cruise speed `run` units into a run: it rises as the run goes on. */
 export const cruiseAt = (run: number): number => 650 + 850 * (1 - Math.exp(-Math.max(0, run) / 150000));

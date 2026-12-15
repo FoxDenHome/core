@@ -85,6 +85,32 @@ export class World {
     this.powers = this.powers.filter((z) => z.x1 > cut);
   }
 
+  /**
+   * A safe place to start a run part way along it, at least `run` into it:
+   * flat open ground, not in a power-up's stretch, with no firewall soon and
+   * a couple of seconds' run before the piece ends: time to get going.
+   * Generates the track up to there.
+   */
+  spawnPoint(run: number): { pc: Piece; s: number } | null {
+    for (let x = this.startX + run; x < this.startX + run + 20000; x += 40) {
+      const room = 2 * cruiseAt(this.run(x)) + 300;
+      this.generate(x + room + 2000);
+      if (this.powers.some((z) => x >= z.x0 - 300 && x <= z.x1 + 200)) continue;
+      if (this.walls.some((w) => w.x > x - 100 && w.x < x + room + 500)) continue;
+      if (this.roofs.some((r) => r.slab && r.x0 < x + 400 && r.x1 > x - 100)) continue;
+      for (const pc of this.pieces) {
+        if (pc.thick || x < pc.x0 + 100 || x > pc.x1 - room) continue;
+        const f = pc.floorAt(x);
+        if (!f) continue;
+        const pt = pc.at(f.s);
+        if (pt.loop || Math.abs(pt.a) > 0.25) continue;
+        if (pc.loops.some(([i0, i1]) => pc.xs[i0] < x + 600 && pc.xs[i1] > x - 100)) continue;
+        return { pc, s: f.s };
+      }
+    }
+    return null;
+  }
+
   /** Below this, at x, the fox has fallen into the void. */
   voidY(x: number): number {
     for (const z of this.powers) if (z.voidY && x >= z.x0 && x <= z.x1) return z.voidY;

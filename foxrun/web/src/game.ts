@@ -8,10 +8,12 @@ import {
   DASH_BOOST,
   FLAGS,
   FLAG_EVERY,
-  STAGES,
+  METRE,
+  SPAWN_BEHIND,
   STEP,
   bpmFor,
   cruiseAt,
+  stageAt,
 } from './config';
 import type { Flag } from './config';
 import { Effects } from './effects';
@@ -85,6 +87,8 @@ export class Game implements PlayerHost {
   private retrySeed: string | null = null;
   /** Runs started, so others can tell a new run from a jump back. */
   private epoch = 0;
+  /** Where the score starts counting (a run online may start part way along). */
+  private scoreFrom = 0;
 
   flagIdx = 3;
   prevFlag = 3;
@@ -105,9 +109,16 @@ export class Game implements PlayerHost {
   private acc = 0;
 
   private readonly onResize = (): void => this.resize();
+  /** Steps the game while its tab is hidden (and frames stop), online. */
+  private background = 0;
+
   private readonly onBlur = (): void => this.pause(true);
   private readonly onVisibility = (): void => {
     if (document.hidden) this.pause(true);
+    // Online the run goes on unseen: browsers stop drawing frames in a
+    // hidden tab, but still run timers (if only about once a second).
+    clearInterval(this.background);
+    if (document.hidden && this.online) this.background = window.setInterval(() => this.step(performance.now()), 250);
   };
 
   constructor(private readonly opts: GameOptions) {
@@ -132,6 +143,7 @@ export class Game implements PlayerHost {
     this.sound.close();
     this.input.close();
     window.removeEventListener('resize', this.onResize);
+    clearInterval(this.background);
     window.removeEventListener('blur', this.onBlur);
     document.removeEventListener('visibilitychange', this.onVisibility);
     this.renderer.fadeOut(() => {
@@ -166,6 +178,7 @@ export class Game implements PlayerHost {
     this.camX = -this.viewW * 0.28;
     this.camY = 400 - this.viewH * 0.6;
     this.score = 0;
+    this.scoreFrom = 0;
     this.extra = 0;
     this.got = 0;
     this.combo = 0;
@@ -189,18 +202,21 @@ export class Game implements PlayerHost {
     return s;
   }
 
-  private begin(): void {
+  /** Start a run. True if it starts part way along, near the leader. */
+  private begin(): boolean {
     this.seed = this.nextSeed();
     this.world.start(this.seed, this.player.ground ?? this.world.pieces[0], this.player.s);
     this.epoch++;
+    const dropped = this.spawnNearLeader();
     this.setState('play');
-    this.sound.revive(1);
+    this.sound.revive(this.stage);
+    return dropped;
   }
 
   private restart(): void {
     this.reset();
-    this.begin();
-    this.fx.toast(this.online ? `reconnected · room ${this.seed}` : `reconnected · seed ${this.seed}`);
+    // Dropped in near the leader says so itself.
+    if (!this.begin()) this.fx.toast(this.online ? `reconnected · room ${this.seed}` : `reconnected · seed ${this.seed}`);
   }
 
   private retry(): void {
@@ -213,8 +229,9 @@ export class Game implements PlayerHost {
     return this.input.pressed;
   }
 
+  /** Pause or resume. Not online: the others don't wait, so neither does the game. */
   pause(on: boolean): void {
-    if (this.closing) return;
+    if (this.closing || (on && this.online)) return;
     if (on && this.state !== 'paused') {
       this.resumeTo = this.state;
       this.setState('paused');
@@ -347,6 +364,27 @@ export class Game implements PlayerHost {
     ) ?? this.fx.toast(url);
   }
 
+  /**
+   * Online, nobody starts hopelessly far behind: past SPAWN_BEHIND behind the
+   * leader, a run starts there (score 0), and the slipstream does the rest.
+   */
+  private spawnNearLeader(): boolean {
+    const lead = this.online?.leader(performance.now()) ?? -Infinity;
+    if (lead <= SPAWN_BEHIND) return false;
+    const sp = this.world.spawnPoint(lead - SPAWN_BEHIND);
+    if (!sp) return false;
+    const p = this.player;
+    const x = sp.pc.at(sp.s).x;
+    this.scoreFrom = this.world.run(x);
+    this.stage = stageAt(this.scoreFrom);
+    p.placeOn(sp.pc, sp.s, cruiseAt(this.scoreFrom));
+    this.camX = p.x - this.viewW * 0.28;
+    this.camY = p.y - this.viewH * 0.6;
+    this.world.tidy(this.camX - 1500, p.ground);
+    this.fx.toast(`dropped in ${Math.round((lead - this.scoreFrom) / METRE)} m behind the leader`);
+    return true;
+  }
+
   /** Tell the room where we are. */
   private sendStatus(): void {
     const p = this.player;
@@ -463,9 +501,8 @@ export class Game implements PlayerHost {
 
     if (this.state === 'play') {
       const run = this.world.run(p.x);
-      this.score = Math.max(this.score, Math.floor(run / 10) + this.extra);
-      let stage = 1;
-      while (stage < STAGES.length && run >= STAGES[stage]) stage++;
+      this.score = Math.max(this.score, Math.floor((run - this.scoreFrom) / 10) + this.extra);
+      const stage = stageAt(run);
       if (stage > this.stage) {
         this.stage = stage;
         this.sound.target = stage;
@@ -491,7 +528,16 @@ export class Game implements PlayerHost {
   private frame(now: number): void {
     if (this.closing && !this.renderer.canvas.isConnected) return;
     this.renderer.perf(now - this.last, this.state === 'paused');
-    const dt = Math.min(0.1, (now - this.last) / 1000);
+    this.step(now);
+    this.renderer.render(now);
+    this.raf = requestAnimationFrame((n) => this.frame(n));
+  }
+
+  /** Simulate up to `now`, and tell the room. */
+  private step(now: number): void {
+    // Offline, a long gap (a stall, a hidden tab) is skipped; online the run
+    // carries on through it, as it did for everyone else.
+    const dt = Math.min(this.online ? 2 : 0.1, Math.max(0, now - this.last) / 1000);
     this.last = now;
     this.acc += dt;
     while (this.acc >= STEP) {
@@ -508,7 +554,5 @@ export class Game implements PlayerHost {
         this.sendT = this.state === 'play' ? SEND_EVERY : 1;
       }
     }
-    this.renderer.render(now);
-    this.raf = requestAnimationFrame((n) => this.frame(n));
   }
 }
