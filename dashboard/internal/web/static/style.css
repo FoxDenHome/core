@@ -272,6 +272,8 @@ button:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
 .full .led i { width: 9px; height: 9px; }
 
 .slot.gap { visibility: hidden; }
+/* A slot spanning columns (a PDU's big outlets) sits centered under them. */
+.slot.wide { justify-self: center; }
 .slot.picked { outline: 1px solid var(--accent); outline-offset: 2px; }
 
 /* ---------- detail pane ---------- */

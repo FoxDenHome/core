@@ -67,13 +67,19 @@ const (
 )
 
 // Group is a block of identical slots on the front of a device, laid out in a
-// grid of Rows rows filled row by row from the top left.
+// grid of Rows rows filled row by row from the top left (see Flow).
 type Group struct {
 	ID    string    `json:"id"`
 	Kind  GroupKind `json:"kind"`
 	Label string    `json:"label,omitempty"`
 	Rows  int       `json:"rows"`
-	Slots []Slot    `json:"slots"`
+	// Flow "column" fills the grid column by column instead, top to bottom,
+	// the way switches number their ports (1 above 2, 3 above 4).
+	Flow string `json:"flow,omitempty"`
+	// Columns fixes the grid's width, for groups whose slots span columns or
+	// leave gaps (0: as many as the slots need).
+	Columns int    `json:"columns,omitempty"`
+	Slots   []Slot `json:"slots"`
 	// Internal groups aren't visible from the front, so the rack view skips
 	// them; they still count toward status and show in the details.
 	Internal bool `json:"internal,omitempty"`
@@ -88,6 +94,8 @@ type Slot struct {
 	Status Status `json:"status"`
 	// Span makes the slot that many rows tall.
 	Span int `json:"span,omitempty"`
+	// Wide makes the slot that many columns wide.
+	Wide int `json:"wide,omitempty"`
 	// Value is a short reading shown on the slot itself ("34°C", "12 W", "10G").
 	Value string `json:"value,omitempty"`
 	// Percent fills meters.

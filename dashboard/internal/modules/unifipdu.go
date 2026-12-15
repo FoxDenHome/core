@@ -3,8 +3,11 @@ package modules
 import (
 	"context"
 	"fmt"
+	"net"
+	"regexp"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/FoxDenHome/core/dashboard/internal/config"
@@ -17,23 +20,33 @@ type unifiPDUOptions struct {
 	unifiOptions
 	Outlets int `json:"outlets"`
 	Rows    int `json:"rows"`
+	// USB is how many of the first outlets are USB ports: a block of two
+	// rows, numbered down each column.
+	USB int `json:"usb"`
+	// Wide is how many of the last outlets are big ones, which sit spread
+	// out in a row of their own below the others. Rows is ignored then.
+	Wide int `json:"wide"`
 }
 
 type unifiPDU struct {
-	dev    *config.Device
-	opts   unifiPDUOptions
-	client *unifiClient
+	dev     *config.Device
+	opts    unifiPDUOptions
+	client  *unifiClient
+	powered map[string][]string
 }
 
 func init() {
 	register(Spec{
 		Name:        "unifi-pdu-pro",
-		Description: "UniFi USP-PDU-Pro, per-outlet power via the UniFi Network API. Options: controller, site, mac, api_key_env or username_env/password_env, insecure, outlets, rows.",
+		Description: "UniFi USP-PDU-Pro, per-outlet power via the UniFi Network API. Options: controller, site, mac, api_key_env or username_env/password_env, insecure, outlets, rows, usb, wide.",
 		Height:      2,
+		// 4 USB, then 12 outlets in a row above 4 wide-spaced ones.
 		New: newUnifiPDU(unifiPDUOptions{
 			unifiOptions: unifiDefaults,
 			Outlets:      20,
 			Rows:         2,
+			USB:          4,
+			Wide:         4,
 		}),
 	})
 }
@@ -48,20 +61,99 @@ func newUnifiPDU(defaults unifiPDUOptions) func(*Env, *config.Device) (Driver, e
 		if err != nil {
 			return nil, fmt.Errorf("device %s: %w", dev.ID, err)
 		}
-		return &unifiPDU{dev: dev, opts: opts, client: client}, nil
+		if opts.USB < 0 || opts.Wide < 0 || opts.USB+opts.Wide > opts.Outlets {
+			return nil, fmt.Errorf("device %s: usb %d and wide %d don't fit %d outlets", dev.ID, opts.USB, opts.Wide, opts.Outlets)
+		}
+		if opts.Rows <= 0 {
+			opts.Rows = 1
+		}
+		return &unifiPDU{dev: dev, opts: opts, client: client, powered: env.Powered[dev.ID]}, nil
 	}
 }
 
-func (p *unifiPDU) skeletonOutlets(n int) rack.Group {
-	g := rack.Group{ID: "outlets", Kind: rack.KindOutlet, Label: "Outlets", Rows: p.opts.Rows}
-	for i := 1; i <= n; i++ {
-		g.Slots = append(g.Slots, rack.Slot{ID: strconv.Itoa(i), Label: strconv.Itoa(i), Status: rack.StatusUnknown})
+func outletSlot(i int) rack.Slot {
+	return rack.Slot{ID: strconv.Itoa(i), Label: strconv.Itoa(i), Status: rack.StatusUnknown}
+}
+
+// skeletonOutlets lays out outlets 1..n like the front of the PDU: the USB
+// block, then the outlets, with the wide ones in a row below the rest.
+func (p *unifiPDU) skeletonOutlets(n int) []rack.Group {
+	var groups []rack.Group
+	usb, wide := p.opts.USB, p.opts.Wide
+	if usb > 0 {
+		g := rack.Group{ID: "usb", Kind: rack.KindOutlet, Label: "USB", Rows: 2, Flow: "column"}
+		for i := 1; i <= usb; i++ {
+			g.Slots = append(g.Slots, outletSlot(i))
+		}
+		groups = append(groups, g)
 	}
-	return g
+	g := rack.Group{ID: "outlets", Kind: rack.KindOutlet, Label: "Outlets", Rows: p.opts.Rows}
+	// Outlets past the configured count (a bigger model) go on the top row.
+	top := n - usb - wide
+	for i := usb + 1; i <= usb+top; i++ {
+		g.Slots = append(g.Slots, outletSlot(i))
+	}
+	if wide > 0 {
+		g.Rows, g.Columns = 2, max(top, 2*wide)
+		// A short top row is padded, so the wide ones start on the next.
+		for len(g.Slots) < g.Columns {
+			g.Slots = append(g.Slots, rack.Slot{ID: fmt.Sprintf("gap%d", len(g.Slots)), Status: rack.StatusEmpty, Gap: true})
+		}
+		gaps := spread(g.Columns-2*wide, wide-1)
+		for k := range wide {
+			s := outletSlot(usb + top + 1 + k)
+			s.Wide = 2
+			g.Slots = append(g.Slots, s)
+			if k < len(gaps) {
+				for range gaps[k] {
+					g.Slots = append(g.Slots, rack.Slot{ID: fmt.Sprintf("gap%d", len(g.Slots)), Status: rack.StatusEmpty, Gap: true})
+				}
+			}
+		}
+	}
+	return append(groups, g)
+}
+
+// spread splits n over k spots as evenly as possible, giving the remainder
+// to the spots nearest the middle so the row stays symmetric.
+func spread(n, k int) []int {
+	if k <= 0 {
+		return nil
+	}
+	out := make([]int, k)
+	order := make([]int, k)
+	for i := range out {
+		out[i], order[i] = n/k, i
+	}
+	off := func(i int) int { return max(2*i-(k-1), (k-1)-2*i) }
+	sort.SliceStable(order, func(a, b int) bool { return off(order[a]) < off(order[b]) })
+	for _, i := range order[:n%k] {
+		out[i]++
+	}
+	return out
 }
 
 func (p *unifiPDU) Skeleton() rack.State {
-	return rack.State{Status: rack.StatusUnknown, Faceplate: []rack.Group{p.skeletonOutlets(p.opts.Outlets)}}
+	return rack.State{Status: rack.StatusUnknown, Faceplate: p.skeletonOutlets(p.opts.Outlets)}
+}
+
+var defaultOutletName = regexp.MustCompile(`^(?i:outlet) \d+$`)
+
+// outletName is the controller's name for the outlet, unless that is only a
+// placeholder: blank, "Outlet N", or the MAC of whatever it saw plugged in.
+// Then it's whatever the config says this outlet powers.
+func (p *unifiPDU) outletName(o unifiOutlet) string {
+	name := strings.TrimSpace(o.Name)
+	_, macErr := net.ParseMAC(name)
+	if name == "" || macErr == nil || defaultOutletName.MatchString(name) {
+		if fed := p.powered[strconv.Itoa(o.Index)]; len(fed) > 0 {
+			return strings.Join(fed, ", ")
+		}
+	}
+	if name == "" {
+		name = fmt.Sprintf("Outlet %d", o.Index)
+	}
+	return name
 }
 
 type unifiOutlet struct {
@@ -111,24 +203,15 @@ func (p *unifiPDU) Poll(ctx context.Context) (rack.State, error) {
 	outlets := d.Outlets
 	sort.Slice(outlets, func(i, j int) bool { return outlets[i].Index < outlets[j].Index })
 	n := max(len(outlets), p.opts.Outlets)
-	group := p.skeletonOutlets(n)
-	byIndex := map[int]*rack.Slot{}
-	for i := range group.Slots {
-		byIndex[i+1] = &group.Slots[i]
-	}
-
-	st := rack.State{Status: rack.StatusOK}
+	st := rack.State{Status: rack.StatusOK, Faceplate: p.skeletonOutlets(n)}
 	var sum float64
 	table := rack.Section{Title: "Outlets"}
 	for _, o := range outlets {
-		slot := byIndex[o.Index]
+		slot := st.FindSlot(strconv.Itoa(o.Index))
 		if slot == nil {
 			continue
 		}
-		name := o.Name
-		if name == "" {
-			name = fmt.Sprintf("Outlet %d", o.Index)
-		}
+		name := p.outletName(o)
 		metered := o.HasMetering == nil || *o.HasMetering
 		sec := rack.Section{Title: name}
 		sec.Add("Outlet", strconv.Itoa(o.Index))
@@ -181,7 +264,6 @@ func (p *unifiPDU) Poll(ctx context.Context) (rack.State, error) {
 		st.Status = rack.StatusWarn
 	}
 
-	st.Faceplate = []rack.Group{group}
 	st.Sections = []rack.Section{info, table}
 	st.Summary = fmt.Sprintf("%.0f W", total)
 	st.Rollup()

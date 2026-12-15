@@ -103,9 +103,11 @@ Switch modules take `groups`, and `ports` lists interface names (`ifName`) with 
 
 `#N` matches by ifIndex instead.
 
-### PoE
+A group's ports fill its rows left to right; `"flow": "column"` numbers them down each column instead (1 above 2, 3 above 4), as the UniFi presets do.
 
-The UniFi switches' SNMP agents don't report per-port PoE, so a switch module reads it from the controller when given a `unifi` block (same fields and credentials as the PDU). The controller's port N is the Nth port across all `groups`:
+### PoE and SFP
+
+The UniFi switches' SNMP agents report neither per-port PoE nor SFP modules, so a switch module reads both from the controller when given a `unifi` block (same fields and credentials as the PDU). Signal loss on a module only shows in the port's details and never warns, since what's on the far end (a desktop) may just be off. The controller's port N is the Nth port across all `groups`:
 
 ```json
 "options": { "unifi": { "controller": "https://router.foxden.network", "mac": "74:fa:29:8a:c2:c3" } }
@@ -123,7 +125,7 @@ A device that can't meter itself can borrow readings from whatever feeds it. `po
 { "id": "tinytime", "power": [ { "device": "switch-rack", "slot": "0/12", "label": "PoE" } ] }
 ```
 
-The device gets a **Power** section with each feed and the total, and its draw is added to its summary. If one of several feeds is off, the device turns yellow, since it's running without its spare. The feeding outlet or port in turn shows what it powers. Readings are merged when the UI fetches the rack, so they're always the feeding device's latest.
+The device gets a **Power** section with each feed and the total, and its draw is added to its summary. If one of several feeds is off, the device turns yellow, since it's running without its spare. The feeding outlet or port in turn shows what it powers. Readings are merged when the UI fetches the rack, so they're always the feeding device's latest. A UniFi PDU outlet the controller has left unnamed ("Outlet N") or named after the MAC it saw is named after the devices it feeds.
 
 ### Transfer switch
 

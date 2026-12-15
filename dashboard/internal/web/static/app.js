@@ -66,18 +66,20 @@ function ago(ts) {
 /* ---------- faceplate ---------- */
 
 function cols(g) {
+  if (g.columns) return g.columns;
   return Math.ceil(g.slots.length / Math.max(1, g.rows));
 }
 
 function slotHTML(g, s, size, devId) {
   if (s.gap) return `<span class="slot ${g.kind} gap"></span>`;
+  const area = [s.span > 1 ? `grid-row:span ${s.span}` : "", s.wide > 1 ? `grid-column:span ${s.wide}` : ""].filter(Boolean).join(";");
   const key = `${g.id}:${s.id}`;
   const picked = size === "full" && selSlot === key ? " picked" : "";
   const data = `data-dev="${esc(devId)}" data-slot="${esc(key)}"`;
   const tip = esc(`${s.label}${s.value ? " · " + s.value : ""} · ${STATUS_TEXT[s.status] ?? s.status}`);
   const tag = size === "full" && s.sections?.length ? "button" : "span";
-  const span = s.span > 1 ? ` style="grid-row:span ${s.span}"` : "";
-  const common = `class="slot ${g.kind} s-${s.status}${s.span > 1 ? " span" : ""}${picked}" ${data} title="${tip}"${span}`;
+  const span = area ? ` style="${area}"` : "";
+  const common = `class="slot ${g.kind} s-${s.status}${s.span > 1 ? " span" : ""}${s.wide > 1 ? " wide" : ""}${picked}" ${data} title="${tip}"${span}`;
   switch (g.kind) {
     case "bay":
       if (size === "full") {
@@ -102,7 +104,7 @@ function slotHTML(g, s, size, devId) {
 }
 
 function groupHTML(g, size, devId) {
-  const vertical = g.kind === "meter" || g.kind === "led";
+  const vertical = g.kind === "meter" || g.kind === "led" || g.flow === "column";
   const style = vertical
     ? `grid-template-rows:repeat(${g.rows},auto);grid-auto-flow:column`
     : `grid-template-columns:repeat(${cols(g)},auto)`;

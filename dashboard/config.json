@@ -29,7 +29,13 @@
       "id": "kvm-rack",
       "module": "generic",
       "u": 21,
-      "address": "kvm-rack.foxden.network"
+      "address": "kvm-rack.foxden.network",
+      "power": [
+        {
+          "device": "pdu-rack",
+          "slot": "14"
+        }
+      ]
     },
     {
       "id": "bengalfox",
@@ -128,6 +134,12 @@
       "module": "unifi-usw-pro-aggregation",
       "u": 9,
       "address": "switch-rack-agg.foxden.network",
+      "options": {
+        "unifi": {
+          "controller": "https://router.foxden.network",
+          "mac": "24:5a:4c:56:41:c4"
+        }
+      },
       "power": [
         {
           "device": "pdu-rack",

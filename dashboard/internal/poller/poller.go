@@ -56,6 +56,9 @@ type Poller struct {
 
 func New(cfg *config.Config, env *modules.Env) (*Poller, error) {
 	p := &Poller{cfg: cfg}
+	e := *env
+	e.Powered = powered(cfg)
+	env = &e
 	seen := map[string]bool{}
 	occupied := map[int]string{}
 	var build func(c *config.Device, top bool) (*Device, error)

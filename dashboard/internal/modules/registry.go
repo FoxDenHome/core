@@ -26,6 +26,9 @@ type Driver interface {
 type Env struct {
 	SNMPCommunity string
 	HTTP          *http.Client
+	// Powered maps a device id and slot id to the names of the devices that
+	// draw from that slot (their power feeds), so a PDU can name its outlets.
+	Powered map[string]map[string][]string
 }
 
 type Spec struct {

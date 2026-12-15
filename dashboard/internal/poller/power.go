@@ -2,10 +2,38 @@ package poller
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/FoxDenHome/core/dashboard/internal/config"
 	"github.com/FoxDenHome/core/dashboard/internal/rack"
 )
+
+// powered maps each fed slot (device id, slot id) to the names of the devices
+// drawing from it, in config order.
+func powered(cfg *config.Config) map[string]map[string][]string {
+	out := map[string]map[string][]string{}
+	var walk func(ds []config.Device)
+	walk = func(ds []config.Device) {
+		for i := range ds {
+			d := &ds[i]
+			for _, f := range d.Power {
+				if out[f.Device] == nil {
+					out[f.Device] = map[string][]string{}
+				}
+				name := d.DisplayName()
+				if !slices.Contains(out[f.Device][f.Slot], name) {
+					out[f.Device][f.Slot] = append(out[f.Device][f.Slot], name)
+				}
+			}
+			walk(d.Children)
+		}
+	}
+	walk(cfg.Devices)
+	for _, s := range cfg.Remote {
+		walk(s.Devices)
+	}
+	return out
+}
 
 // checkPower makes sure every power feed names a slot that exists.
 func (p *Poller) checkPower() error {
