@@ -140,15 +140,6 @@ class TestPolicyBody(unittest.TestCase):
         self.assertEqual(body["destination"]["matching_target"], "ANY")
         self.assertEqual(body["destination"]["port"], "161")
 
-    def test_domains(self) -> None:
-        body = firewall.policy_body(firewall.EXTRA[0], ZONES)
-        assert isinstance(body, dict)
-        self.assertEqual(body["action"], "REJECT")
-        self.assertFalse(body["create_allow_respond"])
-        self.assertEqual(body["destination"]["zone_id"], "ze")
-        self.assertEqual(body["destination"]["matching_target"], "WEB")
-        self.assertIn("playstation.net", body["destination"]["web_domains"])
-
     def test_name_tracks_content(self) -> None:
         a = firewall.Rule(
             family="IPV4",
@@ -203,7 +194,6 @@ class TestDesiredRules(unittest.TestCase):
                 ("vpn", "snmp"),
                 ("vpn", "cghmn"),
                 ("vpn", "default reject"),
-                ("external", "blocked domains"),
             ],
         )
         self.assertEqual(len(warnings), 1)
@@ -293,7 +283,7 @@ class TestPlan(unittest.TestCase):
             raw(destination="10.2.11.8", dstport=80, protocol="tcp", comment="web")
         ]
         first = self.run_plan(client, rules)
-        self.assertEqual(first.count(sync.CREATE), 10)
+        self.assertEqual(first.count(sync.CREATE), 9)
         self.assertEqual(first.count(sync.DELETE), 1)
         names = {p["name"] for p in client.rows(firewall.RESOURCE)}
         self.assertIn("Allow All", names)
@@ -304,7 +294,7 @@ class TestPlan(unittest.TestCase):
             self.order(client, ("zi", "zi")),
             ["icmp", "icmpv6", "web", "cghmn", "default reject", "from a port", "*"],
         )
-        self.assertEqual(len(self.order(client, ("zi", "ze"))), 2)
+        self.assertEqual(len(self.order(client, ("zi", "ze"))), 1)
         self.assertEqual(len(self.order(client, ("zi", "zv"))), 5)
 
         second, _ = firewall.plan(client, rules, plans.plan())  # type: ignore[arg-type]

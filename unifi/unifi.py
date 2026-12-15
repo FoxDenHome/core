@@ -7,6 +7,7 @@ the MikroTik routers.
   vpn           WireGuard: wg-vpn, wg-s2s and its peers, wg-cghmn and its route
   reservations  DHCP reservations, named after nix (dhcp.json.router)
   dns           local DNS records and forwarders (dns.json, internal)
+  contentfilter the DNS block list (content filtering) on the retro network
   portforwards  port forwards (firewall.json.router, nat)
   firewall      firewall policies from the VLANs (firewall.json.router), and
                 the blocked networks (Anubis' crawler lists) as network lists
@@ -46,6 +47,7 @@ from unifisync import (
     apps,
     blocklists,
     clients,
+    contentfilter,
     ddns,
     dns,
     firewall,
@@ -66,6 +68,7 @@ SECTIONS = [
     "vpn",
     "reservations",
     "dns",
+    "contentfilter",
     "portforwards",
     "firewall",
     "ddns",
@@ -109,6 +112,9 @@ def plan_section(
     if section == "dns":
         p = dns.plan(client, inputs.get("dns.json"))
         return p, lambda c: dns.apply(client, c)
+    if section == "contentfilter":
+        p = contentfilter.plan(client, inputs.get("routers.json"))
+        return p, lambda c: contentfilter.apply(client, c)
     if section == "portforwards":
         p = portforwards.plan(client, inputs.get("firewall.json.router"))
         return p, lambda c: portforwards.apply(client, c)

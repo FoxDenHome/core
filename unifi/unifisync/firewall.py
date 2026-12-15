@@ -57,18 +57,6 @@ PENDING_GROUP = "pending:"
 NAME_LABEL_MAX = 40
 DESCRIPTION_MAX = 250
 
-# Answered NXDOMAIN by the MikroTik DNS. UniFi DNS can't do that, so the
-# traffic is blocked instead.
-BLOCKED_DOMAINS = [
-    "lunapixel.gg",
-    "playstation.net",
-    "playstation.com",
-    "playstation.org",
-    "scea.com",
-    "sie-rd.com",
-    "sonyentertainmentnetwork.com",
-]
-
 
 @dataclass(frozen=True)
 class Rule:
@@ -83,7 +71,6 @@ class Rule:
     # Zone pair, by built-in zone key
     source_zone: str = zones.INTERNAL
     destination_zone: str = zones.INTERNAL
-    domains: tuple[str, ...] = ()
     connection_states: tuple[str, ...] = ()
     # Network list (blocklists.py) the source matches, by name
     source_group: str | None = None
@@ -220,8 +207,6 @@ def policy_body(
     destination = _endpoint(
         zone_ids[rule.destination_zone], rule.destination, rule.dstports
     )
-    if rule.domains:
-        destination.update(matching_target="WEB", web_domains=list(rule.domains))
     source = _endpoint(
         zone_ids[rule.source_zone],
         rule.source,
@@ -278,17 +263,6 @@ TAIL = [
 ]
 # Zones whose traffic from Internal nix rules, in this order
 DESTINATION_ZONES = (zones.INTERNAL, zones.VPN)
-EXTRA = [
-    Rule(
-        family=BOTH,
-        # Reject, not drop: consoles (PS4) wait out a timeout on every
-        # silently dropped connection instead of failing fast
-        action="REJECT",
-        destination_zone=zones.EXTERNAL,
-        domains=tuple(BLOCKED_DOMAINS),
-        comments=("blocked domains",),
-    ),
-]
 
 
 def blocked_rules(names: list[str]) -> list[Rule]:
@@ -364,7 +338,7 @@ def desired_rules(
     for zone in DESTINATION_ZONES:
         defaults = [replace(r, destination_zone=zone) for r in HEAD + TAIL]
         out += defaults[: len(HEAD)] + merge_ports(rules[zone]) + defaults[len(HEAD) :]
-    return out + EXTRA, warnings
+    return out, warnings
 
 
 def desired(

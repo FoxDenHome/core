@@ -5,7 +5,7 @@ UniFi has A, AAAA, CNAME, MX, TXT and SRV records. Its NS records are
 per-domain forwarders (the UI calls them "Forward Domain"), so nix's NS
 records are skipped and FORWARDERS below become NS records. No PTR (the
 gateway answers those for its DHCP clients itself), no NXDOMAIN (the domains
-the routers blackholed are blocked by firewall.py instead), no wildcards (the
+the routers blackholed are blocked by contentfilter.py instead), no wildcards (the
 console refuses *.<name> as an invalid hostname, so those are skipped with a
 warning and resolve through public DNS).
 

@@ -157,11 +157,22 @@ from `http://mailer.foxden.network:9002/dkim.json`.
 - **DNS.** Same input and exclusions as `mikrotik/configure/dns.py`: ALIAS
   records flattened to the target's addresses, family zones left to public
   DNS, getflix and cghmn forwarders. UniFi's NS records are its forwarders
-  (one per server), so nix's NS records are skipped. There's no NXDOMAIN, so the PlayStation domains the routers blackholed are blocked by
-  an Internal → External domain policy instead. It rejects rather than drops, so
-  clients (the PS4) fail fast instead of waiting out a timeout. The console refuses
+  (one per server), so nix's NS records are skipped. There's no NXDOMAIN, so the
+  PlayStation domains the routers blackholed are blocked by content filtering
+  instead (below). The console refuses
   wildcards ("Invalid Hostname"), so the one in nix (`*.tunnel.f0x.es`) is
   skipped with a warning and resolves through public DNS.
+- **Blocked domains.** The PlayStation domains the routers answered NXDOMAIN
+  for are a content filtering rule (CyberSecure "Content Filtering",
+  `unifisync/contentfilter.py`) on the retro network only. The console then
+  starts a CoreDNS and DNATs every DNS query from retro (port 53, IPv4 and
+  IPv6, to whichever server) into it. Blocked names and their subdomains get
+  `0.0.0.0` and `::` (TTL 3600), so connections fail at once, and each block
+  is logged to `/var/log/ulog/content_filtering.log` on the console. A rule
+  needs a category, so it also blocks `CHILD_ABUSE`, matched against the
+  console's own database (cloud lookups need a subscription). DoH and DoT get
+  past it. Every other content filtering rule is deleted, except those a cloud
+  template manages.
 - **Reservations.** Keyed by MAC and named after nix. Reservations nix
   doesn't declare are released (fixed IP off), but the client record stays.
 - **WireGuard.** `wg-vpn` and `wg-s2s` become WireGuard servers on the same
