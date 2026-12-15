@@ -1,0 +1,30 @@
+# Tests netplay/ in PRs: the online play server of the decomps' ports, which
+# runs on icefox as nix/packages/foxden-netplay.
+name: Netplay
+
+concurrency:
+  group: netplay-${{ github.ref }}
+  cancel-in-progress: true
+
+on:
+  pull_request:
+    paths:
+      - '.forgejo/workflows/netplay.yml'
+      - 'netplay/**'
+      - '!netplay/README.md'
+
+jobs:
+  netplay:
+    runs-on: ${{ vars.MANAGED_RUNNER_TAG || 'ubuntu-26.04' }}
+    steps:
+      - name: Check out the repo
+        uses: https://data.forgejo.org/actions/checkout@v7
+      - uses: https://data.forgejo.org/actions/setup-go@v7
+        with:
+          go-version-file: netplay/go.mod
+          check-latest: true
+          cache: false
+      - name: Test
+        working-directory: netplay
+        run: |
+          make test

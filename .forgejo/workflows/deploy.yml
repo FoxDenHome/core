@@ -5,12 +5,15 @@ on:
     paths:
       - '.forgejo/workflows/deploy.yml'
       - 'nix/**'
-      # The sources nix/packages/{doridian-website,foxden-vpn,foxrun-relay,packetfox} build from
+      # The sources nix/packages/{doridian-website,foxden-netplay,foxden-vpn,foxrun-relay,packetfox} build from
       - 'foxrun/cmd/**'
       - 'foxrun/go.mod'
       - 'foxrun/internal/**'
       - 'foxrun/web/src/**'
       - 'foxrun/web/tsconfig.json'
+      - 'netplay/cmd/**'
+      - 'netplay/go.mod'
+      - 'netplay/internal/**'
       - 'packetfox/cmd/**'
       - 'packetfox/go.mod'
       - 'packetfox/go.sum'
