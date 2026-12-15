@@ -38,13 +38,16 @@ export function drawHud(r: Renderer, g: Game): void {
   else if (g.state === 'paused') {
     ctx.fillStyle = 'rgba(5,0,12,0.5)';
     ctx.fillRect(0, 0, W, H);
+    r.panel(cx, H * 0.4 - 50 * u, 360 * u, H * 0.4 + 72 * u);
     r.text('paused', cx, H * 0.4, 46 * u);
     r.text('jump or p to resume', cx, H * 0.4 + 44 * u, 16 * u, { weight: 'normal' });
   }
 
   for (const ts of g.fx.toasts) {
     ctx.globalAlpha = Math.min(1, ts.t * 5, (TOAST_T - ts.t) * 2);
-    r.text(ts.text, cx, H * 0.8 - ts.t * 14, 20 * u, { flag: [-120 * u, 120 * u] });
+    const y = H * 0.8 - ts.t * 14;
+    r.panel(cx, y - 24 * u, r.measure(ts.text, 20 * u) + 56 * u, y + 24 * u);
+    r.text(ts.text, cx, y, 20 * u, { flag: [-120 * u, 120 * u] });
   }
   ctx.restore();
 }
@@ -144,8 +147,6 @@ function drawTitle(r: Renderer, g: Game, u: number): void {
   const top = H * 0.2;
   const a = Math.min(1, g.stateT * 1.5);
   ctx.globalAlpha = a;
-  r.text('fox.run', cx, top, 64 * u, { flag: [-150 * u, 150 * u], glow: '#ff3cf0' });
-  r.text('full speed through the wires', cx, top + 48 * u, 16 * u, { weight: 'normal' });
   const hint = [
     'space / click / tap — jump (again in mid-air)',
     'shift / x / right-click / tap right side — dash: speed burst, smashes firewalls',
@@ -155,6 +156,11 @@ function drawTitle(r: Renderer, g: Game, u: number): void {
     `every ${FLAG_EVERY} crystals the flag changes ♥`,
     g.online ? 'm — music    esc — back to the site    (no pausing online: the others run on)' : 'm — music    p — pause    esc — back to the site',
   ];
+  const menu = titleMenu(g);
+  const wide = Math.max(...hint.map((h) => r.measure(h, 14 * u, 'normal')), r.buttonsWidth(menu, 14 * u), 320 * u);
+  r.panel(cx, top - 54 * u, wide + 64 * u, top + (g.prompt ? 326 : 376) * u);
+  r.text('fox.run', cx, top, 64 * u, { flag: [-150 * u, 150 * u], glow: '#ff3cf0' });
+  r.text('full speed through the wires', cx, top + 48 * u, 16 * u, { weight: 'normal' });
   hint.forEach((h, i) => r.text(h, cx, top + (92 + i * 24) * u, 14 * u, { weight: 'normal', color: DIM, glow: 'transparent' }));
   ctx.globalAlpha = a * (0.6 + 0.4 * Math.sin(g.t * 4));
   r.text(g.online ? `jump to run room ${g.online.room}` : 'jump to start', cx, top + 278 * u, 20 * u);
@@ -165,37 +171,51 @@ function drawTitle(r: Renderer, g: Game, u: number): void {
   ctx.globalAlpha = a;
   if (!g.prompt) {
     const y = top + 346 * u;
+    r.buttons(menu, cx, y, 14 * u, g.pressedButton);
     if (g.online) {
-      r.buttons(
-        [
-          ['c', `⧉ copy link (c)`],
-          ['n', `name: ${g.name} ✎ (n)`],
-          ['o', `✕ leave room (o)`],
-        ],
-        cx,
-        y,
-        14 * u,
-        g.pressedButton,
-      );
       r.text('everyone in the room runs the same track · fall behind and the slipstream pulls you back', cx, y + 34 * u, 12 * u, {
         weight: 'normal',
         color: 'rgba(255,214,255,0.6)',
         glow: 'transparent',
       });
-    } else {
-      r.buttons(
-        [
-          ['s', `seed: ${g.pinned ?? 'random'} ✎ (s)`],
-          ['o', `⇄ run with friends (o)`],
-        ],
-        cx,
-        y,
-        14 * u,
-        g.pressedButton,
-      );
     }
   }
   ctx.globalAlpha = 1;
+}
+
+function titleMenu(g: Game): [string, string][] {
+  return g.online
+    ? [
+        ['c', `⧉ copy link (c)`],
+        ['n', `name: ${g.name} ✎ (n)`],
+        ['o', `✕ leave room (o)`],
+      ]
+    : [
+        ['s', `seed: ${g.pinned ?? 'random'} ✎ (s)`],
+        ['o', `⇄ run with friends (o)`],
+      ];
+}
+
+/** The game-over buttons, in rows. */
+function gameOverMenu(g: Game): [string, string][][] {
+  return g.online
+    ? [
+        [
+          ['r', `↻ run again (r)`],
+          ['c', '⧉ copy link (c)'],
+          ['o', '✕ leave room (o)'],
+        ],
+      ]
+    : [
+        [
+          ['r', `↻ restart same seed ${g.seed} (r)`],
+          ['a', '⚄ restart new random seed (a)'],
+        ],
+        [
+          ['s', '✎ set seed (s)'],
+          ['o', '⇄ run with friends (o)'],
+        ],
+      ];
 }
 
 function drawGameOver(r: Renderer, g: Game, u: number): void {
@@ -207,34 +227,21 @@ function drawGameOver(r: Renderer, g: Game, u: number): void {
   ctx.globalAlpha = a;
   ctx.fillStyle = 'rgba(5,0,12,0.45)';
   ctx.fillRect(0, 0, W, H);
+  const rows = gameOverMenu(g);
+  const again = g.online ? 'jump to run again and catch the pack' : g.pinned ? `jump to run ${g.pinned} again` : 'jump for a new random seed';
+  const hint = `${again}  ·  esc to leave`;
+  const hintY = top + (200 + rows.length * 44 + 2) * u;
+  const wide = Math.max(r.measure(hint, 16 * u, 'normal'), r.measure(g.why, 16 * u, 'normal'), ...rows.map((row) => r.buttonsWidth(row, 14 * u)));
+  r.panel(cx, top - 40 * u, wide + 64 * u, hintY + 24 * u);
   r.text('connection lost', cx, top, 46 * u, { color: '#ff7ab0', glow: '#ff2a6d' });
   r.text(g.why, cx, top + 40 * u, 16 * u, { weight: 'normal', color: DIM, glow: 'transparent' });
   r.text(g.score.toLocaleString('en-US'), cx, top + 96 * u, 40 * u, { flag: [-100 * u, 100 * u] });
   r.text(g.newBest ? '★ new best ★' : `best ${g.best.toLocaleString('en-US')}`, cx, top + 136 * u, 16 * u, { weight: 'normal' });
   r.text(g.online ? `room ${g.seed}` : `seed ${g.seed}`, cx, top + 162 * u, 14 * u, { weight: 'normal', color: DIM, glow: 'transparent' });
-  if (g.stateT > 0.7) {
-    if (!g.prompt) {
-      r.buttons(
-        g.online
-          ? [
-              ['r', `↻ run again (r)`],
-              ['c', '⧉ copy link (c)'],
-              ['o', '✕ leave room (o)'],
-            ]
-          : [
-              ['r', `↻ retry ${g.seed} (r)`],
-              ['s', '✎ set seed (s)'],
-              ['o', '⇄ run with friends (o)'],
-            ],
-        cx,
-        top + 200 * u,
-        14 * u,
-        g.pressedButton,
-      );
-    }
-    ctx.globalAlpha = 0.6 + 0.4 * Math.sin(g.t * 4);
-    const again = g.online ? 'jump to run again and catch the pack' : g.pinned ? `jump to run ${g.pinned} again` : 'jump for a new run';
-    r.text(`${again}  ·  esc to leave`, cx, top + 246 * u, 16 * u, { weight: 'normal' });
-  }
+  // Shown with the rest, though they only answer after a moment (Game.button,
+  // Game.pressJump), so a jump mashed at the crash doesn't restart at once.
+  if (!g.prompt) rows.forEach((row, i) => r.buttons(row, cx, top + (200 + i * 44) * u, 14 * u, g.pressedButton));
+  ctx.globalAlpha = a * (0.6 + 0.4 * Math.sin(g.t * 4));
+  r.text(hint, cx, hintY, 16 * u, { weight: 'normal' });
   ctx.globalAlpha = 1;
 }

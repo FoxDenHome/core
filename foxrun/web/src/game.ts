@@ -219,8 +219,16 @@ export class Game implements PlayerHost {
     if (!this.begin()) this.fx.toast(this.online ? `reconnected · room ${this.seed}` : `reconnected · seed ${this.seed}`);
   }
 
+  /** Run the same track again. */
   private retry(): void {
     this.retrySeed = this.seed;
+    this.restart();
+  }
+
+  /** Run a new random track, and keep doing so: unpins a chosen seed. */
+  private reroll(): void {
+    if (this.pinned) this.fx.toast('random seeds');
+    this.pinned = null;
     this.restart();
   }
 
@@ -274,7 +282,7 @@ export class Game implements PlayerHost {
   }
 
   /**
-   * A menu button, by its key: s(eed), r(etry), o(nline), n(ame), c(opy link).
+   * A menu button, by its key: s(eed), r(etry), a(nother seed), o(nline), n(ame), c(opy link).
    * False if it does nothing here.
    */
   button(k: string): boolean {
@@ -293,6 +301,10 @@ export class Game implements PlayerHost {
       case 'r':
         if (this.state !== 'dead' || this.stateT <= 0.7) return false;
         this.retry();
+        return true;
+      case 'a':
+        if (this.online || this.state !== 'dead' || this.stateT <= 0.7) return false;
+        this.reroll();
         return true;
       case 'o':
         if (this.online) {
@@ -437,7 +449,6 @@ export class Game implements PlayerHost {
     this.flagIdx = (this.flagIdx + 1) % FLAGS.length;
     this.flagFade = 0;
     this.sound.flag();
-    this.fx.toast(`♥ ${this.flag.name} ♥`);
     const p = this.player;
     this.fx.burst(p.x, p.y - 20, 40, [150, 520], 0.9, (i) => this.flagColor(i), 5);
   }

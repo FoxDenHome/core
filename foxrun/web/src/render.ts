@@ -65,6 +65,13 @@ export class Renderer {
   private hits: Hit[] = [];
   private bg: HTMLCanvasElement | null = null;
   private pulse: CanvasGradient | null = null;
+  /**
+   * How far the background has scrolled, in screen pixels. Summed frame by
+   * frame: camX * scale would run backwards when the camera zooms out, as
+   * the drop in scale outweighs the move once camX is large.
+   */
+  private scroll = 0;
+  private scrollCamX = 0;
   private readonly stars = Array.from({ length: 140 }, () => ({ x: Math.random(), y: Math.random() * 0.62, z: rand(0.2, 1), p: rand(0, TAU) }));
   private readonly streaks = Array.from({ length: 26 }, () => ({ y: Math.random(), o: Math.random(), l: rand(0.08, 0.25), v: rand(0.8, 1.6) }));
   /** The rivals this frame, for the HUD. */
@@ -160,6 +167,10 @@ export class Renderer {
   render(now: number): void {
     const { ctx, px, g } = this;
     const { W, H } = g;
+    const moved = g.camX - this.scrollCamX;
+    this.scrollCamX = g.camX;
+    // A jump (a new run, dropped in near the leader) isn't scrolling.
+    if (Math.abs(moved) < g.viewW) this.scroll += moved * g.scale;
     // The background is all soft glow and distant hills: on a sharp screen,
     // draw it at one canvas pixel per CSS pixel and scale it up.
     const bpx = Math.min(px, 1);
@@ -247,36 +258,74 @@ export class Renderer {
       c = c ?? makeCanvas(1, 1);
       c.width = Math.ceil(cw * this.px);
       c.height = Math.ceil(ch * this.px);
+      // Drawn in device pixels, with no transform: WebKit (iOS Safari)
+      // misplaces a blurred text shadow under a scaled context, leaving
+      // the glow below the text and cut off by the canvas edge.
+      const px = this.px;
       const t = ctx2d(c);
-      t.scale(this.px, this.px);
-      t.font = font;
+      t.font = `${weight} ${size * px}px ${FONT}`;
       t.textAlign = 'left';
       t.textBaseline = 'middle';
       t.shadowColor = glow;
+      // Shadows ignore the transform anyway, so this is the same blur as before.
       t.shadowBlur = size * 0.5;
       const dx = align === 'center' ? w / 2 : align === 'right' ? w : 0;
       if (flag) {
-        const fg = t.createLinearGradient(pad + dx + flag[0], 0, pad + dx + flag[1], 0);
+        const fg = t.createLinearGradient((pad + dx + flag[0]) * px, 0, (pad + dx + flag[1]) * px, 0);
         const cs = this.g.flag.bright;
         cs.forEach((col, i) => fg.addColorStop(cs.length === 1 ? 0 : i / (cs.length - 1), col));
         t.fillStyle = fg;
       } else t.fillStyle = color;
-      t.fillText(str, pad, ch / 2);
+      t.fillText(str, pad * px, (ch / 2) * px);
       e = { c, w: cw, h: ch, dx: dx + pad };
     }
     texts.set(key, e);
     ctx.drawImage(e.c, x - e.dx, y - e.h / 2, e.w, e.h);
   }
 
+  /** The width of a string in the HUD's font. */
+  measure(str: string, size: number, weight = 'bold'): number {
+    this.ctx.font = `${weight} ${size}px ${FONT}`;
+    return this.ctx.measureText(str).width;
+  }
+
+  /**
+   * A dark frame with a neon edge like the track's, centred on cx, to set
+   * menus and messages off from the busy world behind them. Kept on screen.
+   */
+  panel(cx: number, y0: number, w: number, y1: number): void {
+    const { ctx } = this;
+    const { W, H } = this.g;
+    w = Math.min(w, W - 12);
+    const x0 = cx - w / 2;
+    y0 = Math.max(y0, 6);
+    const h = Math.min(y1, H - 6) - y0;
+    ctx.fillStyle = 'rgba(8,0,18,0.82)';
+    ctx.fillRect(x0, y0, w, h);
+    ctx.strokeStyle = 'rgba(255,60,240,0.2)';
+    ctx.lineWidth = 8;
+    ctx.strokeRect(x0, y0, w, h);
+    ctx.strokeStyle = '#ff5cf4';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x0, y0, w, h);
+  }
+
+  /** The width of a row of buttons. */
+  buttonsWidth(list: [string, string][], size: number): number {
+    return this.buttonWidths(list, size).reduce((a, b) => a + b, 0) + size * (list.length - 1);
+  }
+
+  private buttonWidths(list: [string, string][], size: number): number[] {
+    return list.map(([, label]) => this.measure(label, size, 'normal') + size * 1.8);
+  }
+
   /** A row of buttons centred on (cx, y): [key, label] pairs, tappable or clicked. */
   buttons(list: [string, string][], cx: number, y: number, size: number, pressed: string | null): void {
     const { ctx } = this;
-    ctx.font = `normal ${size}px ${FONT}`;
-    const pad = size * 0.9;
     const gap = size;
-    const ws = list.map(([, label]) => ctx.measureText(label).width + pad * 2);
+    const ws = this.buttonWidths(list, size);
     const h = size * 2.1;
-    let x = cx - (ws.reduce((a, b) => a + b, 0) + gap * (list.length - 1)) / 2;
+    let x = cx - this.buttonsWidth(list, size) / 2;
     list.forEach(([id, label], i) => {
       const w = ws[i];
       ctx.fillStyle = pressed === id ? 'rgba(255,60,240,0.35)' : 'rgba(40,0,70,0.65)';
@@ -335,7 +384,7 @@ export class Renderer {
     ctx.fillStyle = '#07000f';
     ctx.fillRect(0, hz, W, H - hz);
 
-    const cam = g.camX * g.scale;
+    const cam = this.scroll;
     for (const s of this.stars) {
       const x = (((s.x * W - cam * 0.015 * s.z) % W) + W) % W;
       const a = 0.35 + 0.35 * Math.sin(t * 1.5 + s.p);
