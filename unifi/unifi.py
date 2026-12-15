@@ -7,7 +7,7 @@ the MikroTik routers.
   vpn           WireGuard: wg-vpn, wg-s2s and its peers, wg-cghmn and its route
   reservations  DHCP reservations, named after nix (dhcp.json.router)
   dns           local DNS records and forwarders (dns.json, internal)
-  contentfilter the DNS block list (content filtering) on the retro network
+  contentfilter DNS block lists and ad blocking (content filtering) per network
   portforwards  port forwards (firewall.json.router, nat)
   firewall      firewall policies from the VLANs (firewall.json.router), and
                 the blocked networks (Anubis' crawler lists) as network lists

@@ -1,6 +1,5 @@
-"""DNS block lists (v2 content-filtering, the UI's CyberSecure "Content
-Filtering"): the domains the MikroTik DNS answered NXDOMAIN for, on the
-networks of NETWORKS only.
+"""DNS block lists (v2 content-filtering, the UI's "Content Filtering"): one
+rule per entry of RULES, each on its own networks.
 
 A rule makes the console start a CoreDNS (/run/utm/coredns_config.conf) and
 DNAT every DNS query (port 53, UDP and TCP, IPv4 and IPv6) from its networks
@@ -11,16 +10,20 @@ dnsmasq, and the console exempts the names it serves itself (static DNS,
 forward domains). Each block is logged to /var/log/ulog/content_filtering.log
 on the console. Clients using DoH or DoT get past it.
 
-A rule needs at least one category. CATEGORIES is the UI's "Ad Blocking"
+A rule needs at least one category. AD_BLOCKING is the UI's "Ad Blocking"
 toggle (ADVERTISEMENT): StevenBlack's unified hosts list (ads and malware),
 which the console downloads for free and matches locally. Every other category
 is "Enhanced" filtering, which needs a CyberSecure subscription: the UI then
 refuses to save the rule.
 
+A network may be in only one rule: how the console combines two rules on the
+same clients is untested.
+
 Every rule nix doesn't know is deleted, except the ones a cloud template
 manages (which the console won't let anyone change).
 """
 
+from dataclasses import dataclass, field
 from typing import Any
 
 from . import networks, sync
@@ -28,12 +31,22 @@ from .api import Client
 
 KIND = "content filter"
 RESOURCE = "content-filtering"
-NAME = "blocked domains"
 
-# Network names (routers.json vlans) the block applies to
-NETWORKS = ["retro"]
-# Answered NXDOMAIN by the MikroTik DNS
-BLOCKED_DOMAINS = [
+# The UI's "Ad Blocking" toggle
+AD_BLOCKING = "ADVERTISEMENT"
+
+
+@dataclass(frozen=True)
+class Rule:
+    # Network names (routers.json vlans)
+    networks: list[str]
+    categories: list[str] = field(default_factory=lambda: [AD_BLOCKING])
+    # Blocked with every name under them
+    block_list: list[str] = field(default_factory=list)
+
+
+# Answered NXDOMAIN by the MikroTik DNS on retro
+PLAYSTATION_DOMAINS = [
     "playstation.net",
     "playstation.com",
     "playstation.org",
@@ -41,41 +54,64 @@ BLOCKED_DOMAINS = [
     "sie-rd.com",
     "sonyentertainmentnetwork.com",
 ]
-# The UI's "Ad Blocking" toggle
-CATEGORIES = ["ADVERTISEMENT"]
+
+RULES = {
+    "blocked domains": Rule(networks=["retro"], block_list=PLAYSTATION_DOMAINS),
+    "ad blocking": Rule(networks=["iot"]),
+}
 
 
-def desired(network_ids: list[str]) -> dict[str, Any]:
+def desired(rule: Rule, network_ids: list[str]) -> dict[str, Any]:
     return {
-        "name": NAME,
         "enabled": True,
         "network_ids": sorted(network_ids),
         "client_macs": [],
-        "categories": CATEGORIES,
-        "block_list": BLOCKED_DOMAINS,
+        "categories": rule.categories,
+        "block_list": rule.block_list,
         "allow_list": [],
         "safe_search": [],
         "schedule": {"mode": "ALWAYS"},
     }
 
 
-def plan(client: Client, routers_plan: dict[str, Any]) -> sync.Plan:
+def check(rules: dict[str, Rule]) -> None:
+    """Refuses rules the console would reject or that overlap."""
+    seen: dict[str, str] = {}
+    for name, rule in rules.items():
+        if not rule.categories:
+            raise ValueError(f"content filter {name} needs a category")
+        for network in rule.networks:
+            if network in seen:
+                raise ValueError(
+                    f"network {network} is in content filters {seen[network]}"
+                    f" and {name}"
+                )
+            seen[network] = name
+
+
+def plan(
+    client: Client, routers_plan: dict[str, Any], rules: dict[str, Rule] = RULES
+) -> sync.Plan:
+    check(rules)
     p = sync.Plan()
     vlans = {v["name"]: str(v["vlanId"]) for v in routers_plan["vlans"]}
     live_networks = networks.fetch_live(client)
-    ids: list[str] = []
-    for name in NETWORKS:
-        vlan = vlans.get(name)
-        if vlan is None:
-            p.warnings.append(f"network {name} is not in routers.json")
-        elif vlan not in live_networks:
-            # Created by the networks section, which apply runs first
-            p.warnings.append(f"{name} has no network yet, left out of {NAME}")
-        else:
-            ids.append(live_networks[vlan][0])
+    wanted: dict[str, dict[str, Any]] = {}
+    for name, rule in rules.items():
+        ids: list[str] = []
+        for network in rule.networks:
+            vlan = vlans.get(network)
+            if vlan is None:
+                p.warnings.append(f"network {network} is not in routers.json")
+            elif vlan not in live_networks:
+                # Created by the networks section, which apply runs first
+                p.warnings.append(f"{network} has no network yet, left out of {name}")
+            else:
+                ids.append(live_networks[vlan][0])
+        # The console refuses a rule without networks or clients
+        if ids:
+            wanted[name] = {"name": name, **desired(rule, ids)}
 
-    # The console refuses a rule without networks or clients
-    wanted = {NAME: desired(ids)} if ids else {}
     live: dict[str, tuple[str, dict[str, Any]]] = {}
     for rule in client.v2("GET", RESOURCE) or []:
         if rule.get("cloud_template"):

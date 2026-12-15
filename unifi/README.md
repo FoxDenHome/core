@@ -163,18 +163,19 @@ from `http://mailer.foxden.network:9002/dkim.json`.
   and AAAA records ("Invalid Hostname" on every other type), so wildcard
   CNAMEs (`*.tunnel.f0x.es`) are flattened to their target's local addresses,
   like ALIAS records.
-- **Blocked domains.** The PlayStation domains the routers answered NXDOMAIN
-  for are a content filtering rule (CyberSecure "Content Filtering",
-  `unifisync/contentfilter.py`) on the retro network only. The console then
-  starts a CoreDNS and DNATs every DNS query from retro (port 53, IPv4 and
-  IPv6, to whichever server) into it. Blocked names and their subdomains get
-  `0.0.0.0` and `::` (TTL 3600), so connections fail at once, and each block
-  is logged to `/var/log/ulog/content_filtering.log` on the console. A rule
-  needs a category, so it also has Ad Blocking on (category `ADVERTISEMENT`:
-  StevenBlack's unified hosts list, which the console downloads for free and
-  matches locally). Any other category needs a CyberSecure subscription, and
-  without one the UI refuses to save the rule. DoH and DoT get past it.
-  Every other content filtering rule is deleted, except those a cloud
+- **Blocked domains.** Content filtering rules (`RULES` in
+  `unifisync/contentfilter.py`), each on its own networks: retro blocks the
+  PlayStation domains the routers answered NXDOMAIN for, and retro and iot
+  have Ad Blocking on (category `ADVERTISEMENT`: StevenBlack's unified hosts
+  list, which the console downloads for free and matches locally). A rule
+  needs a category, and any but Ad Blocking needs a CyberSecure subscription
+  (without one the UI refuses to save the rule). A network may be in only one
+  rule. The console starts a CoreDNS and DNATs every DNS query from the
+  rules' networks (port 53, IPv4 and IPv6, to whichever server) into it.
+  Blocked names and their subdomains get `0.0.0.0` and `::` (TTL 3600), so
+  connections fail at once, and each block is logged to
+  `/var/log/ulog/content_filtering.log` on the console. DoH and DoT get past
+  it. Every other content filtering rule is deleted, except those a cloud
   template manages.
 - **Reservations.** Keyed by MAC and named after nix. Reservations nix
   doesn't declare are released (fixed IP off), but the client record stays.
