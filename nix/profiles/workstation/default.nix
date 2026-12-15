@@ -67,9 +67,17 @@ in
     "vm.vfs_cache_pressure" = 50;
     "kernel.keys.maxbytes" = 52428800;
     "kernel.keys.maxkeys" = 20000;
+    # IDEs (VS Code, JetBrains) and file sync watch every directory in a tree
     "fs.inotify.max_user_instances" = 8192;
+    "fs.inotify.max_user_watches" = 4194304;
+    "fs.inotify.max_queued_events" = 65536;
     "net.ipv4.ip_unprivileged_port_start" = lib.mkForce 64;
   };
+
+  # systemd defaults the soft open-file limit to 1024 for services and user units
+  # (base.nix's PAM limits only reach login sessions); raise it to the hard limit
+  systemd.settings.Manager.DefaultLimitNOFILE = "524288:524288";
+  systemd.user.settings.Manager.DefaultLimitNOFILE = "524288:524288";
 
   networking = {
     useNetworkd = false;
