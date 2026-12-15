@@ -1,7 +1,7 @@
 // Drawing a frame: the synthwave sky, the world, the other players, the fox,
 // then the HUD (hud.ts) over it all.
 
-import { DASH_CD, DS, FLAGS, FONT, METRE } from './config';
+import { DASH_CD, DASH_T, DS, FLAGS, FONT, METRE } from './config';
 import { drawCurl, drawFox, drawWing } from './fox';
 import type { Game } from './game';
 import { drawHud } from './hud';
@@ -522,6 +522,7 @@ export class Renderer {
       const look = { speed: g.sf, t, tint: '#5bcefa', dead: false };
       for (const gh of p.ghosts) drawFox(ctx, gh.x, gh.y, gh.rot, p, { ...look, alpha: (gh.life / 0.2) * 0.35, stretch: 1.2 });
       drawFox(ctx, p.x, p.y, p.rot, p, { ...look, alpha: 1, stretch: p.dashing ? 1.2 : 1 });
+      if (p.dashing) this.drawDashShield();
       if (g.state === 'play') this.drawDashMeter();
     }
 
@@ -914,8 +915,41 @@ export class Renderer {
   }
 
   /**
-   * A small bar over the fox: fills while the dash recharges, flashes when it
-   * is back, then fades away. After an air dash it stays, dim, until landing.
+   * While a dash can break firewalls, a red-hot shield in front of the fox,
+   * fading as that window closes.
+   */
+  private drawDashShield(): void {
+    const { ctx } = this;
+    const p = this.g.player;
+    const k = clamp(p.dashT / DASH_T, 0, 1);
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(p.rot);
+    ctx.translate(26, -26);
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineCap = 'round';
+    const flicker = 0.85 + 0.15 * Math.sin(this.g.t * 60);
+    for (const [r, width, color, a] of [
+      [48, 14, '#ff2a6d', 0.35],
+      [48, 4, '#ffb000', 0.9],
+      [42, 2, '#ffffff', 0.7],
+    ] as const) {
+      ctx.globalAlpha = a * k * flicker;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      // The arc shrinks from the sides as the window closes.
+      ctx.arc(0, 0, r, -0.35 - 0.75 * k, 0.35 + 0.75 * k);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  /**
+   * A bar over the fox for the dash, in two phases. The hit: red-hot, full,
+   * and draining for as long as the dash breaks firewalls. The recharge: blue,
+   * filling until the dash is back, when it flashes white and fades away.
+   * After an air dash it stays, dim, until landing.
    * With a power-up it shows how much of it is left; as a ball it turns red
    * when the momentum runs low.
    */
@@ -940,14 +974,38 @@ export class Renderer {
       ctx.restore();
       return;
     }
+    const h = 6;
+    const y = p.y - 84;
+    ctx.save();
+    if (p.dashing) {
+      // The hit: wider and taller, in the firewalls' colours, draining.
+      const hw = w + 12;
+      const hx = p.x - hw / 2;
+      const hy = y - 2;
+      const fill = clamp(p.dashT / DASH_T, 0, 1);
+      ctx.fillStyle = 'rgba(5,0,12,0.75)';
+      ctx.fillRect(hx - 2, hy - 2, hw + 4, h + 8);
+      const gr = ctx.createLinearGradient(hx, 0, hx + hw, 0);
+      gr.addColorStop(0, '#ff2a6d');
+      gr.addColorStop(1, '#ffb000');
+      ctx.fillStyle = gr;
+      ctx.fillRect(hx, hy, hw * fill, h + 4);
+      ctx.strokeStyle = '#ffb000';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(hx - 2, hy - 2, hw + 4, h + 8);
+      ctx.restore();
+      return;
+    }
     const locked = !p.dashReady && p.dashCd <= 0;
     const charging = p.dashCd > 0;
     const flash = p.dashFlash;
-    if (!charging && !locked && flash <= 0) return;
-    const h = 6;
-    const y = p.y - 84;
-    const fill = charging ? 1 - p.dashCd / DASH_CD : 1;
-    ctx.save();
+    if (!charging && !locked && flash <= 0) {
+      ctx.restore();
+      return;
+    }
+    // The recharge: the cooldown runs from the start of the dash, so it fills
+    // over what is left of it once the hit is over.
+    const fill = charging ? clamp(1 - p.dashCd / (DASH_CD - DASH_T), 0, 1) : 1;
     ctx.globalAlpha = charging || locked ? 1 : flash / 0.45;
     ctx.fillStyle = 'rgba(5,0,12,0.7)';
     ctx.fillRect(x - 2, y - 2, w + 4, h + 4);
@@ -955,10 +1013,10 @@ export class Renderer {
       ctx.fillStyle = 'rgba(160,40,200,0.35)';
       ctx.fillRect(x, y, w, h);
     } else {
-      ctx.fillStyle = flash > 0 ? '#ffffff' : '#5bcefa';
+      ctx.fillStyle = flash > 0 ? '#ffffff' : 'rgba(91,206,250,0.75)';
       ctx.fillRect(x, y, w * fill, h);
     }
-    ctx.strokeStyle = locked ? 'rgba(255,92,244,0.5)' : flash > 0 ? 'rgba(255,255,255,0.9)' : 'rgba(91,206,250,0.8)';
+    ctx.strokeStyle = locked ? 'rgba(255,92,244,0.5)' : flash > 0 ? 'rgba(255,255,255,0.9)' : 'rgba(91,206,250,0.6)';
     ctx.lineWidth = 1.5;
     ctx.strokeRect(x - 2, y - 2, w + 4, h + 4);
     ctx.restore();
