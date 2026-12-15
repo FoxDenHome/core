@@ -170,9 +170,11 @@ from `http://mailer.foxden.network:9002/dkim.json`.
   IPv6, to whichever server) into it. Blocked names and their subdomains get
   `0.0.0.0` and `::` (TTL 3600), so connections fail at once, and each block
   is logged to `/var/log/ulog/content_filtering.log` on the console. A rule
-  needs a category, so it also blocks `CHILD_ABUSE`, matched against the
-  console's own database (cloud lookups need a subscription). DoH and DoT get
-  past it. Every other content filtering rule is deleted, except those a cloud
+  needs a category, so it also has Ad Blocking on (category `ADVERTISEMENT`:
+  StevenBlack's unified hosts list, which the console downloads for free and
+  matches locally). Any other category needs a CyberSecure subscription, and
+  without one the UI refuses to save the rule. DoH and DoT get past it.
+  Every other content filtering rule is deleted, except those a cloud
   template manages.
 - **Reservations.** Keyed by MAC and named after nix. Reservations nix
   doesn't declare are released (fixed IP off), but the client record stays.

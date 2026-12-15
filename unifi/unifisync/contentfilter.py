@@ -11,9 +11,11 @@ dnsmasq, and the console exempts the names it serves itself (static DNS,
 forward domains). Each block is logged to /var/log/ulog/content_filtering.log
 on the console. Clients using DoH or DoT get past it.
 
-A rule needs at least one category. CATEGORIES is one nothing on these
-networks should ever resolve. Without a CyberSecure subscription categories
-are matched against a database on the console, never in the cloud.
+A rule needs at least one category. CATEGORIES is the UI's "Ad Blocking"
+toggle (ADVERTISEMENT): StevenBlack's unified hosts list (ads and malware),
+which the console downloads for free and matches locally. Every other category
+is "Enhanced" filtering, which needs a CyberSecure subscription: the UI then
+refuses to save the rule.
 
 Every rule nix doesn't know is deleted, except the ones a cloud template
 manages (which the console won't let anyone change).
@@ -39,7 +41,8 @@ BLOCKED_DOMAINS = [
     "sie-rd.com",
     "sonyentertainmentnetwork.com",
 ]
-CATEGORIES = ["CHILD_ABUSE"]
+# The UI's "Ad Blocking" toggle
+CATEGORIES = ["ADVERTISEMENT"]
 
 
 def desired(network_ids: list[str]) -> dict[str, Any]:

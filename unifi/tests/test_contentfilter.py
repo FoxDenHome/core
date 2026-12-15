@@ -45,7 +45,7 @@ class TestContentFilter(unittest.TestCase):
         self.assertEqual(rule["network_ids"], [retro])
         self.assertEqual(rule["client_macs"], [])
         self.assertIn("playstation.net", rule["block_list"])
-        self.assertTrue(rule["categories"])
+        self.assertEqual(rule["categories"], ["ADVERTISEMENT"])
         self.assertEqual(rule["schedule"], {"mode": "ALWAYS"})
         self.assertEqual(self.converge(client).changes, [])
 
