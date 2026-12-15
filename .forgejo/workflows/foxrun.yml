@@ -1,0 +1,33 @@
+# Tests foxrun/ in PRs: the relay (Go), and the game (TypeScript, type-checked
+# and bundled with the nix flake's tsc and esbuild, as the website build does).
+name: fox.run
+
+concurrency:
+  group: foxrun-${{ github.ref }}
+  cancel-in-progress: true
+
+on:
+  pull_request:
+    paths:
+      - '.forgejo/workflows/foxrun.yml'
+      - 'foxrun/**'
+      - '!foxrun/README.md'
+
+jobs:
+  foxrun:
+    runs-on: ${{ vars.MANAGED_RUNNER_TAG || 'ubuntu-26.04' }}
+    env:
+      # Nix and the Nix substituters come pre-configured in the runner image
+      NIX_CONFIG: access-tokens = github.com=${{ secrets.EXT_GITHUB_TOKEN }}
+    steps:
+      - name: Check out the repo
+        uses: https://data.forgejo.org/actions/checkout@v7
+      - uses: https://data.forgejo.org/actions/setup-go@v7
+        with:
+          go-version-file: foxrun/go.mod
+          check-latest: true
+          cache: false
+      - name: Test
+        working-directory: foxrun
+        run: |
+          nix shell --inputs-from ../nix 'nixpkgs#typescript' 'nixpkgs#esbuild' -c make test web

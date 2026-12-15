@@ -15,6 +15,11 @@ on:
     paths:
       - '.forgejo/workflows/nix-cache.yml'
       - 'nix/**'
+      - 'foxrun/cmd/**'
+      - 'foxrun/go.mod'
+      - 'foxrun/internal/**'
+      - 'foxrun/web/src/**'
+      - 'foxrun/web/tsconfig.json'
       - 'packetfox/cmd/**'
       - 'packetfox/go.mod'
       - 'packetfox/go.sum'

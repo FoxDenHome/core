@@ -27,15 +27,37 @@ in
 pkgs.stdenvNoCC.mkDerivation {
   name = "doridian-website";
   version = "1.0.0";
-  src = ./files;
 
-  unpackPhase = ''
-    cp -r "$src" ./files
+  # The page itself, and fox.run (the game in the rainbow) from foxrun/web.
+  src = lib.fileset.toSource {
+    root = ../../..;
+    fileset = lib.fileset.unions [
+      ./files
+      ../../../foxrun/web/src
+      ../../../foxrun/web/tsconfig.json
+    ];
+  };
+
+  nativeBuildInputs = [
+    pkgs.esbuild
+    pkgs.typescript
+  ];
+
+  buildPhase = ''
+    runHook preBuild
+    export HOME="$TMPDIR"
+    tsc -p foxrun/web
+    esbuild foxrun/web/src/main.ts --bundle --format=iife --target=es2022 \
+      --minify --sourcemap --outfile=runner.js
+    runHook postBuild
   '';
 
   installPhase = ''
+    runHook preInstall
     mkdir -p $out
     cp ${pkgs.writers.writeText "geofeed" geofeedText} $out/geofeed.csv
-    cp -r ./files/* $out/
+    cp -r nix/packages/doridian-website/files/* $out/
+    cp runner.js runner.js.map $out/
+    runHook postInstall
   '';
 }

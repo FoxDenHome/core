@@ -12,6 +12,7 @@ Monorepo controlling the FoxDen homelab. Four independent subprojects, all drive
 - `cdn/` — Stateless reconciler (plain Python, stdlib only) for the Fastly CDN service (`cdn.foxden.network`, `foxden.network`, `www.foxden.network`): VCL, the `static/` files it serves, domains and TLS subscription.
 - `vpn/` — Go WireGuard client daemon/tray (`foxden-vpnd`), self-service portal and expose edge. See `vpn/README.md` for the design. Packaged into nix as `nix/packages/foxden-vpn`.
 - `ntpd/` — Go NTP server (`foxden-ntpd`, standard library only) for the UniFi console, which only has an NTP client. It hands out the console's clock on every VLAN's gateway address after checking it against tinytime. Packaged into nix as `nix/packages/foxden-ntpd`, deployed by `unifi.py apply --only apps`.
+- `foxrun/` — fox.run, the runner game hidden in the rainbow on doridian.net: the game in TypeScript (`web/`, built into `nix/packages/doridian-website` by tsc + esbuild) and its multiplayer relay (Go, standard library only, `nix/packages/foxrun-relay`, run beside the website behind its nginx at `/relay/`). See `foxrun/README.md`.
 - `dotfiles/` — doridian's dotfiles (fish config and functions, git, ssh, tmux, screen, wezterm, terraform). Packaged as `nix/packages/foxden-dotfiles` and linked into `/home/doridian` by home-manager on every host (`nix/modules/nixos/users/doridian.nix`); workstations get the endpoint gitconfig (`foxDen.dotfiles.endpoint`). On servers doridian comes from Kanidm, so the module declares a disabled `users.users.doridian` that only feeds home-manager the uid and home.
 - `packetfox/` — PacketFox (`pfox`, https://pfox.foxden.network): captures on UniFi APs and NixOS hosts (`pfox-agent`) at once and follows packets across them, in a Wireshark-like UI backed by `sharkd` (its RouterOS source captured on the MikroTik routers, which are gone). See `packetfox/README.md`. Packaged into nix as `nix/packages/packetfox`.
 
@@ -45,6 +46,10 @@ python3 -m unittest                                # tests
 make            # go build ./cmd/... into bin/
 make test       # go vet + go test
 go test ./internal/<pkg> -run <TestName>
+
+# fox.run (run from foxrun/; needs tsc and esbuild: nix shell nixpkgs#typescript nixpkgs#esbuild)
+make test       # tsc + go vet + go test
+make dev        # site + relay on http://localhost:8090
 
 # NTP server (run from ntpd/)
 make test       # go vet + go test
