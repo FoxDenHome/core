@@ -158,7 +158,8 @@ from `http://mailer.foxden.network:9002/dkim.json`.
   records flattened to the target's addresses, family zones left to public
   DNS, getflix and cghmn forwarders. UniFi's NS records are its forwarders
   (one per server), so nix's NS records are skipped. There's no NXDOMAIN, so the PlayStation domains the routers blackholed are blocked by
-  an Internal → External domain policy instead. The console refuses
+  an Internal → External domain policy instead. It rejects rather than drops, so
+  clients (the PS4) fail fast instead of waiting out a timeout. The console refuses
   wildcards ("Invalid Hostname"), so the one in nix (`*.tunnel.f0x.es`) is
   skipped with a warning and resolves through public DNS.
 - **Reservations.** Keyed by MAC and named after nix. Reservations nix

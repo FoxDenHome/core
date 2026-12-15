@@ -143,7 +143,7 @@ class TestPolicyBody(unittest.TestCase):
     def test_domains(self) -> None:
         body = firewall.policy_body(firewall.EXTRA[0], ZONES)
         assert isinstance(body, dict)
-        self.assertEqual(body["action"], "BLOCK")
+        self.assertEqual(body["action"], "REJECT")
         self.assertFalse(body["create_allow_respond"])
         self.assertEqual(body["destination"]["zone_id"], "ze")
         self.assertEqual(body["destination"]["matching_target"], "WEB")

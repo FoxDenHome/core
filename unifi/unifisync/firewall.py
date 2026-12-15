@@ -281,7 +281,9 @@ DESTINATION_ZONES = (zones.INTERNAL, zones.VPN)
 EXTRA = [
     Rule(
         family=BOTH,
-        action="BLOCK",
+        # Reject, not drop: consoles (PS4) wait out a timeout on every
+        # silently dropped connection instead of failing fast
+        action="REJECT",
         destination_zone=zones.EXTERNAL,
         domains=tuple(BLOCKED_DOMAINS),
         comments=("blocked domains",),
