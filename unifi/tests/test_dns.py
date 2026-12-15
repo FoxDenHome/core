@@ -137,17 +137,46 @@ class TestPlan(unittest.TestCase):
         self.assertIn("host.foxden.network", names)
         self.assertNotIn("old.foxden.network", names)
 
-    def test_wildcard_skipped(self) -> None:
-        # The console refuses *.<name> (StaticDnsRecordInvalidParameters)
+    def test_wildcard_cname_flattened(self) -> None:
+        # The console takes *.<name> only on A and AAAA records
+        wanted, warnings = dns.desired(
+            dns_json(
+                {
+                    "f0x.es": [
+                        rec("tunnel", "A", "10.2.11.43", zone="f0x.es"),
+                        rec("tunnel", "AAAA", "fd2c:f4cb:63be:2::b2b", zone="f0x.es"),
+                        rec("*.tunnel", "CNAME", "tunnel.f0x.es.", zone="f0x.es"),
+                        rec("*.blocked", "A", "0.0.0.0", zone="f0x.es"),
+                    ]
+                }
+            )
+        )
+        wild = {
+            (b["record_type"], b["value"])
+            for b in wanted.values()
+            if b["key"] == "*.tunnel.f0x.es"
+        }
+        self.assertEqual(wild, {("A", "10.2.11.43"), ("AAAA", "fd2c:f4cb:63be:2::b2b")})
+        self.assertIn("A *.blocked.f0x.es 0.0.0.0", wanted)
+        self.assertEqual(warnings, [])
+
+    def test_wildcard_without_local_target_skipped(self) -> None:
         client = FakeClient()
         data = dns_json(
-            {"f0x.es": [rec("*.tunnel", "CNAME", "tunnel.f0x.es.", zone="f0x.es")]}
+            {
+                "f0x.es": [
+                    rec("*.tunnel", "CNAME", "elsewhere.example.", zone="f0x.es"),
+                    rec("*.tunnel", "TXT", "hi", zone="f0x.es"),
+                ]
+            }
         )
         result = dns.plan(client, data)  # type: ignore[arg-type]
         self.assertFalse(
             [c for c in result.changes if c.body and c.body["key"].startswith("*.")]
         )
-        self.assertTrue(any("*.tunnel.f0x.es" in w for w in result.warnings))
+        self.assertEqual(
+            sum("*.tunnel.f0x.es" in w for w in result.warnings), 2, result.warnings
+        )
 
 
 if __name__ == "__main__":

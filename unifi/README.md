@@ -159,9 +159,10 @@ from `http://mailer.foxden.network:9002/dkim.json`.
   DNS, getflix and cghmn forwarders. UniFi's NS records are its forwarders
   (one per server), so nix's NS records are skipped. There's no NXDOMAIN, so the
   PlayStation domains the routers blackholed are blocked by content filtering
-  instead (below). The console refuses
-  wildcards ("Invalid Hostname"), so the one in nix (`*.tunnel.f0x.es`) is
-  skipped with a warning and resolves through public DNS.
+  instead (below). The console takes a wildcard name (`*.<name>`) only on A
+  and AAAA records ("Invalid Hostname" on every other type), so wildcard
+  CNAMEs (`*.tunnel.f0x.es`) are flattened to their target's local addresses,
+  like ALIAS records.
 - **Blocked domains.** The PlayStation domains the routers answered NXDOMAIN
   for are a content filtering rule (CyberSecure "Content Filtering",
   `unifisync/contentfilter.py`) on the retro network only. The console then

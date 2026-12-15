@@ -5,9 +5,13 @@ UniFi has A, AAAA, CNAME, MX, TXT and SRV records. Its NS records are
 per-domain forwarders (the UI calls them "Forward Domain"), so nix's NS
 records are skipped and FORWARDERS below become NS records. No PTR (the
 gateway answers those for its DHCP clients itself), no NXDOMAIN (the domains
-the routers blackholed are blocked by contentfilter.py instead), no wildcards (the
-console refuses *.<name> as an invalid hostname, so those are skipped with a
-warning and resolve through public DNS).
+the routers blackholed are blocked by contentfilter.py instead). Only A and
+AAAA records take a wildcard key (*.<name>, which dnsmasq gets as
+address=/*.<name>/<ip>, like the console's own *.devices.wifiman.me); the
+console refuses it on every other type ("Invalid Hostname"). So wildcard
+CNAMEs, like ALIAS records, are flattened to their target's local addresses,
+and other wildcards are skipped with a warning (they resolve through public
+DNS).
 
 The console answers only the record types it has for a name and forwards the
 rest to public DNS. A name with an A but no AAAA here whose public record is a
@@ -88,13 +92,12 @@ def records_for(
     """static-dns bodies for one nix record, or why it has none"""
     rtype = record["type"].upper()
     domain = _fqdn(record, zone)
-    if domain.startswith("*."):
-        return f"wildcard {domain} has no UniFi equivalent"
+    wildcard = domain.startswith("*.")
     ttl = int(record.get("ttl") or 3600)
     value = str(record.get("value") or "")
     if rtype in ("A", "AAAA"):
         return [_record(rtype, domain, value, ttl)]
-    if rtype == "ALIAS":
+    if rtype == "ALIAS" or (wildcard and rtype == "CNAME"):
         target = _strip(value)
         out = [
             _record(family, domain, v, ttl)
@@ -103,7 +106,11 @@ def records_for(
         ]
         if out:
             return out
+        if wildcard:
+            return f"wildcard {rtype} {domain}: {target} has no local A/AAAA"
         rtype = "CNAME"
+    if wildcard:
+        return f"wildcard {rtype} {domain} has no UniFi equivalent"
     if rtype == "CNAME":
         return [_record("CNAME", domain, _strip(value), ttl)]
     if rtype == "MX":
