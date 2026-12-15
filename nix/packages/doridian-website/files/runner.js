@@ -28,6 +28,18 @@
   const DASH_T = 0.28;
   const DASH_BOOST = 520;
   const DASH_CD = 0.55; // between dashes
+  // Wings: flap to climb, through gaps in firewall pylons, at a fixed speed.
+  const WING_G = 1700;
+  const FLAP_V = 640;
+  const WING_FALL = 900;
+  const PYLON_W = 56;
+  // Ball: momentum only. No running, just rolling, and jumping.
+  const BALL_G = 2300; // gravity along the track
+  const BALL_FRIC = 40;
+  const BALL_LOSS = BALL_FRIC / BALL_G; // height of momentum lost per unit rolled
+  const BALL_SAFE = 70; // the least height of momentum the track leaves the ball
+  const BALL_STALL = 60;
+  const BALL_R = 21;
   const STEP = 1 / 120;
   const DS = 6; // track sample spacing
   const HB_W = 40;
@@ -66,6 +78,30 @@
     c.width = Math.max(1, Math.ceil(w));
     c.height = Math.max(1, Math.ceil(h));
     return c;
+  };
+  // Seeds: the track is generated from a seed, so a run can be played again.
+  const SEED_CHARS = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const randomSeed = () => Array.from({ length: 6 }, () => SEED_CHARS[Math.floor(Math.random() * SEED_CHARS.length)]).join('');
+  const normSeed = (s) =>
+    String(s || '')
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, '')
+      .slice(0, 16);
+  const hashSeed = (str) => {
+    let h = 1779033703 ^ str.length;
+    for (let i = 0; i < str.length; i++) {
+      h = Math.imul(h ^ str.charCodeAt(i), 3432918353);
+      h = (h << 13) | (h >>> 19);
+    }
+    h = Math.imul(h ^ (h >>> 16), 2246822507);
+    h = Math.imul(h ^ (h >>> 13), 3266489909);
+    return (h ^ (h >>> 16)) >>> 0;
+  };
+  const mulberry32 = (a) => () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
   const cruiseAt = (run) => 650 + 850 * (1 - Math.exp(-Math.max(0, run) / 150000));
   const bpmFor = (cruise) => Math.round(128 + ((cruise - 650) / 850) * 50);
@@ -517,6 +553,22 @@
       const t = this.ac.currentTime;
       [0, 2, 4, 7].forEach((i, k) => this.bell(PENTA[i] + 12, t + k * 0.07, 0.07));
     }
+    flap() {
+      if (!this.ok()) return;
+      this.noiseHit(this.ac.currentTime, { type: 'bandpass', freq: 1400, freqTo: 350, q: 1.2, peak: 0.22, dur: 0.14, dest: this.sfx });
+      this.sweep(330, 520, 0.09, 0.03, 'triangle');
+    }
+    power() {
+      if (!this.ok()) return;
+      const t = this.ac.currentTime;
+      [0, 2, 4, 5, 7, 9].forEach((i, k) => this.bell(PENTA[i], t + k * 0.05, 0.08));
+      this.noiseHit(t, { type: 'bandpass', freq: 800, freqTo: 7000, q: 1.5, peak: 0.2, dur: 0.35, dest: this.sfx });
+    }
+    powerEnd() {
+      if (!this.ok()) return;
+      const t = this.ac.currentTime;
+      [7, 4, 2].forEach((i, k) => this.bell(PENTA[i], t + k * 0.06, 0.06));
+    }
     setMuted(m) {
       this.muted = m;
       if (!this.ac) return;
@@ -711,6 +763,13 @@
       this.res = 1; // render resolution, lowered if frames come too slowly
       this.ivs = [];
       this.perfSkip = 1;
+      this.pinned = null; // a seed the player chose, used for every run until cleared
+      this.retrySeed = null;
+      this.seed = '';
+      this.rng = Math.random; // only the title screen's flat track uses this
+      this.hits = []; // buttons drawn by the HUD: { id, x0, y0, x1, y1 }
+      this.hitDown = null;
+      this.seedInput = null;
 
       this.resize();
       this.reset();
@@ -743,6 +802,7 @@
     close() {
       if (this.closing) return;
       this.closing = true;
+      this.closeSeed(false);
       this.sound.close();
       window.removeEventListener('resize', this.onResize);
       window.removeEventListener('keydown', this.onKeyDown, true);
@@ -813,6 +873,8 @@
       this.arc(2400, 0);
       this.crystals = [];
       this.walls = [];
+      this.pylons = []; // wings sections: firewall columns, solid from y0 down to y1
+      this.powers = []; // power-ups: { kind, x0, y0, x1, v, voidY, taken }
       this.lastWallX = -Infinity;
       this.particles = [];
       this.trail = [];
@@ -841,6 +903,10 @@
         held: false,
         squash: 0,
         inLoop: false,
+        mode: null, // 'wings' or 'ball' while a power-up lasts
+        zone: null, // the power-up behind the mode
+        flapT: 0,
+        roll: 0,
       };
       this.startX = 0;
       this.cruise = cruiseAt(0);
@@ -866,16 +932,83 @@
       this.stateT = 0;
     }
 
+    // The title screen runs on flat track only: cut it a fixed distance ahead of
+    // the fox, and generate everything after from the seed, so a seed always
+    // plays the same however long the title screen was up.
     begin() {
+      this.seed = this.retrySeed || this.pinned || randomSeed();
+      this.retrySeed = null;
+      this.rng = mulberry32(hashSeed(this.seed));
+      const p = this.p;
+      const pc = p.ground;
+      const cut = Math.ceil((p.s + 900) / DS);
+      if (pc.n - 1 < cut) this.arc((cut - (pc.n - 1)) * DS, 0, false, pc);
+      for (const k of ['xs', 'ys', 'as', 'loop']) pc[k].length = cut + 1;
+      pc.floor.length = cut + 1;
+      pc.h = 0;
+      this.pieces = [pc];
+      this.startX = pc.x1 - 900;
       this.setState('play');
-      this.startX = this.p.x;
       this.sound.revive(1);
     }
 
     restart() {
       this.reset();
       this.begin();
-      this.toast('reconnected');
+      this.toast(`reconnected · seed ${this.seed}`);
+    }
+
+    retry() {
+      this.retrySeed = this.seed;
+      this.restart();
+    }
+
+    // A text box over the canvas to type a seed into.
+    openSeed() {
+      if (this.seedInput || (this.state !== 'ready' && this.state !== 'dead')) return;
+      const el = (this.seedInput = document.createElement('input'));
+      el.type = 'text';
+      el.maxLength = 16;
+      el.value = this.pinned || (this.state === 'dead' ? this.seed : '');
+      el.placeholder = 'random';
+      el.spellcheck = false;
+      el.autocomplete = 'off';
+      el.setAttribute('autocapitalize', 'characters');
+      el.setAttribute('aria-label', 'seed (empty for random)');
+      Object.assign(el.style, {
+        position: 'fixed',
+        left: '50%',
+        top: '50%',
+        transform: 'translate(-50%, -50%)',
+        zIndex: '2147483002',
+        font: `bold 24px ${FONT}`,
+        color: '#ffd6ff',
+        background: 'rgba(5,0,12,0.94)',
+        border: '2px solid #ff5cf4',
+        borderRadius: '6px',
+        padding: '10px 16px',
+        width: '11em',
+        textAlign: 'center',
+        textTransform: 'uppercase',
+        outline: 'none',
+        boxShadow: '0 0 18px rgba(255,60,240,0.6)',
+      });
+      el.addEventListener('blur', () => this.closeSeed(true));
+      document.body.appendChild(el);
+      el.focus();
+      el.select();
+    }
+
+    closeSeed(commit) {
+      const el = this.seedInput;
+      if (!el) return;
+      this.seedInput = null;
+      const v = normSeed(el.value);
+      el.remove();
+      if (!commit || this.closing) return;
+      this.pinned = v || null;
+      if (this.state === 'dead') this.restart();
+      else this.toast(v ? `seed ${v}` : 'random seeds');
     }
 
     pause(on) {
@@ -908,7 +1041,7 @@
     releaseJump() {
       const p = this.p;
       p.held = false;
-      if (!p.ground && p.vy < -JUMP_CUT && p.dashT <= 0) p.vy = -JUMP_CUT;
+      if (!p.ground && !p.mode && p.vy < -JUMP_CUT && p.dashT <= 0) p.vy = -JUMP_CUT;
     }
 
     pressDash() {
@@ -916,7 +1049,9 @@
       if (this.state === 'ready') this.begin();
       if (this.state !== 'play') return this.pressJump();
       const p = this.p;
-      if (p.dashT > 0 || !p.dashReady || p.dashCd > 0) return;
+      // No dash with a power-up: with wings it flaps, as a ball it does nothing.
+      if (p.mode === 'wings') return this.pressJump();
+      if (p.mode || p.dashT > 0 || !p.dashReady || p.dashCd > 0) return;
       p.dashT = DASH_T;
       p.dashCd = DASH_CD;
       if (p.ground) p.v = Math.min(MAX_V, Math.max(p.v, this.cruise) + DASH_BOOST);
@@ -931,10 +1066,21 @@
     }
 
     keyDown(e) {
+      if (this.seedInput) {
+        // Typing a seed: only Enter and Escape are ours.
+        if (e.key === 'Enter' || e.key === 'Escape') {
+          this.closeSeed(e.key === 'Enter');
+          e.preventDefault();
+        }
+        e.stopPropagation();
+        return;
+      }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
       let handled = true;
       if (k === 'Escape') this.close();
+      else if (k === 's' && (this.state === 'ready' || this.state === 'dead')) this.openSeed();
+      else if (k === 'r' && this.state === 'dead' && this.stateT > 0.7) this.retry();
       else if (k === ' ' || k === 'ArrowUp' || k === 'w' || k === 'z' || k === 'k') {
         if (!e.repeat) this.pressJump();
       } else if (k === 'Shift' || k === 'x' || k === 'ArrowRight' || k === 'd' || k === 'j') {
@@ -953,6 +1099,7 @@
     }
 
     keyUp(e) {
+      if (this.seedInput) return;
       const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
       if (k === ' ' || k === 'ArrowUp' || k === 'w' || k === 'z' || k === 'k') {
         this.releaseJump();
@@ -960,10 +1107,19 @@
       }
     }
 
+    hitAt(x, y) {
+      const h = this.hits.find((b) => x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1);
+      return h ? h.id : null;
+    }
+
     pointerDown(e) {
       e.preventDefault();
       const x = e.clientX;
       const y = e.clientY;
+      if (this.seedInput) return this.closeSeed(true);
+      // HUD buttons act on release (a text box can only take focus then on phones).
+      this.hitDown = this.hitAt(x, y);
+      if (this.hitDown) return;
       if (x > this.W - 56 && y < 56) return this.close();
       if (x > this.W - 112 && x <= this.W - 56 && y < 56) {
         this.sound.setMuted(!this.sound.muted);
@@ -978,6 +1134,15 @@
     }
 
     pointerUp(e) {
+      const down = this.hitDown;
+      this.hitDown = null;
+      if (down) {
+        if (e.type === 'pointerup' && this.hitAt(e.clientX, e.clientY) === down) {
+          if (down === 'seed') this.openSeed();
+          else if (down === 'retry' && this.state === 'dead') this.retry();
+        }
+        return;
+      }
       if (e.pointerType !== 'mouse' || e.button === 0) this.releaseJump();
     }
 
@@ -1050,14 +1215,14 @@
       const pc = this.cur;
       const run = pc.x1 - this.startX;
       const y = pc.y1;
-      if (this.state === 'ready') {
-        if (Math.random() < 0.4) return this.fFlat(rand(300, 600), false);
-        return this.fHill(rand(700, 1000), rand(0.12, 0.25) * (Math.random() < 0.5 ? 1 : -1), false);
-      }
+      // The title screen's track: flat, so begin() can cut it anywhere.
+      if (this.state === 'ready') return this.arc(600, 0);
       const d = 1 - Math.exp(-run / 60000);
       const last = this.lastFeature;
-      const big = last === 'loop' || last === 'loop2' || last === 'ramp' || last === 'gap' || last === 'cave' || last === 'fork';
+      const big = ['loop', 'loop2', 'ramp', 'gap', 'cave', 'fork', 'wings', 'ball'].includes(last);
       let opts = [
+        ['wings', run > 5000 && !big && y < 450 && y > -150 ? 0.45 : 0],
+        ['ball', run > 3500 && !big && y < 350 && y > -250 ? 0.55 : 0],
         ['cave', run > 3000 && !big ? 0.6 : 0],
         ['fork', run > 4500 && !big && y < 420 && y > -250 ? 0.6 : 0],
         ['flat', 0.8],
@@ -1074,7 +1239,7 @@
       ];
       if (y > 650) opts = [['up', 1], ['ramp', 1]];
       else if (y < -350) opts = [['down', 1], ['drop', 1]];
-      let r = Math.random() * opts.reduce((a, o) => a + o[1], 0);
+      let r = this.rng() * opts.reduce((a, o) => a + o[1], 0);
       let f = opts[0][0];
       for (const [name, w] of opts) {
         if ((r -= w) <= 0) {
@@ -1083,23 +1248,23 @@
         }
       }
       this.lastFeature = f;
-      const sign = Math.random() < 0.5 ? 1 : -1;
+      const sign = this.rng() < 0.5 ? 1 : -1;
       switch (f) {
         case 'flat':
-          return this.fFlat(rand(400, 900), true);
+          return this.fFlat(this.rand(400, 900), true);
         case 'hill':
-          return this.fHill(rand(450, 900), rand(0.35, 0.65), true);
+          return this.fHill(this.rand(450, 900), this.rand(0.35, 0.65), true);
         case 'valley':
-          return this.fHill(rand(450, 900), -rand(0.35, 0.7), true);
+          return this.fHill(this.rand(450, 900), -this.rand(0.35, 0.7), true);
         case 'waves':
-          for (let k = 2 + Math.floor(Math.random() * 3); k > 0; k--) this.fHill(rand(260, 360), rand(0.3, 0.45) * sign, true);
+          for (let k = 2 + Math.floor(this.rng() * 3); k > 0; k--) this.fHill(this.rand(260, 360), this.rand(0.3, 0.45) * sign, true);
           return;
         case 'down':
-          return this.fSlope(rand(600, 1100), rand(0.35, 0.6), 1);
+          return this.fSlope(this.rand(600, 1100), this.rand(0.35, 0.6), 1);
         case 'up':
-          return this.fSlope(rand(500, 900), rand(0.3, 0.5), -1);
+          return this.fSlope(this.rand(500, 900), this.rand(0.3, 0.5), -1);
         case 'drop':
-          return this.fSlope(rand(400, 600), rand(0.8, 1.0), 1);
+          return this.fSlope(this.rand(400, 600), this.rand(0.8, 1.0), 1);
         case 'loop':
           return this.fLoop(1);
         case 'loop2':
@@ -1112,7 +1277,23 @@
           return this.fCave(d);
         case 'fork':
           return this.fFork(d);
+        case 'wings':
+          return this.fWings(d);
+        case 'ball':
+          return this.fBall(d);
       }
+    }
+
+    // The seeded generator: everything that shapes the track draws from it.
+    rand(a, b) {
+      return a + this.rng() * (b - a);
+    }
+
+    // Pick a name from [name, weight] pairs.
+    choose(opts) {
+      let r = this.rng() * opts.reduce((a, o) => a + o[1], 0);
+      for (const [name, w] of opts) if ((r -= w) <= 0) return name;
+      return opts[0][0];
     }
 
     run(x) {
@@ -1137,12 +1318,12 @@
       this.arc(L, 0);
       const run = this.run(pc.x1);
       const d = 1 - Math.exp(-run / 60000);
-      const pt = pc.at(s0 + L * rand(0.45, 0.6));
-      if (hazards && L >= 500 && run > 2500 && Math.random() < 0.3 + 0.4 * d && this.wallRoom(pt.x)) {
-        const h = rand(60, 85);
+      const pt = pc.at(s0 + L * this.rand(0.45, 0.6));
+      if (hazards && L >= 500 && run > 2500 && this.rng() < 0.3 + 0.4 * d && this.wallRoom(pt.x)) {
+        const h = this.rand(60, 85);
         this.addWall(pt.x, pt.y, h);
         for (let k = -2; k <= 2; k++) this.crystals.push({ x: pt.x + k * 45, y: pt.y - h - 45 + Math.abs(k) * 18, i: this.crystalN++ });
-      } else if (Math.random() < 0.5) this.surfCrystals(pc, s0 + 60, s0 + L - 40, 55, 38);
+      } else if (this.rng() < 0.5) this.surfCrystals(pc, s0 + 60, s0 + L - 40, 55, 38);
     }
 
     fHill(L, alpha, crystals) {
@@ -1152,18 +1333,18 @@
       this.arc(L / 2, 2 * alpha);
       this.arc(L / 4, -alpha);
       pc.h = 0;
-      if (crystals && Math.random() < 0.6) this.surfCrystals(pc, s0 + 30, pc.len - 30, 55, 38);
+      if (crystals && this.rng() < 0.6) this.surfCrystals(pc, s0 + 30, pc.len - 30, 55, 38);
     }
 
     fSlope(L, alpha, dir) {
       const pc = this.cur;
       const s0 = pc.len;
-      if (dir < 0 && Math.random() < 0.6) this.addBoost(pc, s0);
+      if (dir < 0 && this.rng() < 0.6) this.addBoost(pc, s0);
       this.arc(L / 4, alpha * dir);
       this.arc(L / 2, 0);
       this.arc(L / 4, -alpha * dir);
       pc.h = 0;
-      if (Math.random() < 0.5) this.surfCrystals(pc, s0 + 40, pc.len - 40, 60, 40);
+      if (this.rng() < 0.5) this.surfCrystals(pc, s0 + 40, pc.len - 40, 60, 40);
     }
 
     fLoop(count) {
@@ -1171,7 +1352,7 @@
       this.addBoost(pc, pc.len + 30);
       this.arc(240, 0);
       for (let k = 0; k < count; k++) {
-        const R = rand(130, 185);
+        const R = this.rand(130, 185);
         const s0 = pc.len;
         const i0 = pc.n - 1;
         this.arc(TAU * R, -TAU, true);
@@ -1188,7 +1369,7 @@
       const pc = this.cur;
       this.addBoost(pc, pc.len + 30);
       this.arc(220, 0);
-      const beta = rand(0.45, 0.8);
+      const beta = this.rand(0.45, 0.8);
       this.arc(180, -beta);
       const boost = pc.boosts[pc.boosts.length - 1];
       // Hold boost speed up to the lip, even if a crest throws us past the pad.
@@ -1199,7 +1380,7 @@
       const apexH = (vy0 * vy0) / (2 * G);
       const x0 = pc.x1;
       const y0 = pc.y1;
-      let dY = rand(-0.4 * apexH, 260);
+      let dY = this.rand(-0.4 * apexH, 260);
       if (y0 + dY > 650) dY = 650 - y0;
       if (y0 + dY < -350) dY = -350 - y0;
       dY = Math.max(dY, -0.6 * apexH);
@@ -1221,9 +1402,9 @@
       const x0 = pc.x1;
       const v = cruiseAt(this.run(x0));
       const hMax = (JUMP_V * JUMP_V) / (2 * G);
-      const dY = clamp(rand(-0.6 * hMax, 170), -350 - y, 650 - y);
+      const dY = clamp(this.rand(-0.6 * hMax, 170), -350 - y, 650 - y);
       const t = JUMP_V / G + Math.sqrt((2 * Math.max(0, hMax + dY)) / G);
-      const gap = lerp(0.3, 0.55 + 0.3 * d, Math.random()) * v * t;
+      const gap = lerp(0.3, 0.55 + 0.3 * d, this.rng()) * v * t;
       const takeoff = x0 - v * 0.08;
       for (let tt = 0.06; tt < t; tt += 0.07) {
         const cy = y - (JUMP_V * tt - (G * tt * tt) / 2) - HB_H / 2;
@@ -1262,24 +1443,24 @@
       this.arc(mouth, 0);
       const s0 = pc.len;
       const flats = [];
-      const sign = Math.random() < 0.5 ? 1 : -1;
-      for (let L = rand(1400, 2400); L > 0; ) {
-        if (Math.random() < 0.5) {
-          const l = rand(350, 550);
+      const sign = this.rng() < 0.5 ? 1 : -1;
+      for (let L = this.rand(1400, 2400); L > 0; ) {
+        if (this.rng() < 0.5) {
+          const l = this.rand(350, 550);
           flats.push([pc.len, l]);
           this.arc(l, 0);
           L -= l;
         } else {
-          const l = rand(600, 850);
-          this.fHill(l, rand(0.08, 0.18) * (Math.random() < 0.5 ? sign : -sign), false);
+          const l = this.rand(600, 850);
+          this.fHill(l, this.rand(0.08, 0.18) * (this.rng() < 0.5 ? sign : -sign), false);
           L -= l;
         }
       }
       const s1 = pc.len;
       this.arc(mouth, 0);
       // The roof hangs `C` above the floor, wobbling a little, and lifts away at the mouths.
-      const C = rand(165, 200);
-      const ph = rand(0, TAU);
+      const C = this.rand(165, 200);
+      const ph = this.rand(0, TAU);
       const xs = [];
       const ys = [];
       for (let s = sA; s <= pc.len; s += DS * 4) {
@@ -1295,7 +1476,7 @@
       this.roofs.push(roof);
       const gates = this.run(pc.at(s0).x) > 2500;
       for (const [s, l] of flats) {
-        if (gates && Math.random() < 0.3 + 0.4 * d && this.gate(pc, s + l * rand(0.45, 0.6), roof)) {
+        if (gates && this.rng() < 0.3 + 0.4 * d && this.gate(pc, s + l * this.rand(0.45, 0.6), roof)) {
           this.surfCrystals(pc, s + 40, s + l * 0.35, 45, 38);
         } else this.surfCrystals(pc, s + 40, s + l - 40, 55, 38);
       }
@@ -1317,14 +1498,14 @@
       };
       dip(1);
       const sLow = pc.len;
-      this.arc(rand(1100, 1800), 0);
+      this.arc(this.rand(1100, 1800), 0);
       const sRise = pc.len;
       dip(-1);
       this.arc(200, 0);
 
       // The upper path: a slab whose underside stays clear of the low road's runner.
       const T = 46;
-      const top = y - rand(70, 100);
+      const top = y - this.rand(70, 100);
       const need = top + T + HB_H + 28;
       let sa = sF;
       while (pc.at(sa).y < need) sa += DS;
@@ -1349,7 +1530,195 @@
       this.surfCrystals(slab, 80, slab.len - 60, 55, 38);
       // The low road: a firewall gate to dash through, or a few crystals.
       const lowMid = (sLow + sRise) / 2;
-      if (!(Math.random() < 0.4 + 0.4 * d && this.gate(pc, lowMid, roof))) this.surfCrystals(pc, sLow + 80, sRise - 80, 140, 38);
+      if (!(this.rng() < 0.4 + 0.4 * d && this.gate(pc, lowMid, roof))) this.surfCrystals(pc, sLow + 80, sRise - 80, 140, 38);
+    }
+
+    // Wings: a power-up on a runway that ends at a cliff. Beyond it, no ground,
+    // only firewall pylons standing up from the void and hanging from a ceiling,
+    // with a gap in each to flap through, then a platform to land on.
+    fWings(d) {
+      const pc = this.cur;
+      this.arc(560, 0);
+      const y = pc.y1;
+      const pick = pc.at(pc.len - 320);
+      const v = 560 + 180 * d; // flying speed, fixed: the gaps are timed for it
+      const gapH = lerp(310, 240, d);
+      const step = v / 620;
+      const n = 6 + Math.floor(this.rng() * 3 + d * 4);
+      const gates = [];
+      let x = pc.x1 + v * 1.1;
+      let c = y - 110;
+      for (let k = 0; k < n; k++) {
+        if (k) c = clamp(c + this.rand(-1, 1) * (110 + 90 * d), y - 380, y + 200);
+        gates.push({ x, c });
+        x += this.rand(430, 540) * step;
+      }
+      const lastG = gates[n - 1];
+      const landX = lastG.x + PYLON_W + this.rand(240, 320) * step;
+      const landY = clamp(lastG.c + gapH / 2 + 50, -300, 640);
+
+      // The ceiling: high over the runway, down over the pylons, and up again over the landing.
+      const kx = [pick.x - 300];
+      const ky = [y - 560];
+      gates.forEach((g, i) => {
+        const near = gates.slice(Math.max(0, i - 1), i + 2).map((o) => o.c);
+        kx.push(g.x + PYLON_W / 2);
+        ky.push(Math.min(...near) - gapH / 2 - 170);
+      });
+      kx.push(landX + 150);
+      ky.push(landY - 560);
+      const xs = [];
+      const ys = [];
+      for (let i = 0; i < kx.length - 1; i++) {
+        for (let xx = kx[i]; xx < kx[i + 1]; xx += 24) {
+          const t = (xx - kx[i]) / (kx[i + 1] - kx[i]);
+          xs.push(xx);
+          ys.push(lerp(ky[i], ky[i + 1], (1 - Math.cos(Math.PI * t)) / 2));
+        }
+      }
+      xs.push(kx[kx.length - 1]);
+      ys.push(ky[ky.length - 1]);
+      const roof = new Roof(xs, ys, null);
+      this.roofs.push(roof);
+
+      gates.forEach((g, i) => {
+        this.pylons.push({ x: g.x, w: PYLON_W, y0: roof.at(g.x + PYLON_W / 2) - 30, y1: g.c - gapH / 2, end: 1 });
+        this.pylons.push({ x: g.x, w: PYLON_W, y0: g.c + gapH / 2, y1: g.c + gapH / 2 + 1800, end: 0 });
+        this.crystals.push({ x: g.x + PYLON_W / 2, y: g.c, i: this.crystalN++ });
+        const o = gates[i + 1];
+        if (o) this.crystals.push({ x: (g.x + o.x + PYLON_W) / 2, y: (g.c + o.c) / 2, i: this.crystalN++ });
+      });
+
+      this.newPiece(landX, landY);
+      this.arc(1000, 0);
+      const lowest = Math.max(y, landY, ...gates.map((g) => g.c + gapH / 2));
+      this.powers.push({ kind: 'wings', x0: pick.x, y0: pick.y, x1: landX + 260, v, voidY: lowest + 450, taken: false });
+      this.surfCrystals(this.cur, 300, 700, 55, 38);
+    }
+
+    // Ball: a power-up, then a run of track built for momentum. The generator
+    // keeps the ball's energy (as the height it could still roll up, less
+    // friction) and never asks it to climb higher than that.
+    fBall(d) {
+      const pc = this.cur;
+      this.arc(460, 0);
+      const pick = pc.at(pc.len - 320);
+      const v0 = Math.max(1000, cruiseAt(this.run(pick.x)) * 1.1);
+      // Where the ball would come to rest: the track must stay BALL_SAFE below it.
+      let eY = pick.y - (v0 * v0) / (2 * BALL_G) + 320 * BALL_LOSS;
+      const room = () => this.cur.y1 - eY - BALL_SAFE;
+      const roll = (L) => (eY += L * BALL_LOSS);
+      // Cap the design speed: the ball tops out at MAX_V.
+      const cap = () => (eY = Math.max(eY, this.cur.y1 - (2100 * 2100) / (2 * BALL_G)));
+      // Height of a hill (fHill) of length L and slope a, and of a slope (fSlope).
+      const hillH = (L, a) => ((L / 2) * (1 - Math.cos(a))) / a;
+      const slopeH = (L, a) => ((L / 2) * (1 - Math.cos(a))) / a + (L / 2) * Math.sin(a);
+      const solve = (f, L, h, max) => {
+        let lo = 0.01;
+        let hi = max;
+        for (let k = 0; k < 30; k++) {
+          const m = (lo + hi) / 2;
+          if (f(L, m) < h) lo = m;
+          else hi = m;
+        }
+        return lo;
+      };
+      const slope = (L, a, dir) => {
+        const c = this.cur;
+        const s0 = c.len;
+        this.arc(L / 4, a * dir);
+        this.arc(L / 2, 0);
+        this.arc(L / 4, -a * dir);
+        c.h = 0;
+        this.surfCrystals(c, s0 + 40, c.len - 40, 60, 40);
+        roll(L);
+      };
+
+      let last = '';
+      const n = 5 + Math.floor(this.rng() * 3 + d * 3);
+      for (let k = 0; k <= n; k++) {
+        const y = this.cur.y1;
+        const r = room();
+        // Start with a drop to get rolling.
+        const f =
+          k === 0 && y < 350
+            ? 'drop'
+            : this.choose([
+                ['drop', y < 350 ? 1.2 : 0],
+                ['hump', r > 90 ? 1.6 : 0],
+                ['climb', r > 150 && y > -200 ? 0.8 : 0],
+                ['dip', 0.9],
+                ['gap', last !== 'gap' && y < 520 ? 1.0 : 0],
+                ['hurdle', last !== 'hurdle' ? 0.6 + d : 0],
+                ['boost', r < 170 ? 3 : 0.15],
+              ]);
+        last = f;
+        if (f === 'drop') {
+          const L = this.rand(500, 800);
+          const h = Math.min(this.rand(150, 300), 600 - y);
+          slope(L, solve(slopeH, L, h, 0.9), 1);
+        } else if (f === 'climb') {
+          const L = this.rand(600, 900);
+          slope(L, solve(slopeH, L, Math.min(this.rand(0.35, 0.55) * r, 280, y + 300), 0.7), -1);
+        } else if (f === 'hump' || f === 'dip') {
+          const L = this.rand(500, 800);
+          const a = f === 'hump' ? solve(hillH, L, Math.min(this.rand(0.35, 0.6) * r, 220), 0.75) : -this.rand(0.3, 0.6);
+          this.fHill(L, a, this.rng() < 0.7);
+          roll(L);
+        } else if (f === 'gap') {
+          // Lands lower, never higher: the fall's height is lost, the speed kept.
+          // The runway is long enough to come down from a crest and jump.
+          const c = this.cur;
+          const v = Math.sqrt(2 * BALL_G * Math.max(0, y - eY));
+          const run = Math.max(260, v * 0.75);
+          this.arc(run, 0);
+          roll(run);
+          const x0 = c.x1;
+          const hMax = (JUMP_V * JUMP_V) / (2 * G);
+          const dY = Math.min(this.rand(0, 160), 620 - y);
+          const t = JUMP_V / G + Math.sqrt((2 * (hMax + dY)) / G);
+          const gap = Math.max(160, this.rand(0.3, 0.5) * v * t);
+          for (let tt = 0.06; tt < t; tt += 0.06) {
+            const cy = y - (JUMP_V * tt - (G * tt * tt) / 2) - HB_H / 2;
+            if (tt > JUMP_V / G && cy > y + dY - HB_H / 2 - 10) break;
+            this.crystals.push({ x: x0 + v * tt, y: cy, i: this.crystalN++ });
+          }
+          this.newPiece(x0 + gap, y + dY);
+          this.arc(400, 0);
+          eY += dY;
+          roll(400);
+        } else if (f === 'hurdle') {
+          // A low firewall to hop: no dash to smash it.
+          const c = this.cur;
+          const v = Math.sqrt(2 * BALL_G * Math.max(0, y - eY));
+          const lead = Math.max(260, v * 0.75);
+          const L = lead + this.rand(250, 350);
+          const s0 = c.len;
+          this.arc(L, 0);
+          roll(L);
+          const pt = c.at(s0 + lead);
+          if (this.wallRoom(pt.x)) {
+            const h = this.rand(40, 55);
+            this.addWall(pt.x, pt.y, h);
+            for (let q = -2; q <= 2; q++) this.crystals.push({ x: pt.x + q * 55, y: pt.y - h - 60 + Math.abs(q) * 20, i: this.crystalN++ });
+          }
+        } else {
+          // Far enough along to be rolling again after a crest: pads only work on the ground.
+          const c = this.cur;
+          const v = Math.sqrt(2 * BALL_G * Math.max(0, y - eY));
+          const lead = Math.max(200, v * 0.75);
+          const vB = Math.max(v, this.rand(1200, 1500));
+          c.boosts.push({ s: c.len + lead, v: vB });
+          this.arc(lead + 200, 0);
+          eY = Math.min(eY, y - (vB * vB) / (2 * BALL_G));
+          roll(lead + 200);
+        }
+        cap();
+      }
+      this.arc(300, 0);
+      const end = this.cur.x1;
+      this.arc(300, 0);
+      this.powers.push({ kind: 'ball', x0: pick.x, y0: pick.y, x1: end, v: v0, taken: false });
     }
 
     // --- simulation
@@ -1418,6 +1787,8 @@
       this.roofs = this.roofs.filter((r) => r.x1 >= cut);
       this.crystals = this.crystals.filter((c) => keep(c) && !c.taken);
       this.walls = this.walls.filter(keep);
+      this.pylons = this.pylons.filter((o) => o.x + o.w > cut);
+      this.powers = this.powers.filter((z) => z.x1 > cut);
     }
 
     updatePlayer(dt) {
@@ -1433,22 +1804,31 @@
       this.dashWas = avail;
       this.dashFlash = Math.max(0, this.dashFlash - dt);
       p.squash = Math.max(0, p.squash - dt * 5);
+      p.flapT = Math.max(0, p.flapT - dt);
+      const mode = p.mode;
       const dashing = p.dashT > 0;
       if (dashing) p.dashT -= dt;
 
       if (p.ground) {
         const pc = p.ground;
         let pt = pc.at(p.s);
-        p.v += G_SLOPE * Math.sin(pt.a) * dt;
-        if (p.v < this.cruise) p.v += ACCEL * dt;
-        else p.v -= (p.v - this.cruise) * DRAG * dt;
+        if (mode === 'ball') {
+          // Rolling: no legs to run with, only the slope and a little friction.
+          p.v += (BALL_G * Math.sin(pt.a) - BALL_FRIC) * dt;
+        } else {
+          p.v += G_SLOPE * Math.sin(pt.a) * dt;
+          if (p.v < this.cruise) p.v += ACCEL * dt;
+          else p.v -= (p.v - this.cruise) * DRAG * dt;
+        }
         for (const z of pc.zones) if (p.s >= z.s0 && p.s <= z.s1) p.v = Math.max(p.v, z.v);
+        if (mode === 'wings') p.v = p.zone.v;
         if (pt.loop) {
           p.v = Math.max(p.v, LOOP_MIN);
           if (!p.inLoop) this.sound.whoosh();
         }
         p.inLoop = pt.loop;
-        p.v = clamp(p.v, 150, MAX_V);
+        p.v = clamp(p.v, mode === 'ball' ? 0 : 150, MAX_V);
+        if (mode === 'ball' && p.v < BALL_STALL) return this.die('ran out of momentum');
         const s0 = p.s;
         p.s += p.v * dt;
         for (const b of pc.boosts) {
@@ -1472,14 +1852,22 @@
           p.rot = pt.a;
           // Too fast for a crest: the ground falls away and we fly.
           const k = pc.curv(p.s);
-          if (!pt.loop && k > 0 && p.v * p.v * k > G * Math.cos(pt.a)) this.leaveGround(pt.a);
+          // A ball hugs the track harder: it rolls over most crests.
+          if (!pt.loop && k > 0 && p.v * p.v * k > G * Math.cos(pt.a) * (mode === 'ball' ? 4 : 1)) this.leaveGround(pt.a);
         }
         p.phase += (dt * p.v) / 125;
+        p.roll += (dt * p.v) / BALL_R;
       } else {
         p.inLoop = false;
-        if (dashing) p.vy = Math.min(p.vy, 0) * 0.5;
-        else p.vy = Math.min(p.vy + G * dt, 2000);
-        if (p.vx < this.cruise * 0.75) p.vx += 500 * dt;
+        if (mode === 'wings') {
+          p.vy = Math.min(p.vy + WING_G * dt, WING_FALL);
+          p.vx = p.zone.v;
+        } else {
+          if (dashing) p.vy = Math.min(p.vy, 0) * 0.5;
+          else p.vy = Math.min(p.vy + G * dt, 2000);
+          if (!mode && p.vx < this.cruise * 0.75) p.vx += 500 * dt;
+        }
+        p.roll += (dt * p.vx) / BALL_R;
         p.x += p.vx * dt;
         p.y += p.vy * dt;
         const target = clamp(Math.atan2(p.vy, p.vx) * 0.5, -0.5, 0.7);
@@ -1488,6 +1876,10 @@
         if (this.airCollide(prevX, prevY)) return;
         if (!p.ground) this.ceiling();
       }
+
+      // Power-ups reach from the void to the sky: crossing one's line takes it.
+      for (const z of this.powers) if (!z.taken && prevX < z.x0 && p.x >= z.x0) this.powerUp(z);
+      if (p.mode && p.x >= p.zone.x1) this.powerDown();
 
       if (p.buffer > 0 && this.tryJump()) p.buffer = 0;
 
@@ -1506,6 +1898,10 @@
           }
           this.toast('firewall bypassed +50');
         } else return this.die('blocked by a firewall');
+      }
+      for (const o of this.pylons) {
+        if (right - 4 < o.x || left + 4 > o.x + o.w || p.y - 4 < o.y0 || p.y - HB_H + 4 > o.y1) continue;
+        return this.die('fried by a firewall');
       }
 
       const cx = p.x + Math.sin(p.rot) * 20;
@@ -1530,9 +1926,50 @@
     }
 
     voidY(x) {
+      for (const z of this.powers) if (z.voidY && x >= z.x0 && x <= z.x1) return z.voidY;
       let m = -Infinity;
       for (const pc of this.pieces) if (pc.x1 > x - 2500 && pc.x0 < x + 2500) m = Math.max(m, pc.maxY);
       return (m === -Infinity ? 700 : m) + 700;
+    }
+
+    powerUp(z) {
+      const p = this.p;
+      z.taken = true;
+      p.mode = z.kind;
+      p.zone = z;
+      p.dashT = 0;
+      if (z.kind === 'wings') {
+        if (p.ground) p.v = z.v;
+        else p.vx = z.v;
+        p.jumps = 0;
+        this.toast('wings! tap to flap');
+      } else {
+        // Rolled up with a shove: from here on, momentum is all there is.
+        if (p.ground) p.v = Math.max(p.v, z.v);
+        else p.vx = Math.max(p.vx, z.v);
+        this.toast('ball! keep your momentum');
+      }
+      this.flash = 0.5;
+      this.sound.power();
+      this.bonus += 25;
+      for (let i = 0; i < 36; i++) {
+        const a = rand(0, TAU);
+        const s = rand(120, 480);
+        this.particle(p.x, p.y - 20, Math.cos(a) * s, Math.sin(a) * s, 0.7, z.kind === 'wings' ? '#bff0ff' : '#ffa64d', 4);
+      }
+    }
+
+    powerDown() {
+      const p = this.p;
+      const was = p.mode;
+      p.mode = null;
+      p.zone = null;
+      // One jump left to sort out the landing.
+      if (!p.ground) p.jumps = 1;
+      this.sound.powerEnd();
+      for (let i = 0; i < 20; i++) {
+        this.particle(p.x + rand(-20, 20), p.y - rand(0, 40), rand(-200, 200), rand(-250, 50), 0.6, was === 'wings' ? '#ffffff' : '#ffa64d', 4, 900);
+      }
     }
 
     leaveGround(a) {
@@ -1607,7 +2044,10 @@
       p.x = pt.x;
       p.y = pt.y;
       p.rot = pt.a;
-      p.v = clamp(p.vx * Math.cos(pt.a) + p.vy * Math.sin(pt.a), 200, MAX_V);
+      p.v = p.vx * Math.cos(pt.a) + p.vy * Math.sin(pt.a);
+      // A ball bounces its way into the roll: it keeps most of the speed a runner would lose.
+      if (p.mode === 'ball') p.v = Math.max(p.v, 0) + 0.85 * (Math.hypot(p.vx, p.vy) - Math.max(p.v, 0));
+      p.v = clamp(p.v, 200, MAX_V);
       p.jumps = 0;
       p.dashReady = true;
       p.coyote = COYOTE;
@@ -1619,6 +2059,7 @@
 
     tryJump() {
       const p = this.p;
+      if (p.mode === 'wings') return this.flap();
       if (p.ground || p.coyote > 0) {
         if (p.ground) {
           const a = p.ground.at(p.s).a;
@@ -1629,6 +2070,9 @@
         } else p.vy = Math.min(p.vy, 0) - JUMP_V;
         p.jumps = 1;
         this.sound.jump(false);
+      } else if (p.mode === 'ball') {
+        // A ball only jumps off the ground.
+        return false;
       } else if (p.jumps === 0) {
         p.vy = Math.min(p.vy, 0) - JUMP_V;
         p.jumps = 1;
@@ -1645,6 +2089,22 @@
       p.coyote = 0;
       p.dashT = 0;
       if (!p.held) p.vy = Math.max(p.vy, -JUMP_CUT * 1.5);
+      return true;
+    }
+
+    flap() {
+      const p = this.p;
+      if (p.ground) {
+        const a = p.ground.at(p.s).a;
+        p.vx = p.v * Math.cos(a);
+        p.ground = null;
+        p.airPh = 0;
+      }
+      p.vy = -FLAP_V;
+      p.flapT = 0.22;
+      p.coyote = 0;
+      this.sound.flap();
+      for (let i = 0; i < 6; i++) this.particle(p.x - 10 + rand(-12, 12), p.y - 30, rand(-220, -60), rand(80, 260), 0.45, i % 2 ? '#ffffff' : '#bff0ff', 3, 600);
       return true;
     }
 
@@ -2139,7 +2599,7 @@
 
       // Shade the inside of tunnels.
       for (const r of this.roofs) {
-        if (r.x0 > right || r.x1 < left) continue;
+        if (!r.under || r.x0 > right || r.x1 < left) continue;
         const { xs, ys } = r;
         if (r.fade) {
           const g = ctx.createLinearGradient(r.x0, 0, r.x1, 0);
@@ -2189,6 +2649,15 @@
         ctx.globalAlpha = 1;
       }
 
+      for (const o of this.pylons) {
+        if (o.x > right || o.x + o.w < left) continue;
+        this.drawPylon(o, top, bottom);
+      }
+      for (const z of this.powers) {
+        if (z.taken || z.x0 > right + 60 || z.x0 < left - 60) continue;
+        this.drawPower(z, top);
+      }
+
       for (const c of this.crystals) {
         if (c.x > right || c.x < left) continue;
         const col = this.flagColor(c.i);
@@ -2230,6 +2699,155 @@
       ctx.restore();
     }
 
+    // A firewall pylon, cut to what is on screen. `end` says which end faces the gap.
+    drawPylon(o, top, bottom) {
+      const { ctx, t } = this;
+      const y0 = Math.max(o.y0, top - 20);
+      const y1 = Math.min(o.y1, bottom + 20);
+      if (y1 <= y0) return;
+      ctx.fillStyle = 'rgba(255,42,109,0.16)';
+      ctx.fillRect(o.x - 6, y0, o.w + 12, y1 - y0);
+      ctx.fillStyle = 'rgba(40,0,30,0.9)';
+      ctx.fillRect(o.x, y0, o.w, y1 - y0);
+      ctx.strokeStyle = '#ff2a6d';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(o.x, y0);
+      ctx.lineTo(o.x, y1);
+      ctx.moveTo(o.x + o.w, y0);
+      ctx.lineTo(o.x + o.w, y1);
+      ctx.stroke();
+      // Crackling bands near the gap, and a lip across it.
+      const gy = o.end ? o.y1 : o.y0;
+      const dir = o.end ? -1 : 1;
+      ctx.fillStyle = 'rgba(255,170,60,0.8)';
+      for (let k = 1; k < 9; k++) {
+        const y = gy + dir * k * 10;
+        if (y < y0 || y > y1) continue;
+        ctx.globalAlpha = (0.3 + 0.35 * (1 + Math.sin(t * 20 + k * 0.9 + o.x))) * (1 - k / 10);
+        ctx.fillRect(o.x + 5, y, o.w - 10, 2.5);
+      }
+      ctx.globalAlpha = 1;
+      if (gy >= top - 20 && gy <= bottom + 20) {
+        ctx.fillStyle = '#ff2a6d';
+        ctx.fillRect(o.x - 7, o.end ? gy - 12 : gy, o.w + 14, 12);
+        ctx.fillStyle = 'rgba(255,200,220,0.9)';
+        ctx.fillRect(o.x - 7, o.end ? gy - 3 : gy, o.w + 14, 3);
+      }
+    }
+
+    // A power-up: a beam of light from the ground up, with its icon floating in it.
+    drawPower(z, top) {
+      const { ctx, t } = this;
+      const col = z.kind === 'wings' ? '#5bcefa' : '#ffa64d';
+      const g = ctx.createLinearGradient(0, z.y0, 0, Math.max(top, z.y0 - 900));
+      g.addColorStop(0, rgba(col, 0.45));
+      g.addColorStop(1, rgba(col, 0));
+      ctx.fillStyle = g;
+      ctx.fillRect(z.x0 - 22, Math.max(top, z.y0 - 900), 44, z.y0 - Math.max(top, z.y0 - 900));
+      ctx.fillStyle = rgba(col, 0.9);
+      ctx.fillRect(z.x0 - 1.5, Math.max(top, z.y0 - 900), 3, z.y0 - Math.max(top, z.y0 - 900));
+      const cy = z.y0 - 90 + Math.sin(t * 3) * 8;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.fillStyle = rgba(col, 0.25 + 0.1 * Math.sin(t * 6));
+      ctx.beginPath();
+      ctx.arc(z.x0, cy, 34, 0, TAU);
+      ctx.fill();
+      ctx.restore();
+      ctx.save();
+      ctx.translate(z.x0, cy);
+      if (z.kind === 'wings') {
+        ctx.translate(6, 10);
+        ctx.scale(-0.8, 0.8);
+        this.drawWing(0.3 + 0.25 * Math.sin(t * 7), '#ffffff', '#5bcefa');
+        ctx.scale(-1, 1);
+        ctx.translate(16, 0);
+        this.drawWing(0.3 + 0.25 * Math.sin(t * 7), '#ffffff', '#5bcefa');
+      } else {
+        this.drawCurl(17, t * 4);
+      }
+      ctx.restore();
+    }
+
+    // A wing with its root at (0, 0), reaching back and up; `ang` raises it.
+    drawWing(ang, fill, edge) {
+      const { ctx } = this;
+      ctx.save();
+      ctx.rotate(ang);
+      ctx.beginPath();
+      ctx.moveTo(0, -2);
+      ctx.quadraticCurveTo(-10, -18, -30, -24);
+      ctx.quadraticCurveTo(-42, -26, -48, -21);
+      ctx.lineTo(-37, -14);
+      ctx.lineTo(-42, -8);
+      ctx.lineTo(-28, -8);
+      ctx.lineTo(-31, -1);
+      ctx.lineTo(-17, -3);
+      ctx.lineTo(-15, 4);
+      ctx.closePath();
+      ctx.fillStyle = fill;
+      ctx.globalAlpha *= 0.9;
+      ctx.fill();
+      ctx.strokeStyle = edge;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-6, -6);
+      ctx.quadraticCurveTo(-20, -14, -38, -19);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // The fox curled up, centred on (0, 0) and turned by `spin`.
+    drawCurl(r, spin) {
+      const { ctx } = this;
+      ctx.save();
+      ctx.rotate(spin);
+      const fills = this.ballFills || (this.ballFills = {});
+      if (!fills[r]) {
+        fills[r] = ctx.createRadialGradient(-r * 0.35, -r * 0.35, 1, 0, 0, r);
+        fills[r].addColorStop(0, '#ffb565');
+        fills[r].addColorStop(1, '#d9561a');
+      }
+      ctx.fillStyle = fills[r];
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, TAU);
+      ctx.fill();
+      // Ears poking out.
+      ctx.fillStyle = '#c2551a';
+      for (const a of [-0.5, -0.1]) {
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(a - 0.2) * r * 0.9, Math.sin(a - 0.2) * r * 0.9);
+        ctx.lineTo(Math.cos(a) * r * 1.35, Math.sin(a) * r * 1.35);
+        ctx.lineTo(Math.cos(a + 0.2) * r * 0.9, Math.sin(a + 0.2) * r * 0.9);
+        ctx.fill();
+      }
+      // The tail wrapped around, white tip and all.
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = '#f2781f';
+      ctx.lineWidth = r * 0.42;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.62, 0.9, 3.6);
+      ctx.stroke();
+      ctx.strokeStyle = '#fff3e6';
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.62, 3.0, 3.6);
+      ctx.stroke();
+      // A cyber stripe and a closed eye.
+      ctx.strokeStyle = 'rgba(91,206,250,0.9)';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.88, 4.2, 5.4);
+      ctx.stroke();
+      ctx.strokeStyle = '#1c0705';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(r * 0.25, -r * 0.05, r * 0.18, 0.2, Math.PI - 0.2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     dashAvail() {
       const p = this.p;
       return p.dashT <= 0 && p.dashCd <= 0 && p.dashReady;
@@ -2240,6 +2858,26 @@
     drawDashMeter() {
       const { ctx } = this;
       const p = this.p;
+      if (p.mode) {
+        // With a power-up the bar shows how much of it is left; as a ball it
+        // turns red when the momentum runs low.
+        const z = p.zone;
+        const w = 46;
+        const x = p.x - w / 2;
+        const y = p.y - (p.mode === 'ball' ? 66 : 84);
+        const fill = clamp((z.x1 - p.x) / (z.x1 - z.x0), 0, 1);
+        const low = p.mode === 'ball' && p.ground && p.v < 380;
+        ctx.save();
+        ctx.fillStyle = 'rgba(5,0,12,0.7)';
+        ctx.fillRect(x - 2, y - 2, w + 4, 10);
+        ctx.fillStyle = low ? (Math.sin(this.t * 30) > 0 ? '#ff2a6d' : '#ffb000') : p.mode === 'wings' ? '#bff0ff' : '#ffa64d';
+        ctx.fillRect(x, y, w * fill, 6);
+        ctx.strokeStyle = low ? '#ff2a6d' : 'rgba(255,255,255,0.7)';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(x - 2, y - 2, w + 4, 10);
+        ctx.restore();
+        return;
+      }
       const locked = !p.dashReady && p.dashCd <= 0;
       const charging = p.dashCd > 0;
       const flash = this.dashFlash;
@@ -2270,8 +2908,9 @@
     // front end is always hidden under the body, whatever the tail is doing.
     trailRoot() {
       const p = this.p;
-      const lx = -6 * 1.1;
-      const ly = -28 * 1.1;
+      const ball = p.mode === 'ball';
+      const lx = ball ? 0 : -6 * 1.1;
+      const ly = ball ? -BALL_R : -28 * 1.1;
       const c = Math.cos(p.rot);
       const s = Math.sin(p.rot);
       return { x: p.x + c * lx - s * ly, y: p.y + s * lx + c * ly };
@@ -2378,6 +3017,13 @@
       ctx.globalAlpha = alpha;
       ctx.translate(x, y);
       ctx.rotate(rot);
+      if (p.mode === 'ball') {
+        ctx.translate(0, -BALL_R * (1 - 0.15 * sq));
+        ctx.scale(1 + 0.15 * sq, 1 - 0.15 * sq);
+        this.drawCurl(BALL_R, p.roll);
+        ctx.restore();
+        return;
+      }
       ctx.scale(1.1 * stretch * (1 + 0.12 * sq), (1.1 * (1 - 0.2 * sq)) / Math.sqrt(stretch));
 
       const hip = { x: -15 + 4 * g, y: -27 - 1.5 * g + bob };
@@ -2428,6 +3074,17 @@
         const paw = dir(hock, a + 0.1 - fold * 0.2, 7);
         seg([{ x: hip.x, y: hip.y - 3 }, knee, hock, paw], [15, 4.5, 4], near ? ['#ee7420', '#2a0d08', '#2a0d08'] : ['#a8461a', '#1a0605', '#1a0605']);
       };
+
+      // Wings: a downstroke on every flap, a slow beat while gliding, folded on the ground.
+      const wings = p.mode === 'wings';
+      const root = { x: (hip.x + sh.x) / 2 + 3, y: Math.min(hip.y, sh.y) - 9 };
+      const wingAng = !wings ? 0 : p.flapT > 0 ? 0.5 - 1.25 * Math.sin((1 - p.flapT / 0.22) * Math.PI) : air ? 0.35 + 0.12 * Math.sin(this.t * 5) : 0.05;
+      if (wings) {
+        ctx.save();
+        ctx.translate(root.x + 4, root.y - 1);
+        this.drawWing(wingAng + 0.18, '#9fdcf5', '#2851a9');
+        ctx.restore();
+      }
 
       back(ph + 0.09, false);
       front(ph + 0.09, false);
@@ -2503,6 +3160,12 @@
 
       back(ph, true);
       front(ph, true);
+      if (wings) {
+        ctx.save();
+        ctx.translate(root.x, root.y);
+        this.drawWing(wingAng, '#ffffff', '#5bcefa');
+        ctx.restore();
+      }
 
       // Neck and head.
       const hb = air ? -1 : Math.sin(TAU * ph + 1) * 1.6;
@@ -2643,9 +3306,33 @@
       ctx.drawImage(e.c, x - e.dx, y - e.h / 2, e.w, e.h);
     }
 
+    // A row of buttons centred on (cx, y): [id, label] pairs, tappable or clicked.
+    buttons(list, cx, y, size) {
+      const { ctx } = this;
+      ctx.font = `normal ${size}px ${FONT}`;
+      const pad = size * 0.9;
+      const gap = size;
+      const ws = list.map(([, label]) => ctx.measureText(label).width + pad * 2);
+      const h = size * 2.1;
+      let x = cx - (ws.reduce((a, b) => a + b, 0) + gap * (list.length - 1)) / 2;
+      list.forEach(([id, label], i) => {
+        const w = ws[i];
+        const hot = this.hitDown === id;
+        ctx.fillStyle = hot ? 'rgba(255,60,240,0.35)' : 'rgba(40,0,70,0.65)';
+        ctx.fillRect(x, y - h / 2, w, h);
+        ctx.strokeStyle = 'rgba(255,92,244,0.75)';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(x, y - h / 2, w, h);
+        this.text(label, x + w / 2, y, size, { weight: 'normal', color: '#ffd6ff', glow: 'transparent' });
+        this.hits.push({ id, x0: x, y0: y - h / 2, x1: x + w, y1: y + h / 2 });
+        x += w + gap;
+      });
+    }
+
     drawHud() {
       const { ctx, W, H } = this;
       const u = clamp(Math.min(W / 900, H / 600), 0.6, 1.4);
+      this.hits.length = 0;
       ctx.save();
 
       ctx.strokeStyle = 'rgba(255,200,255,0.75)';
@@ -2660,13 +3347,14 @@
 
       if (this.state !== 'ready') {
         this.text(this.score.toLocaleString('en-US'), 24, 34 * u, 30 * u, { align: 'left' });
-        const m = Math.floor(this.run(this.p.x) / 60);
+        const m = Math.max(0, Math.floor(this.run(this.p.x) / 60));
         this.text(`${m} m  ·  ◆ ${this.got}  ·  ${Math.round(this.speed / 10)} Mb/s`, 24, 68 * u, 15 * u, { align: 'left', weight: 'normal', color: 'rgba(255,214,255,0.8)' });
         if (this.combo > 1 && this.t - this.lastPick < 0.9) {
           const mult = Math.min(8, 1 + Math.floor(this.combo / 5));
           this.text(`combo ${this.combo}${mult > 1 ? `  ×${mult}` : ''}`, 24, 94 * u, 15 * u, { align: 'left', weight: 'normal', flag: [0, 160 * u] });
         }
         this.text(`stage ${this.stage} · ${this.sound.bpm || bpmFor(this.cruise)} bpm`, W - 126, 29, 13, { align: 'right', weight: 'normal', color: 'rgba(255,214,255,0.6)', glow: 'transparent' });
+        this.text(`seed ${this.seed}`, W - 126, 47, 13, { align: 'right', weight: 'normal', color: 'rgba(255,214,255,0.45)', glow: 'transparent' });
       }
 
       const cx = W / 2;
@@ -2680,16 +3368,19 @@
           'shift / x / right-click / tap right side — dash: speed burst, smashes firewalls',
           'hit the boost pads, ride the loops, fly off the ramps',
           'at a fork, jump for the high road or run the tunnel below',
+          'wings: flap through the pylons  ·  ball: no running, only momentum',
           `every ${FLAG_EVERY} crystals the flag changes ♥`,
           'm — music    p — pause    esc — back to the site',
         ];
         hint.forEach((h, i) => this.text(h, cx, H * 0.2 + (92 + i * 24) * u, 14 * u, { weight: 'normal', color: 'rgba(255,214,255,0.8)', glow: 'transparent' }));
         ctx.globalAlpha = a * (0.6 + 0.4 * Math.sin(this.t * 4));
-        this.text('jump to start', cx, H * 0.2 + 254 * u, 20 * u);
+        this.text('jump to start', cx, H * 0.2 + 278 * u, 20 * u);
         if (this.best > 0) {
           ctx.globalAlpha = a * 0.7;
-          this.text(`best ${this.best.toLocaleString('en-US')}`, cx, H * 0.2 + 284 * u, 14 * u, { weight: 'normal' });
+          this.text(`best ${this.best.toLocaleString('en-US')}`, cx, H * 0.2 + 308 * u, 14 * u, { weight: 'normal' });
         }
+        ctx.globalAlpha = a;
+        if (!this.seedInput) this.buttons([['seed', `seed: ${this.pinned || 'random'}  ✎ (s)`]], cx, H * 0.2 + 346 * u, 14 * u);
         ctx.globalAlpha = 1;
       } else if (this.state === 'dead') {
         const a = Math.min(1, this.stateT * 2);
@@ -2700,9 +3391,22 @@
         this.text(this.why || '', cx, H * 0.32 + 40 * u, 16 * u, { weight: 'normal', color: 'rgba(255,214,255,0.8)', glow: 'transparent' });
         this.text(this.score.toLocaleString('en-US'), cx, H * 0.32 + 96 * u, 40 * u, { flag: [-100 * u, 100 * u] });
         this.text(this.newBest ? '★ new best ★' : `best ${this.best.toLocaleString('en-US')}`, cx, H * 0.32 + 136 * u, 16 * u, { weight: 'normal' });
+        this.text(`seed ${this.seed}`, cx, H * 0.32 + 162 * u, 14 * u, { weight: 'normal', color: 'rgba(255,214,255,0.8)', glow: 'transparent' });
         if (this.stateT > 0.7) {
+          if (!this.seedInput) {
+            this.buttons(
+              [
+                ['retry', `↻ retry ${this.seed} (r)`],
+                ['seed', '✎ set seed (s)'],
+              ],
+              cx,
+              H * 0.32 + 200 * u,
+              14 * u,
+            );
+          }
           ctx.globalAlpha = 0.6 + 0.4 * Math.sin(this.t * 4);
-          this.text('jump to reconnect  ·  esc to leave', cx, H * 0.32 + 180 * u, 16 * u, { weight: 'normal' });
+          const again = this.pinned ? `jump to run ${this.pinned} again` : 'jump for a new run';
+          this.text(`${again}  ·  esc to leave`, cx, H * 0.32 + 246 * u, 16 * u, { weight: 'normal' });
         }
         ctx.globalAlpha = 1;
       } else if (this.state === 'paused') {
