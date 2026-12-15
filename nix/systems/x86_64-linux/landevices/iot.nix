@@ -43,7 +43,7 @@
     {
       amp-living-room = mkHost "amp-living-room" "EC:F4:51:D0:8C:AF" 10;
       bambu-x1 = mkHost "bambu-x1" "08:FB:EA:02:64:96" 15;
-      ecoflow-delta-pro = mkHost "ecoflow-delta-pro" "4C:EB:D6:D6:3C:9C" 31;
+      ecoflow-delta-pro = mkHost "ecoflow-delta-pro" "4C:EB:D6:D6:3C:9C" 26;
       hue = mkHost "hue" "C4:29:96:B5:2B:8F" 1;
       hue-sync-box = mkHost "hue-sync-box" "C4:29:96:0B:9C:82" 18;
       nanoleaf-lines-wizzy = mkHost "nanoleaf-lines-wizzy" "80:8A:F7:03:55:58" 19;
