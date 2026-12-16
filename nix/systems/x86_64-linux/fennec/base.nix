@@ -11,8 +11,8 @@
   # restic via the backupmgr secret (config.json); /home is under /nix/persist
   foxDen.services.backupmgr.enable = config.lib.foxDen.sops.mkIfAvailable true;
 
-  # HomeAssistant can shut it down
-  foxDen.services.shutdownd.enable = true;
+  # HomeAssistant can shut it down (the VPN daemon's shutdownd feature)
+  foxDen.vpn.shutdownd = true;
 
   boot.initrd.luks.devices.primary.device = "/dev/disk/by-uuid/109b3c9d-376a-478b-95f0-aa2c1e77c673";
 

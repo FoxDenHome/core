@@ -40,8 +40,8 @@ type tray struct {
 	mQuit                         *systray.MenuItem
 	nets                          map[string]*systray.MenuItem
 	netOrder                      []string
-	mServices, mSvcPlaceholder    *systray.MenuItem
-	svcs                          map[string]*systray.MenuItem
+	mFeatures, mFeatPlaceholder   *systray.MenuItem
+	feats                         map[string]*systray.MenuItem
 
 	ui          *ui
 	krb         *kerberos // nil where unsupported
@@ -77,7 +77,7 @@ func Run(o Options) {
 		kanidmURL: o.KanidmURL,
 		args:      o.Args,
 		nets:      map[string]*systray.MenuItem{},
-		svcs:      map[string]*systray.MenuItem{},
+		feats:     map[string]*systray.MenuItem{},
 		ui:        newUI(),
 		poll:      make(chan struct{}, 1),
 	}
@@ -110,9 +110,9 @@ func (t *tray) onReady() {
 	// that was first shown without children into a submenu later.
 	t.mNetPlaceholder = t.mNetworks.AddSubMenuItem("Available once registered", "")
 	t.mNetPlaceholder.Disable()
-	t.mServices = systray.AddMenuItem("Services", "Extra FoxDen services this device runs and keeps up to date")
-	t.mSvcPlaceholder = t.mServices.AddSubMenuItem("Loading…", "") // see mNetPlaceholder
-	t.mSvcPlaceholder.Disable()
+	t.mFeatures = systray.AddMenuItem("Features", "Optional parts of FoxDen VPN to run on this device")
+	t.mFeatPlaceholder = t.mFeatures.AddSubMenuItem("Loading…", "") // see mNetPlaceholder
+	t.mFeatPlaceholder.Disable()
 	t.shares.menu() // with the Kerberos ticket in it
 	t.launcher.menu()
 	t.expose.menu() // with the published ports below it
@@ -269,13 +269,13 @@ func (t *tray) render(st *api.Status, err error) {
 		t.ui.title(t.mStatus, "VPN service not running")
 		t.ui.line(t.mDetail, "")
 		t.ui.line(t.mAddr, "")
-		for _, m := range []*systray.MenuItem{t.mEnabled, t.mSplit, t.mFull, t.mNetworks, t.mServices, t.mRegister, t.mDevice} {
+		for _, m := range []*systray.MenuItem{t.mEnabled, t.mSplit, t.mFull, t.mNetworks, t.mFeatures, t.mRegister, t.mDevice} {
 			t.ui.enable(m, false)
 		}
 		t.ui.setTooltip(appName + ": service not running")
 		return
 	}
-	for _, m := range []*systray.MenuItem{t.mEnabled, t.mSplit, t.mFull, t.mServices, t.mRegister, t.mDevice} {
+	for _, m := range []*systray.MenuItem{t.mEnabled, t.mSplit, t.mFull, t.mFeatures, t.mRegister, t.mDevice} {
 		t.ui.enable(m, true)
 	}
 	if t.refreshing.Load() {
@@ -295,7 +295,7 @@ func (t *tray) render(st *api.Status, err error) {
 	t.ui.check(t.mSplit, !full)
 	t.ui.check(t.mFull, full)
 	t.renderNetworks(st, full && st.Location != api.LocationLAN) // always split at home
-	t.renderServices(st)
+	t.renderFeatures(st)
 	t.launcher.render(st)
 
 	title, detail, icon := describe(st, t.refreshing.Load())
@@ -455,74 +455,74 @@ func (t *tray) renderNetworks(st *api.Status, full bool) {
 	}
 }
 
-// serviceTitle puts a service's state into its menu title.
-func serviceTitle(s api.Service) string {
+// featureTitle puts a feature's state into its menu title.
+func featureTitle(f api.Feature) string {
 	var state string
-	switch s.State {
-	case api.ServiceRunning:
-		state = s.Detail
-	case api.ServiceNotInstalled:
+	switch f.State {
+	case api.FeatureRunning:
+		state = "on"
+		if f.Detail != "" {
+			state += ", " + f.Detail
+		}
+	case api.FeatureOff:
 		state = "off"
-	case api.ServiceUnmanaged:
-		state = "installed manually, tick to manage"
-	case api.ServiceUnsupported:
-		state = s.Detail
-	case api.ServiceError:
-		state = "error: " + s.Detail
+	case api.FeatureError:
+		state = "error: " + f.Detail
 		if len(state) > 70 {
 			state = state[:69] + "…"
 		}
 	default:
-		state = "checking…"
+		state = "starting…"
 	}
-	return s.Name + " (" + state + ")"
+	return f.Name + " (" + state + ")"
 }
 
-func (t *tray) renderServices(st *api.Status) {
+func (t *tray) renderFeatures(st *api.Status) {
 	added := false
-	for _, s := range st.Services {
-		item, ok := t.svcs[s.Name]
+	for _, f := range st.Features {
+		item, ok := t.feats[f.Name]
 		if !ok {
-			name := s.Name
-			item = t.mServices.AddSubMenuItemCheckbox(name, s.Description, false)
-			t.svcs[name] = item
+			name := f.Name
+			item = t.mFeatures.AddSubMenuItemCheckbox(name, f.Description, false)
+			t.feats[name] = item
 			added = true
 			go func() {
 				for range item.ClickedCh {
-					t.toggleService(name)
+					t.toggleFeature(name)
 				}
 			}()
 		}
-		t.ui.title(item, serviceTitle(s))
-		t.ui.check(item, s.Wanted != nil && *s.Wanted)
-		t.ui.enable(item, s.State != api.ServiceUnsupported)
+		t.ui.title(item, featureTitle(f))
+		t.ui.check(item, f.Enabled)
 		t.ui.show(item, true)
 	}
-	t.ui.show(t.mSvcPlaceholder, len(st.Services) == 0)
+	// Builds without features (macOS) have no use for the menu
+	t.ui.show(t.mFeatures, len(st.Features) > 0)
+	t.ui.show(t.mFeatPlaceholder, len(st.Features) == 0)
 	if added {
-		relayout(t.mServices)
+		relayout(t.mFeatures)
 	}
 }
 
-func (t *tray) toggleService(name string) {
+func (t *tray) toggleFeature(name string) {
 	st := t.status()
 	if st == nil {
 		return
 	}
-	var svc *api.Service
-	for i := range st.Services {
-		if st.Services[i].Name == name {
-			svc = &st.Services[i]
+	var feat *api.Feature
+	for i := range st.Features {
+		if st.Features[i].Name == name {
+			feat = &st.Features[i]
 		}
 	}
-	if svc == nil {
+	if feat == nil {
 		return
 	}
-	enable := svc.Wanted == nil || !*svc.Wanted
-	if !enable && !ask(appName, "Remove "+name+" from this device?\n\n"+svc.Description, "Remove") {
+	enable := !feat.Enabled
+	if !enable && !ask(appName, "Turn off "+name+" on this device?\n\n"+feat.Description, "Turn Off") {
 		return
 	}
-	nst, err := t.client.Update(api.SettingsUpdate{Services: map[string]bool{name: enable}})
+	nst, err := t.client.Update(api.SettingsUpdate{Features: map[string]bool{name: enable}})
 	if err != nil {
 		notify(appName, err.Error())
 		return

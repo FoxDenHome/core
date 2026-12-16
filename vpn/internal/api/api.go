@@ -70,7 +70,7 @@ type Status struct {
 	RxBytes       int64     `json:"rx_bytes"`
 	TxBytes       int64     `json:"tx_bytes"`
 	Error         string    `json:"error,omitempty"`
-	Services      []Service `json:"services,omitempty"`
+	Features      []Feature `json:"features,omitempty"`
 	// PortalURL is where devices are registered and managed.
 	PortalURL string `json:"portal_url,omitempty"`
 	// Shares the owner may mount.
@@ -82,23 +82,19 @@ type Status struct {
 }
 
 const (
-	ServicePending      = "pending"
-	ServiceUnsupported  = "unsupported"
-	ServiceNotInstalled = "not-installed"
-	ServiceUnmanaged    = "unmanaged" // installed by hand, not touched
-	ServiceRunning      = "running"
-	ServiceError        = "error"
+	FeatureOff      = "off"
+	FeatureStarting = "starting"
+	FeatureRunning  = "running"
+	FeatureError    = "error"
 )
 
-// Service is an auxiliary service the daemon can install and keep updated.
-type Service struct {
+// Feature is an optional part of the daemon the user can switch on.
+type Feature struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
-	Version     string `json:"version,omitempty"`
-	// Wanted is nil while the service is unmanaged.
-	Wanted *bool  `json:"wanted,omitempty"`
-	State  string `json:"state"`
-	Detail string `json:"detail,omitempty"`
+	Enabled     bool   `json:"enabled"`
+	State       string `json:"state"`
+	Detail      string `json:"detail,omitempty"`
 }
 
 // EnrollStart is the key to register, from POST /v1/enroll/start.
@@ -172,8 +168,8 @@ type SettingsUpdate struct {
 	Enabled *bool           `json:"enabled,omitempty"`
 	Mode    *string         `json:"mode,omitempty"`
 	Network map[string]bool `json:"network,omitempty"`
-	// Services enables or disables (uninstalls) auxiliary services by name.
-	Services map[string]bool `json:"services,omitempty"`
+	// Features switches features on or off by name.
+	Features map[string]bool `json:"features,omitempty"`
 }
 
 type Client struct {

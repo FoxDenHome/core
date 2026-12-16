@@ -18,8 +18,10 @@ type Settings struct {
 	Enabled          bool     `json:"enabled"`
 	Mode             string   `json:"mode"`
 	DisabledNetworks []string `json:"disabled_networks"`
-	// Services the user enabled (true) or disabled (false); absent ones are
-	// left alone.
+	// Features the user switched on; absent ones are off.
+	Features map[string]bool `json:"features,omitempty"`
+	// Services is what older versions kept as Features, when they installed
+	// shutdownd as a separate service. It is only read, into Features.
 	Services map[string]bool `json:"services,omitempty"`
 }
 
@@ -65,6 +67,15 @@ func loadSettings(dir string) Settings {
 	if s.Mode != api.ModeFull {
 		s.Mode = api.ModeSplit
 	}
+	for name, on := range s.Services {
+		if _, ok := s.Features[name]; !ok {
+			if s.Features == nil {
+				s.Features = map[string]bool{}
+			}
+			s.Features[name] = on
+		}
+	}
+	s.Services = nil
 	return s
 }
 

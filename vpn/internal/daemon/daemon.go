@@ -11,6 +11,7 @@ import (
 	"maps"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"sync"
@@ -18,9 +19,9 @@ import (
 
 	"github.com/FoxDenHome/core/vpn/internal/api"
 	"github.com/FoxDenHome/core/vpn/internal/buildid"
+	"github.com/FoxDenHome/core/vpn/internal/features"
 	"github.com/FoxDenHome/core/vpn/internal/mounts"
 	"github.com/FoxDenHome/core/vpn/internal/provision"
-	"github.com/FoxDenHome/core/vpn/internal/services"
 	"github.com/FoxDenHome/core/vpn/internal/tunnel"
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 )
@@ -51,13 +52,18 @@ type Options struct {
 	// IdleTimeout is how long a split tunnel may sit without traffic before
 	// its session is torn down; traffic brings it back on demand.
 	IdleTimeout time.Duration
+	// MigrateLegacy turns off and removes services that features replace
+	// (the standalone shutdownd), switching the feature on if they were.
+	MigrateLegacy bool
+	// DefaultFeatures are on until the user switches them in the tray.
+	DefaultFeatures []string
 }
 
 type Daemon struct {
 	opts     Options
 	key      wgtypes.Key // guarded by mu: enrollment can replace it
 	tun      *tunnel.Tunnel
-	services *services.Manager
+	features *features.Manager
 	mounter  mounts.Mounter
 	wake     chan struct{}
 
@@ -111,13 +117,43 @@ func New(opts Options) (*Daemon, error) {
 	log.Printf("build %s, public key: %s", buildid.Self(), key.PublicKey())
 
 	settings := loadSettings(opts.StateDir)
-	svc := services.NewManager(opts.StateDir)
-	svc.SetWanted(settings.Services)
+	feat := features.NewManager(opts.StateDir)
+	// A feature replacing a service that was on is switched on, before it
+	// starts, so it does not fight the old service over its port.
+	var legacyOn []string
+	if opts.MigrateLegacy {
+		legacyOn = feat.MigrateLegacy(context.Background())
+		// where older versions cached the services they downloaded
+		if err := os.RemoveAll(filepath.Join(opts.StateDir, "services")); err != nil {
+			log.Printf("removing the old services cache: %v", err)
+		}
+	}
+	migrated := false
+	for _, name := range legacyOn {
+		if !settings.Features[name] {
+			if settings.Features == nil {
+				settings.Features = map[string]bool{}
+			}
+			settings.Features[name] = true
+			migrated = true
+		}
+	}
+	if migrated {
+		if err := saveSettings(opts.StateDir, settings); err != nil {
+			log.Printf("saving settings: %v", err)
+		}
+	}
+	for _, name := range opts.DefaultFeatures {
+		if !feat.Known(name) {
+			log.Printf("default feature %q is not in this build", name)
+		}
+	}
+	feat.SetEnabled(enabledFeatures(opts.DefaultFeatures, settings.Features))
 	return &Daemon{
 		opts:       opts,
 		key:        key,
 		tun:        tunnel.New(opts.Tunnel),
-		services:   svc,
+		features:   feat,
 		mounter:    mounts.New(),
 		wake:       make(chan struct{}, 1),
 		settings:   settings,
@@ -149,7 +185,7 @@ func (d *Daemon) poke() {
 
 func (d *Daemon) Run(ctx context.Context) error {
 	tunnel.CleanupStale(d.opts.Tunnel)
-	go d.services.Run(ctx)
+	go d.features.Run(ctx)
 	defer func() {
 		if err := d.tun.Close(); err != nil {
 			log.Printf("tearing down tunnel: %v", err)
@@ -441,7 +477,7 @@ func (d *Daemon) Status() api.Status {
 	defer d.mu.Unlock()
 
 	st := api.Status{
-		Services:     d.services.Status(),
+		Features:     d.features.Status(),
 		Build:        buildid.Self(),
 		Executable:   buildid.SelfPath(),
 		HomeNetworks: d.homeNets,
@@ -494,7 +530,7 @@ func (d *Daemon) Update(u api.SettingsUpdate) (api.Status, error) {
 	d.mu.Lock()
 	s := d.settings
 	s.DisabledNetworks = slices.Clone(s.DisabledNetworks)
-	s.Services = maps.Clone(s.Services)
+	s.Features = maps.Clone(s.Features)
 	if u.Enabled != nil {
 		s.Enabled = *u.Enabled
 	}
@@ -511,15 +547,15 @@ func (d *Daemon) Update(u api.SettingsUpdate) (api.Status, error) {
 			s.DisabledNetworks = append(s.DisabledNetworks, name)
 		}
 	}
-	for name, enabled := range u.Services {
-		if !services.Known(name) {
+	for name, enabled := range u.Features {
+		if !d.features.Known(name) {
 			d.mu.Unlock()
-			return api.Status{}, fmt.Errorf("unknown service %q", name)
+			return api.Status{}, fmt.Errorf("unknown feature %q", name)
 		}
-		if s.Services == nil {
-			s.Services = map[string]bool{}
+		if s.Features == nil {
+			s.Features = map[string]bool{}
 		}
-		s.Services[name] = enabled
+		s.Features[name] = enabled
 	}
 	slices.Sort(s.DisabledNetworks)
 	err := saveSettings(d.opts.StateDir, s)
@@ -530,11 +566,22 @@ func (d *Daemon) Update(u api.SettingsUpdate) (api.Status, error) {
 	if err != nil {
 		return api.Status{}, err
 	}
-	if u.Services != nil {
-		d.services.SetWanted(s.Services)
+	if u.Features != nil {
+		d.features.SetEnabled(enabledFeatures(d.opts.DefaultFeatures, s.Features))
 	}
 	d.poke()
 	return d.Status(), nil
+}
+
+// enabledFeatures is which features are on: the defaults, then what the user
+// switched (saved settings win, so switching a default off sticks).
+func enabledFeatures(defaults []string, set map[string]bool) map[string]bool {
+	on := map[string]bool{}
+	for _, name := range defaults {
+		on[name] = true
+	}
+	maps.Copy(on, set)
+	return on
 }
 
 // Refresh fetches provisioning now and returns once that fetch is done (or

@@ -63,6 +63,7 @@ func main() {
 		serverKey    = flag.String("server-key", defaultServerKey, "WireGuard public key of the VPN server")
 		ifname       = flag.String("interface", "foxden0", "interface name (Linux only; macOS assigns utunN)")
 		userspace    = flag.Bool("userspace", false, "always use wireguard-go, even if kernel WireGuard is available")
+		features     = flag.String("features", "", "comma-separated features (e.g. shutdownd) that are on until switched off in the tray")
 		idle         = flag.Duration("idle-timeout", 5*time.Minute, "drop an idle split-tunnel session after this long")
 	)
 	flag.Parse()
@@ -121,6 +122,9 @@ func main() {
 		ServerKey:    sk,
 		Tunnel:       tunnel.Options{Name: *ifname, ForceUserspace: *userspace},
 		IdleTimeout:  *idle,
+		// The standalone shutdownd is replaced by the built-in feature
+		MigrateLegacy:   true,
+		DefaultFeatures: splitList(*features),
 	})
 	if err != nil {
 		log.Fatal(err)
@@ -158,4 +162,15 @@ func printPubkey(stateDir, socket string) {
 		log.Fatal(err)
 	}
 	fmt.Println(k.PublicKey())
+}
+
+// splitList splits a comma-separated flag, dropping empty items.
+func splitList(s string) []string {
+	var out []string
+	for _, item := range strings.Split(s, ",") {
+		if item = strings.TrimSpace(item); item != "" {
+			out = append(out, item)
+		}
+	}
+	return out
 }
