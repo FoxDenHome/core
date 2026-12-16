@@ -8,7 +8,7 @@ import (
 	"net"
 	"net/url"
 
-	smtp "git.foxden.network/FoxDen/gosmtp"
+	smtp "github.com/FoxDenHome/core/foxmail/internal/gosmtp"
 	"golang.org/x/net/proxy"
 
 	"github.com/FoxDenHome/core/foxmail/pkg/config"

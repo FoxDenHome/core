@@ -1,0 +1,34 @@
+# Builds and tests backupmgr/. nix builds it as nix/packages/backupmgr, for every host with foxDen.services.backupmgr.
+name: backupmgr
+
+concurrency:
+  group: backupmgr-${{ github.ref }}
+  cancel-in-progress: true
+
+on:
+  pull_request:
+    paths:
+      - '.forgejo/workflows/backupmgr.yml'
+      - 'backupmgr/**'
+      - '!backupmgr/README.md'
+
+jobs:
+  backupmgr:
+    runs-on: ${{ vars.MANAGED_RUNNER_TAG || 'ubuntu-26.04' }}
+    steps:
+      - name: Check out the repo
+        uses: https://data.forgejo.org/actions/checkout@v7
+      - uses: https://data.forgejo.org/actions/setup-go@v7
+        with:
+          go-version-file: backupmgr/go.mod
+          check-latest: true
+          cache: false
+      - name: golangci-lint
+        uses: https://github.com/golangci/golangci-lint-action@v9
+        with:
+          # Pre-installed in the runner image
+          install-mode: none
+          working-directory: backupmgr
+      - name: Test
+        working-directory: backupmgr
+        run: make test

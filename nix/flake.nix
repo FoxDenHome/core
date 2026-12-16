@@ -90,13 +90,6 @@
     };
 
     # Applications
-    backupmgr = {
-      url = "git+https://git.foxden.network/FoxDen/backupmgr";
-      inputs = {
-        nixpkgs.follows = "nixpkgs";
-        flake-utils.follows = "flake-utils";
-      };
-    };
     e621dumper = {
       url = "git+https://git.foxden.network/FoxDen/e621dumper";
       inputs = {
@@ -118,26 +111,6 @@
         flake-utils.follows = "flake-utils";
       };
     };
-    gitbackup = {
-      url = "git+https://git.foxden.network/FoxDen/gitbackup";
-      inputs = {
-        nixpkgs.follows = "nixpkgs";
-        flake-utils.follows = "flake-utils";
-        pyproject-nix.follows = "pyproject-nix";
-        uv2nix.follows = "uv2nix";
-        pyproject-build-systems.follows = "pyproject-build-systems";
-      };
-    };
-    nvfw-mirror = {
-      url = "git+https://git.foxden.network/FoxDen/nvfw-mirror";
-      inputs = {
-        nixpkgs.follows = "nixpkgs";
-        flake-utils.follows = "flake-utils";
-        pyproject-nix.follows = "pyproject-nix";
-        uv2nix.follows = "uv2nix";
-        pyproject-build-systems.follows = "pyproject-build-systems";
-      };
-    };
     netcmdr = {
       url = "git+https://git.foxden.network/FoxDen/NetCmdr";
       inputs = {
@@ -154,20 +127,6 @@
     };
     superfan = {
       url = "git+https://git.foxden.network/FoxDen/superfan";
-      inputs = {
-        nixpkgs.follows = "nixpkgs";
-        flake-utils.follows = "flake-utils";
-      };
-    };
-    tapemgr = {
-      url = "git+https://git.foxden.network/FoxDen/tapemgr";
-      inputs = {
-        nixpkgs.follows = "nixpkgs";
-        flake-utils.follows = "flake-utils";
-      };
-    };
-    uds-proxy = {
-      url = "git+https://git.foxden.network/FoxDen/uds-proxy";
       inputs = {
         nixpkgs.follows = "nixpkgs";
         flake-utils.follows = "flake-utils";

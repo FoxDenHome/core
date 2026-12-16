@@ -1,0 +1,5 @@
+/bin/
+/uds-proxy
+/_test_server
+coverage*
+uds-proxy.pid

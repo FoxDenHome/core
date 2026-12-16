@@ -13,7 +13,7 @@ import (
 	"github.com/FoxDenHome/core/foxmail/pkg/metrics"
 	"github.com/FoxDenHome/core/foxmail/pkg/receiver/auth"
 	"github.com/FoxDenHome/core/foxmail/pkg/sender"
-	smtp "git.foxden.network/FoxDen/gosmtp"
+	smtp "github.com/FoxDenHome/core/foxmail/internal/gosmtp"
 )
 
 // A Session is returned after EHLO.

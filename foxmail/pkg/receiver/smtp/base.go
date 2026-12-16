@@ -7,7 +7,7 @@ import (
 	"github.com/FoxDenHome/core/foxmail/pkg/config"
 	"github.com/FoxDenHome/core/foxmail/pkg/metrics"
 	"github.com/FoxDenHome/core/foxmail/pkg/receiver/auth"
-	smtp "git.foxden.network/FoxDen/gosmtp"
+	smtp "github.com/FoxDenHome/core/foxmail/internal/gosmtp"
 )
 
 type SMTP struct {

@@ -6,6 +6,7 @@ let
       ../../../foxmail/go.mod
       ../../../foxmail/go.sum
       ../../../foxmail/cmd
+      ../../../foxmail/internal
       ../../../foxmail/pkg
     ];
   };

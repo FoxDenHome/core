@@ -1,0 +1,29 @@
+# Tests nvfw-mirror/ in PRs. nix builds it as nix/packages/nvfw-mirror (uv2nix,
+# from its uv.lock). ruff runs over it in lint.yml, with its own settings from
+# nvfw-mirror/pyproject.toml.
+name: nvfw-mirror
+
+concurrency:
+  group: nvfw-mirror-${{ github.ref }}
+  cancel-in-progress: true
+
+on:
+  pull_request:
+    paths:
+      - '.forgejo/workflows/nvfw-mirror.yml'
+      - 'nvfw-mirror/**'
+      - '!nvfw-mirror/README.md'
+
+jobs:
+  nvfw-mirror:
+    runs-on: ${{ vars.MANAGED_RUNNER_TAG || 'ubuntu-26.04' }}
+    steps:
+      - name: Check out the repo
+        uses: https://data.forgejo.org/actions/checkout@v7
+      - name: Test
+        working-directory: nvfw-mirror
+        # uv comes pre-installed in the runner image; it fetches the Python
+        # .python-version names if the image lacks it
+        env:
+          UV_PYTHON_DOWNLOADS: automatic
+        run: uv run --frozen pytest

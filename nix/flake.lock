@@ -1,28 +1,5 @@
 {
   "nodes": {
-    "backupmgr": {
-      "inputs": {
-        "flake-utils": [
-          "flake-utils"
-        ],
-        "nixpkgs": [
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1797294853,
-        "narHash": "sha256-Cqy/rsF5GKGV7fCooBDe2afg4lbI3DO3lAt36FqTLRk=",
-        "ref": "refs/heads/main",
-        "rev": "49567fb54ba1705808cbcf44d2ac483c28b8a94b",
-        "revCount": 79,
-        "type": "git",
-        "url": "https://git.foxden.network/FoxDen/backupmgr"
-      },
-      "original": {
-        "type": "git",
-        "url": "https://git.foxden.network/FoxDen/backupmgr"
-      }
-    },
     "build-gradle-application": {
       "inputs": {
         "flake-parts": [
@@ -299,38 +276,6 @@
         "url": "https://git.foxden.network/foxCaves/foxCaves"
       }
     },
-    "gitbackup": {
-      "inputs": {
-        "flake-utils": [
-          "flake-utils"
-        ],
-        "nixpkgs": [
-          "nixpkgs"
-        ],
-        "pyproject-build-systems": [
-          "pyproject-build-systems"
-        ],
-        "pyproject-nix": [
-          "pyproject-nix"
-        ],
-        "uv2nix": [
-          "uv2nix"
-        ]
-      },
-      "locked": {
-        "lastModified": 1797294776,
-        "narHash": "sha256-PFbHY7P+ObGF6WFQvC0k/s9heFXJ/Nlu6ZtiLyeYuY8=",
-        "ref": "refs/heads/main",
-        "rev": "f3c0f26250f3b8e79ed483535f3391fb4dfa0b4c",
-        "revCount": 99,
-        "type": "git",
-        "url": "https://git.foxden.network/FoxDen/gitbackup"
-      },
-      "original": {
-        "type": "git",
-        "url": "https://git.foxden.network/FoxDen/gitbackup"
-      }
-    },
     "gitignore": {
       "inputs": {
         "nixpkgs": [
@@ -547,38 +492,6 @@
         "type": "github"
       }
     },
-    "nvfw-mirror": {
-      "inputs": {
-        "flake-utils": [
-          "flake-utils"
-        ],
-        "nixpkgs": [
-          "nixpkgs"
-        ],
-        "pyproject-build-systems": [
-          "pyproject-build-systems"
-        ],
-        "pyproject-nix": [
-          "pyproject-nix"
-        ],
-        "uv2nix": [
-          "uv2nix"
-        ]
-      },
-      "locked": {
-        "lastModified": 1797294770,
-        "narHash": "sha256-9xVWSbfkn1SeAJPoRvX2vY7GMWylugW2bihprvnR0NQ=",
-        "ref": "refs/heads/main",
-        "rev": "e05f2e045e64af1772b993fe055019c0c0f9f6e6",
-        "revCount": 28,
-        "type": "git",
-        "url": "https://git.foxden.network/FoxDen/nvfw-mirror"
-      },
-      "original": {
-        "type": "git",
-        "url": "https://git.foxden.network/FoxDen/nvfw-mirror"
-      }
-    },
     "oauth-jit-radius": {
       "inputs": {
         "flake-utils": [
@@ -740,7 +653,6 @@
     },
     "root": {
       "inputs": {
-        "backupmgr": "backupmgr",
         "build-gradle-application": "build-gradle-application",
         "darksignsonline": "darksignsonline",
         "devkitNix": "devkitNix",
@@ -751,14 +663,12 @@
         "flake-utils": "flake-utils",
         "foxCast": "foxCast",
         "foxCaves": "foxCaves",
-        "gitbackup": "gitbackup",
         "home-manager": "home-manager",
         "impermanence": "impermanence",
         "kanidm-provision": "kanidm-provision",
         "netcmdr": "netcmdr",
         "nix-cachyos-kernel": "nix-cachyos-kernel",
         "nixpkgs": "nixpkgs",
-        "nvfw-mirror": "nvfw-mirror",
         "oauth-jit-radius": "oauth-jit-radius",
         "plsrdp": "plsrdp",
         "pyproject-build-systems": "pyproject-build-systems",
@@ -771,8 +681,6 @@
         "spaceage-website": "spaceage-website",
         "superfan": "superfan",
         "systems": "systems",
-        "tapemgr": "tapemgr",
-        "uds-proxy": "uds-proxy",
         "uv2nix": "uv2nix"
       }
     },
@@ -1013,29 +921,6 @@
         "type": "github"
       }
     },
-    "tapemgr": {
-      "inputs": {
-        "flake-utils": [
-          "flake-utils"
-        ],
-        "nixpkgs": [
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1797294729,
-        "narHash": "sha256-mVaNnxzXqsQW9bIjW5zjo1DvA0qnJUdP4j7AcV5rsG4=",
-        "ref": "refs/heads/main",
-        "rev": "a62458308a831e3a0bc89181f8648067b9512904",
-        "revCount": 612,
-        "type": "git",
-        "url": "https://git.foxden.network/FoxDen/tapemgr"
-      },
-      "original": {
-        "type": "git",
-        "url": "https://git.foxden.network/FoxDen/tapemgr"
-      }
-    },
     "treefmt": {
       "inputs": {
         "nixpkgs": [
@@ -1056,29 +941,6 @@
         "owner": "numtide",
         "repo": "treefmt-nix",
         "type": "github"
-      }
-    },
-    "uds-proxy": {
-      "inputs": {
-        "flake-utils": [
-          "flake-utils"
-        ],
-        "nixpkgs": [
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1797294695,
-        "narHash": "sha256-pLWzevcB9tU1+yvfR7frXD4odvQ4HnF9Hr4lR1if/mM=",
-        "ref": "refs/heads/main",
-        "rev": "58f04dbe2d175ad61ed8c1a74d5441de48bd0fba",
-        "revCount": 132,
-        "type": "git",
-        "url": "https://git.foxden.network/FoxDen/uds-proxy"
-      },
-      "original": {
-        "type": "git",
-        "url": "https://git.foxden.network/FoxDen/uds-proxy"
       }
     },
     "uv2nix": {

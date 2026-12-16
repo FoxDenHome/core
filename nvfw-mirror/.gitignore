@@ -1,0 +1,17 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+# Default mirror output (see --root)
+/nvidia-firmware/
+
+# Nix build output symlinks
+/result
+/result-*

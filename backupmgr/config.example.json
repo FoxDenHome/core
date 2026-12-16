@@ -1,0 +1,13 @@
+{
+    "args": {
+        "default": ["-o", "s3.connections=32"],
+        "backup": ["-o", "s3.connections=32", "--exclude-caches", "--exclude", "/tmp", "-x", "-g", "", "/"],
+        "prune": ["-o", "s3.connections=32", "--keep-daily", "7", "--keep-weekly", "5", "--keep-monthly", "12", "--prune"]
+    },
+    "repos": {
+        "bengalfox": {
+            "uri": "rest:https://some:one@restic.example.com/computer/main",
+            "password": "ABCD"
+        }
+    }
+}

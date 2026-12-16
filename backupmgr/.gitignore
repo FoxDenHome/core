@@ -1,0 +1,4 @@
+/bin/
+/backupmgr
+*.exe
+/config.json

@@ -38,6 +38,7 @@ on:
       - 'foxmail/cmd/**'
       - 'foxmail/go.mod'
       - 'foxmail/go.sum'
+      - 'foxmail/internal/**'
       - 'foxmail/pkg/**'
       - 'foxmail/vendor-hash.txt'
       # So does the NTP server

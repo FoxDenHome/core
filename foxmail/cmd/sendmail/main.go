@@ -11,7 +11,7 @@ import (
 	"os"
 	"strings"
 
-	smtp "git.foxden.network/FoxDen/gosmtp"
+	smtp "github.com/FoxDenHome/core/foxmail/internal/gosmtp"
 )
 
 var CRLF = []byte{'\r', '\n'}
