@@ -1,0 +1,455 @@
+# Home Assistant and what used to be its add-ons, all in its host's netns
+# (iot, with the devices it controls: discovery and Matter need the same link):
+#
+# - Home Assistant itself; its /var/lib/hass is the HomeAssistant/config repo,
+#   so configuration.yaml is the repo's, not nix's. What nix has to say
+#   (trusted proxy, sidebar panels) is /etc/home-assistant/foxden.yaml, which
+#   configuration.yaml includes as a package.
+# - nginx in front (foxIngress and the LAN talk to it), with HA's own OIDC
+#   login (auth_oidc), so no oauth2-proxy.
+# - ESPHome Device Builder, Z-Wave JS UI, Matter Server (matter.js), Vacuula
+#   and a code-server on /var/lib/hass, each only on loopback, shown in HA's
+#   sidebar by hass_ingress (behind HA's login, admins only) like the add-ons'
+#   ingress panels were.
+# - Mosquitto, for HA and the devices that publish to it.
+#
+# The add-on services that keep state stay down until it has been restored
+# (Condition*): an un-onboarded HA would let anyone onboard it, and a fresh
+# Z-Wave JS or Matter server would start a network of its own.
+{
+  foxDenLib,
+  pkgs,
+  lib,
+  config,
+  ...
+}:
+let
+  services = foxDenLib.services;
+  svcConfig = config.foxDen.services.homeassistant;
+
+  configDir = config.services.home-assistant.configDir;
+  hostName = services.getFirstFQDN config svcConfig;
+
+  ports = {
+    hass = 8123;
+    esphome = 6052;
+    esphomeRemoteBuild = 6055;
+    zwave = 8091;
+    zwaveServer = 3000;
+    matter = 5580;
+    vacuula = 8050;
+    code = 8443;
+  };
+
+  # Joins the host's netns. Not services.make: these keep their nixpkgs
+  # hardening (two of them chroot themselves), and HA needs USB devices and
+  # BlueZ's D-Bus, which its confinement would hide
+  inHost =
+    let
+      host = foxDenLib.hosts.getByName config svcConfig.host;
+    in
+    {
+      requires = [ host.unit ];
+      bindsTo = [ host.unit ];
+      after = [ host.unit ];
+      serviceConfig = {
+        NetworkNamespacePath = host.namespacePath;
+        BindReadOnlyPaths = [ "${host.resolvConf}:/etc/resolv.conf" ];
+      };
+    };
+
+  vacuulaVersion = "1.1.1";
+  vacuulaData = "/var/lib/foxden-oci/vacuula/data";
+
+  ingressPath = name: "/api/ingress/${name}";
+
+  foxdenPackage = (pkgs.formats.yaml { }).generate "foxden.yaml" {
+    http = {
+      # Only nginx talks to it (the HAOS VM had 8123 open on iot, too)
+      server_host = [
+        "127.0.0.1"
+        "::1"
+      ];
+      use_x_forwarded_for = true;
+      trusted_proxies = [
+        "127.0.0.1"
+        "::1"
+      ];
+    };
+
+    # hass_ingress: proxied through HA under /api/ingress/<name>, which it
+    # sends as X-Ingress-Path (what the add-ons get from the supervisor)
+    ingress = {
+      esphome = {
+        title = "ESPHome";
+        icon = "mdi:chip";
+        url = "http://127.0.0.1:${toString ports.esphome}";
+        require_admin = true;
+      };
+      zwave_js_ui = {
+        title = "Z-Wave JS";
+        icon = "mdi:z-wave";
+        url = "http://127.0.0.1:${toString ports.zwave}";
+        require_admin = true;
+        # Its base path (the add-on's nginx sets it from X-Ingress-Path)
+        headers.x-external-path = ingressPath "zwave_js_ui";
+      };
+      matter_server = {
+        title = "Matter Server";
+        icon = "mdi:hubspot";
+        url = "http://127.0.0.1:${toString ports.matter}";
+        require_admin = true;
+      };
+      vacuula = {
+        title = "Vacuula";
+        icon = "mdi:robot-vacuum-variant";
+        url = "http://127.0.0.1:${toString ports.vacuula}";
+        # The web app only knows the supervisor's ingress path
+        # (/^\/api\/hassio_ingress\/[^/]+/ in app/src/http.ts) and otherwise
+        # calls /api at the root, which is HA's
+        rewrite = [
+          {
+            mode = "body";
+            name = ".*javascript";
+            match = ''hassio_ingress\\/\[\^/\]\+'';
+            replace = ''ingress\\/vacuula'';
+          }
+        ];
+      };
+      code = {
+        title = "Studio Code Server";
+        icon = "mdi:microsoft-visual-studio-code";
+        url = "http://127.0.0.1:${toString ports.code}";
+        require_admin = true;
+      };
+    };
+  };
+
+  # For scripts/linescope-report.py (the HA container shipped these)
+  linescopePython = pkgs.python3.withPackages (ps: [
+    ps.numpy
+    ps.pillow
+  ]);
+in
+{
+  options.foxDen.services.homeassistant = services.http.mkOptions { name = "Home Assistant"; } // {
+    zwaveSerialPort = lib.mkOption {
+      type = lib.types.str;
+      description = "The Z-Wave controller, as Z-Wave JS UI's settings name it";
+    };
+    devices = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      description = "Further device nodes (or classes, like char-usb_device) HA may open";
+    };
+    mqttUsers = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ "homeassistant" ];
+      description = "Mosquitto users, each with its password in the sops secret homeassistant-mqtt-<user>";
+    };
+  };
+
+  config = lib.mkIf svcConfig.enable (
+    lib.mkMerge [
+      (services.http.make {
+        inherit svcConfig pkgs config;
+        name = "http-homeassistant";
+        # hass_ingress shows the add-ons' UIs in same-origin frames
+        frameOptions = "SAMEORIGIN";
+        target = ''
+          proxy_pass http://127.0.0.1:${toString ports.hass};
+          # HA sends its own (SAMEORIGIN too); two would read as invalid
+          proxy_hide_header X-Frame-Options;
+          proxy_read_timeout 1h;
+          proxy_send_timeout 1h;
+        '';
+      }).config
+      # Vacuula, the server the Neato robots were set up to reach on this IP
+      # (ports 335 and 3443; its web app and API on 8050)
+      (services.oci.make {
+        inherit svcConfig pkgs config;
+        name = "vacuula";
+        oci = {
+          image = "ghcr.io/vacuula/vacuula:${vacuulaVersion}";
+          volumes = [ "${vacuulaData}:/server/data" ];
+          environment = {
+            GEN3_PORT = "335";
+            GEN4_PORT = "3443";
+            VACUULA_PORT = toString ports.vacuula;
+            GEN3_ENABLED = "True";
+            GEN4_ENABLED = "True";
+            MDNS_ENABLED = "True";
+          };
+        };
+        systemd.unitConfig.ConditionPathExists = vacuulaData;
+      }).config
+      {
+        services.home-assistant = {
+          enable = true;
+          # configuration.yaml is the HomeAssistant/config repo's
+          config = null;
+
+          extraComponents = [
+            # configuration.yaml
+            "auth"
+            "command_line"
+            "default_config"
+            "ffmpeg"
+            "google_translate"
+            "prometheus"
+            "recorder"
+            "shell_command"
+            "template"
+            "tts"
+            # Config entries (Settings -> Devices & services). Every
+            # integration needs its Python requirements built in, so a new
+            # one has to be added here before it can be set up in the UI.
+            "airnow"
+            "analytics"
+            "apple_tv"
+            "backup"
+            "bluetooth"
+            "esphome"
+            "go2rtc"
+            "govee_light_local"
+            "homekit"
+            "hue"
+            "ibeacon"
+            "ipp"
+            "lg_thinq"
+            "llama_cpp"
+            "matter"
+            "mcp"
+            "met"
+            "mobile_app"
+            "mqtt"
+            "nest"
+            "playstation_network"
+            "private_ble_device"
+            "smartthings"
+            "spotify"
+            "sun"
+            "switch_as_x"
+            "switchbot"
+            "telegram_bot"
+            "tesla_wall_connector"
+            "thread"
+            "unifi"
+            "upnp"
+            "usb"
+            "withings"
+            "wyoming"
+            "yamaha_musiccast"
+            "zha"
+            "zwave_js"
+          ];
+
+          customComponents =
+            (with pkgs.home-assistant-custom-components; [
+              auth_oidc
+              blitzortung
+              ingress
+            ])
+            ++ (with pkgs.foxden-hass-components; [
+              bermuda
+              cc1101duino
+              ecoflow
+              haghs
+              hass_dyson
+              localthings
+              sndway_spl
+              tesla_custom
+              vacuula
+            ]);
+        };
+
+        environment.etc."home-assistant/foxden.yaml".source = foxdenPackage;
+
+        systemd.services.home-assistant = lib.mkMerge [
+          inHost
+          {
+            restartTriggers = [ foxdenPackage ];
+            unitConfig.ConditionPathExists = "${configDir}/.storage/onboarding";
+
+            # What configuration.yaml's shell_command / command_line and
+            # scripts/ run (cwd is the config dir)
+            path = [
+              linescopePython
+              pkgs.avrdude
+              pkgs.curl
+              pkgs.ffmpeg-headless
+              pkgs.git
+              pkgs.iputils
+            ];
+
+            serviceConfig = {
+              DeviceAllow = [
+                "char-ttyACM rw"
+                "char-ttyUSB rw"
+              ]
+              ++ map (dev: "${dev} rw") svcConfig.devices;
+              SupplementaryGroups = [ "dialout" ];
+              # iputils' ping drops its capabilities first (the module only
+              # allows that for the ping integration; command_line pings, too)
+              # mkAfter: has to come after the module's ~@privileged
+              SystemCallFilter = lib.mkAfter [
+                "capset"
+                "setuid"
+              ];
+            };
+          }
+        ];
+
+        # ESPHome Device Builder on the repo's esphome/ (its git sync commits
+        # there), so as hass
+        services.esphome.enable = true;
+        systemd.services.esphome = lib.mkMerge [
+          inHost
+          {
+            unitConfig.ConditionPathIsDirectory = "${configDir}/esphome";
+            serviceConfig = {
+              User = lib.mkForce "hass";
+              Group = lib.mkForce "hass";
+              ExecStart = lib.mkForce (
+                lib.escapeShellArgs [
+                  (lib.getExe config.services.esphome.package)
+                  "--host=127.0.0.1"
+                  "--port=${toString ports.esphome}"
+                  "--log-level=${config.services.esphome.logLevel}"
+                  "--remote-build-host=127.0.0.1"
+                  "--remote-build-port=${toString ports.esphomeRemoteBuild}"
+                  # hass_ingress passes the browser's Origin through
+                  "--trusted-domains=${hostName}"
+                  "${configDir}/esphome"
+                ]
+              );
+              ReadWritePaths = [ configDir ];
+            };
+          }
+        ];
+
+        services.zwave-js-ui = {
+          enable = true;
+          serialPort = svcConfig.zwaveSerialPort;
+          settings = {
+            HOST = "127.0.0.1";
+            PORT = toString ports.zwave;
+            # Overrides (and locks) these in its settings: the add-on's had the
+            # Z-Wave JS server (no auth) on every address, which here is iot's
+            ZWAVE_EXTERNAL_SETTINGS = builtins.toFile "zwave-js-ui-settings.json" (
+              builtins.toJSON {
+                serverEnabled = true;
+                serverHost = "127.0.0.1";
+                serverPort = ports.zwaveServer;
+                serverServiceDiscoveryDisabled = true;
+              }
+            );
+          };
+        };
+        systemd.services.zwave-js-ui = lib.mkMerge [
+          inHost
+          {
+            unitConfig.ConditionPathExists = "/var/lib/private/zwave-js-ui/settings.json";
+          }
+        ];
+
+        services.matterjs-server = {
+          enable = true;
+          listenAddress = "127.0.0.1";
+          port = ports.matter;
+          # What the add-on ran it with: the fabric and vendor IDs have to
+          # match its storage, or the devices aren't ours any more
+          extraArgs = [
+            "--primary-interface=${foxDenLib.hosts.getInterfaceName config svcConfig.host}"
+            "--fabricid=2"
+            "--vendorid=4939"
+            "--enable-time-sync"
+          ];
+        };
+        systemd.services.matterjs-server = lib.mkMerge [
+          inHost
+          {
+            before = [ "home-assistant.service" ];
+            unitConfig.ConditionDirectoryNotEmpty = "/var/lib/private/matterjs-server";
+          }
+        ];
+
+        services.mosquitto = {
+          enable = true;
+          listeners = [
+            {
+              port = 1883;
+              users = lib.genAttrs svcConfig.mqttUsers (user: {
+                passwordFile =
+                  config.lib.foxDen.sops.mkIfAvailable
+                    config.sops.secrets."homeassistant-mqtt-${user}".path;
+                acl = [ "readwrite #" ];
+              });
+            }
+          ];
+        };
+        systemd.services.mosquitto = inHost;
+        sops.secrets = lib.genAttrs (map (user: "homeassistant-mqtt-${user}") svcConfig.mqttUsers) (
+          _: config.lib.foxDen.sops.mkIfAvailable { }
+        );
+
+        # Replaces the VS Code, File editor and Terminal add-ons (git pull,
+        # commits made on the box)
+        services.code-server = {
+          enable = true;
+          user = "hass";
+          group = "hass";
+          host = "127.0.0.1";
+          port = ports.code;
+          # Only reachable through hass_ingress, behind HA's login
+          auth = "none";
+          disableTelemetry = true;
+          disableUpdateCheck = true;
+          userDataDir = "/var/lib/hass-code-server/data";
+          extensionsDir = "/var/lib/hass-code-server/extensions";
+          extraPackages = with pkgs; [
+            git
+            openssh
+          ];
+          # Not the config repo, which is hass' home
+          extraEnvironment.HOME = "/var/lib/hass-code-server";
+          extraArguments = [ configDir ];
+        };
+        systemd.services.code-server = lib.mkMerge [
+          inHost
+          { serviceConfig.StateDirectory = "hass-code-server"; }
+        ];
+
+        environment.persistence."/nix/persist/homeassistant" = {
+          hideMounts = true;
+          directories = [
+            {
+              directory = configDir;
+              user = "hass";
+              group = "hass";
+              mode = "0700";
+            }
+            {
+              directory = "/var/lib/esphome";
+              user = "hass";
+              group = "hass";
+              mode = "0750";
+            }
+            {
+              directory = "/var/lib/hass-code-server";
+              user = "hass";
+              group = "hass";
+              mode = "0700";
+            }
+            {
+              directory = "/var/lib/mosquitto";
+              user = "mosquitto";
+              group = "mosquitto";
+              mode = "0700";
+            }
+          ];
+        };
+      }
+    ]
+  );
+}

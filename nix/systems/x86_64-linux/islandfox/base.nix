@@ -33,17 +33,10 @@
     '';
   };
 
+  # The MT7922's Bluetooth (USB 0e8d:c616) is Home Assistant's; nothing here
+  # uses its WiFi
   boot.extraModprobeConfig = ''
-    blacklist bluetooth
-    blacklist btintel
-    blacklist btrtl
-    blacklist btmtk
-    blacklist btbcm
-    blacklist btusb
     blacklist mt7921e
-
-    alias pci:v000014C3d00000616sv000014C3sd0000C616bc02sc80i00 vfio-pci
-    options vfio-pci ids=14c3:0616
   '';
 
   boot.initrd.luks.devices = {

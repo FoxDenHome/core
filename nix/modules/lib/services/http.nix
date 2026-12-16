@@ -444,6 +444,8 @@ in
       pkgs,
       dynamicUser ? true,
       http2 ? true,
+      # SAMEORIGIN for apps that frame their own pages (Home Assistant's ingress panels)
+      frameOptions ? "DENY",
       modules ? [ ],
       rawConfig ? null,
       ...
@@ -529,7 +531,7 @@ in
 
       securityHeaderConfig = ''
         add_header X-Content-Type-Options "nosniff" always;
-        add_header X-Frame-Options "DENY" always;
+        add_header X-Frame-Options "${frameOptions}" always;
       ''
       + (
         if svcConfig.tls.enable then
