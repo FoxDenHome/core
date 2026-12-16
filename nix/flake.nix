@@ -20,19 +20,6 @@
       url = "github:Mic92/sops-nix";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    kanidm-provision = {
-      url = "github:oddlama/kanidm-provision";
-      inputs = {
-        nixpkgs.follows = "nixpkgs";
-        flake-parts.follows = "flake-parts";
-        nci.inputs = {
-          nixpkgs.follows = "nixpkgs";
-          parts.follows = "flake-parts";
-          dream2nix.inputs.purescript-overlay.inputs.flake-compat.follows = "flake-compat";
-        };
-        pre-commit-hooks.inputs.flake-compat.follows = "flake-compat";
-      };
-    };
     nix-cachyos-kernel = {
       url = "github:xddxdd/nix-cachyos-kernel/release";
       inputs = {
