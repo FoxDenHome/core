@@ -102,7 +102,7 @@ let
     };
   };
 
-  httpStoreScript = pkgs.writeShellScript "hass-http-store" ''
+  storageScript = pkgs.writeShellScript "hass-storage" ''
     set -eu
     store=${configDir}/.storage/http
     if [ -e "$store" ]; then
@@ -114,6 +114,20 @@ let
     printf '%s' "$base" | ${lib.getExe pkgs.jq} \
       --argjson http ${lib.escapeShellArg (builtins.toJSON httpSettings)} \
       '.data.stable += $http | .data.pending = null | .data.yaml_migration_done = true' \
+      > "$store.foxden"
+    mv "$store.foxden" "$store"
+
+    # The ESPHome integration's dashboard (device builder: updates, keys
+    # for reauth), which only the supervisor's discovery ever set
+    store=${configDir}/.storage/esphome.dashboard
+    if [ -e "$store" ]; then
+      base=$(cat "$store")
+    else
+      base='{"version":1,"minor_version":1,"key":"esphome.dashboard","data":{}}'
+    fi
+    printf '%s' "$base" | ${lib.getExe pkgs.jq} \
+      --argjson port ${toString ports.esphome} \
+      '.data.info = {addon_slug: (.data.info.addon_slug // "esphome"), host: "127.0.0.1", port: $port}' \
       > "$store.foxden"
     mv "$store.foxden" "$store"
   '';
@@ -255,6 +269,8 @@ in
             "go2rtc"
             "govee_light_local"
             "homekit"
+            # Discovery only: HomeKit and Nanoleaf devices it finds
+            "homekit_controller"
             "hue"
             "ibeacon"
             "ipp"
@@ -265,6 +281,7 @@ in
             "met"
             "mobile_app"
             "mqtt"
+            "nanoleaf"
             "nest"
             "playstation_network"
             "private_ble_device"
@@ -312,9 +329,9 @@ in
           {
             restartTriggers = [
               foxdenPackage
-              httpStoreScript
+              storageScript
             ];
-            preStart = lib.mkAfter "${httpStoreScript}";
+            preStart = lib.mkAfter "${storageScript}";
             unitConfig.ConditionPathExists = "${configDir}/.storage/onboarding";
 
             # What configuration.yaml's shell_command / command_line and
@@ -388,6 +405,8 @@ in
                 serverHost = "127.0.0.1";
                 serverPort = ports.zwaveServer;
                 serverServiceDiscoveryDisabled = true;
+                # The add-on's was under /data
+                deviceConfigPriorityDir = "/var/lib/zwave-js-ui/config";
               }
             );
           };
@@ -396,6 +415,15 @@ in
           inHost
           {
             unitConfig.ConditionPathExists = "/var/lib/private/zwave-js-ui/settings.json";
+            # The add-on's settings send to the supervisor's broker
+            # (core-mosquitto); HA uses the Z-Wave JS server, not MQTT
+            preStart = ''
+              settings=/var/lib/zwave-js-ui/settings.json
+              ${lib.getExe pkgs.jq} \
+                'if .mqtt.host == "core-mosquitto" then .mqtt.disabled = true else . end' \
+                "$settings" > "$settings.foxden"
+              mv "$settings.foxden" "$settings"
+            '';
           }
         ];
 

@@ -11,6 +11,8 @@
   hardware.enableRedistributableFirmware = true;
   hardware.cpu.amd.updateMicrocode = true;
   boot.kernelModules = [
+    # The MT7922's Bluetooth (USB, 0e8d:c616), for Home Assistant
+    "btusb"
     "kvm-amd"
     "mlx5_core"
     "r8169"
