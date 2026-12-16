@@ -1,0 +1,15 @@
+[package]
+name = "netcmdr-proto"
+description = "Wire protocol types for Tripp Lite NetCommander / Minicom Smart IP KVM switches"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+
+# Native only.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+openssl = "0.10"

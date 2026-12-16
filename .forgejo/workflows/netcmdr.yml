@@ -1,0 +1,39 @@
+# Lints, builds and tests netcmdr/ in the dev shell (nix/packages/netcmdr). nix builds it
+# as nix/packages/netcmdr, for islandfox's devicecerts.
+name: netcmdr
+
+concurrency:
+  group: netcmdr-${{ github.ref }}
+  cancel-in-progress: true
+
+on:
+  pull_request:
+    paths:
+      - '.forgejo/workflows/netcmdr.yml'
+      - 'nix/packages/netcmdr/**'
+      - 'netcmdr/**'
+      - '!netcmdr/**.md'
+
+jobs:
+  netcmdr:
+    runs-on: ${{ vars.MANAGED_RUNNER_TAG || 'ubuntu-26.04' }}
+    env:
+      # Nix and its substituters come pre-configured in the runner image
+      NIX_CONFIG: access-tokens = github.com=${{ secrets.EXT_GITHUB_TOKEN }}
+      # Warnings fail build and test too, Cargo's own lints included
+      CARGO_BUILD_WARNINGS: deny
+    defaults:
+      run:
+        working-directory: netcmdr
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@v7
+      - name: Build the dev shell
+        run: nix develop ../nix#netcmdr --command true
+      - name: Rust format
+        run: nix develop ../nix#netcmdr --command cargo fmt --all --check
+      - name: Clippy
+        run: nix develop ../nix#netcmdr --command cargo clippy --workspace --all-targets -- -D warnings
+      - name: Test
+        run: nix develop ../nix#netcmdr --command cargo test --workspace
+      - name: Build
+        run: nix build ../nix#netcmdr --no-link

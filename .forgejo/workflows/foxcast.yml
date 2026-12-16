@@ -1,0 +1,38 @@
+# Lints, builds and tests foxcast/ in the dev shell (nix/packages/foxcast), which has the
+# GStreamer and Qt its cgo needs. nix builds it as nix/packages/foxcast, for the
+# workstations (profiles/workstation/apple.nix).
+name: foxcast
+
+concurrency:
+  group: foxcast-${{ github.ref }}
+  cancel-in-progress: true
+
+on:
+  pull_request:
+    paths:
+      - '.forgejo/workflows/foxcast.yml'
+      - 'nix/packages/foxcast/**'
+      - 'foxcast/**'
+      - '!foxcast/**.md'
+
+jobs:
+  foxcast:
+    runs-on: ${{ vars.MANAGED_RUNNER_TAG || 'ubuntu-26.04' }}
+    env:
+      # Nix and its substituters come pre-configured in the runner image
+      NIX_CONFIG: access-tokens = github.com=${{ secrets.EXT_GITHUB_TOKEN }}
+    defaults:
+      run:
+        working-directory: foxcast
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@v7
+      - name: Build the dev shell
+        run: nix develop ../nix#foxcast --command true
+      - name: golangci-lint
+        run: nix develop ../nix#foxcast --command golangci-lint run ./...
+      - name: Go build
+        run: nix develop ../nix#foxcast --command go build ./...
+      - name: Go test
+        run: nix develop ../nix#foxcast --command go test ./...
+      - name: Build
+        run: nix build ../nix#foxcast --no-link

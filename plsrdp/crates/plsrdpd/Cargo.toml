@@ -1,0 +1,40 @@
+[package]
+name = "plsrdpd"
+description = "plsrdp web daemon: HTTPS login page and RDP gateway"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+plsrdp-ipc.workspace = true
+anyhow.workspace = true
+futures-util.workspace = true
+ironrdp-rdcleanpath.workspace = true
+ironrdp-acceptor.workspace = true
+ironrdp-async.workspace = true
+ironrdp-connector.workspace = true
+ironrdp-core.workspace = true
+ironrdp-pdu.workspace = true
+ironrdp-tokio.workspace = true
+bytes.workspace = true
+tokio-rustls.workspace = true
+nix.workspace = true
+subtle.workspace = true
+zeroize.workspace = true
+axum.workspace = true
+axum-server.workspace = true
+clap.workspace = true
+rcgen.workspace = true
+rustls.workspace = true
+serde.workspace = true
+tokio.workspace = true
+tower-http.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+tower.workspace = true
+
+[lints]
+workspace = true

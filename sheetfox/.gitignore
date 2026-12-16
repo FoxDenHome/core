@@ -1,0 +1,15 @@
+node_modules
+dist
+dist-server
+.playwright-mcp
+
+# Local CLI output and source datasheets: nothing is shipped with the app,
+# sheets are ingested on the server (or opened as .sheet.json in the browser).
+datasheets/
+library/
+result
+.eslintcache
+data
+
+# Local API key for testing
+.apikey

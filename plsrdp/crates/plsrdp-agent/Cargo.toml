@@ -1,0 +1,44 @@
+[package]
+name = "plsrdp-agent"
+description = "plsrdp per-session agent: capture, input and RDP server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+plsrdp-ipc.workspace = true
+subtle.workspace = true
+thiserror.workspace = true
+async-trait.workspace = true
+bitflags.workspace = true
+bytes.workspace = true
+clap.workspace = true
+ironrdp-server.workspace = true
+ironrdp-displaycontrol.workspace = true
+ironrdp-pdu.workspace = true
+ironrdp-cliprdr.workspace = true
+ironrdp-core.workspace = true
+ironrdp-egfx.workspace = true
+ironrdp-rdpsnd.workspace = true
+ironrdp-dvc.workspace = true
+ironrdp-svc.workspace = true
+openh264.workspace = true
+ffmpeg-sys-next.workspace = true
+libc.workspace = true
+nix.workspace = true
+pipewire.workspace = true
+rcgen.workspace = true
+rustls.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+wayland-client.workspace = true
+wayland-scanner.workspace = true
+wayland-backend.workspace = true
+wayland-protocols.workspace = true
+wayland-protocols-plasma.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,78 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+rust-version = "1.95"
+
+[workspace.dependencies]
+plsrdp-ipc = { path = "crates/plsrdp-ipc" }
+
+anyhow = "1"
+async-trait = "0.1"
+bytes = "1"
+bitflags = "2"
+image = { version = "0.25", default-features = false, features = ["png"] }
+# IronRDP: the set matching ironrdp-server 0.13.0 (see docs/spikes/S5.md). Do not bump single
+# crates to the 2026-10 releases (pdu 0.11, core 0.3, ...); they belong to unreleased server 0.14.
+ironrdp = { version = "=0.17.0", default-features = false }
+ironrdp-server = { version = "=0.13.0", default-features = false, features = ["rayon", "egfx"] }
+ironrdp-rdcleanpath = "=0.3.1"
+ironrdp-tokio = { version = "=0.10.0", default-features = false }
+ironrdp-acceptor = "=0.10.0"
+ironrdp-async = "=0.10.0"
+ironrdp-connector = "=0.10.0"
+ironrdp-pdu = "=0.9.0"
+ironrdp-cliprdr = "=0.7.0"
+ironrdp-core = "=0.2.1"
+ironrdp-displaycontrol = "=0.8.0"
+ironrdp-egfx = "=0.3.0"
+ironrdp-rdpsnd = "=0.9.0"
+ironrdp-dvc = "=0.8.0"
+ironrdp-svc = "=0.8.0"
+# H.264 encoder, Cisco's OpenH264 built from source (BSD-2-Clause).
+openh264 = { version = "0.9", default-features = false, features = ["source"] }
+# H.264 on the GPU: FFmpeg's h264_vaapi (linked against the system FFmpeg).
+ffmpeg-sys-next = { version = "9.1", default-features = false, features = ["avcodec"] }
+pipewire = "0.10"
+wayland-client = "0.31"
+wayland-scanner = "0.31"
+wayland-backend = "0.3"
+wayland-protocols = { version = "0.32", features = ["client", "staging"] }
+wayland-protocols-plasma = { version = "0.3", features = ["client"] }
+axum = { version = "0.8", features = ["ws"] }
+axum-server = { version = "0.9", features = ["tls-rustls-no-provider"] }
+clap = { version = "4.6", features = ["derive", "env"] }
+libc = "0.2"
+nix = { version = "0.32", features = ["user", "process", "socket", "fs", "signal", "uio", "poll"] }
+serde_json = "1"
+postcard = { version = "1.2", features = ["use-std"] }
+rcgen = "0.14"
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12", "logging"] }
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+tower = { version = "0.5", default-features = false, features = ["util"] }
+tower-http = { version = "0.7", features = ["fs", "set-header"] }
+tokio = { version = "1.54", features = ["full"] }
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+tokio-rustls = { version = "0.26", default-features = false }
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+subtle = "2.6"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+zeroize = { version = "1.9", features = ["derive"] }
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[profile.release]
+lto = "thin"
+
+[workspace.metadata.crane]
+name = "plsrdp"

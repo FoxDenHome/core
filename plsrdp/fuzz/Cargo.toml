@@ -1,0 +1,41 @@
+# Fuzz targets for the parsers that take input across a trust boundary (PLAN.md §9).
+# Not part of the workspace or CI; see fuzz/README.md.
+[package]
+name = "plsrdp-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+plsrdp-ipc = { path = "../crates/plsrdp-ipc" }
+postcard = { version = "1.2", features = ["use-std"] }
+ironrdp-rdcleanpath = "=0.3.1"
+
+# Its own workspace, so the main one stays unaware of it.
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "helper_request"
+path = "fuzz_targets/helper_request.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "agent_messages"
+path = "fuzz_targets/agent_messages.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "rdcleanpath_request"
+path = "fuzz_targets/rdcleanpath_request.rs"
+test = false
+doc = false
+bench = false

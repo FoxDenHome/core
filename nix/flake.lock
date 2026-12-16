@@ -43,21 +43,6 @@
         "type": "github"
       }
     },
-    "crane_2": {
-      "locked": {
-        "lastModified": 1796168165,
-        "narHash": "sha256-YWX0RjFUUEPLpV0YAtHc9YNWkcR8Y7RDJ97E5Dmo5gE=",
-        "owner": "ipetkov",
-        "repo": "crane",
-        "rev": "5b11710bb76ad7a97764dc630775a89d34d8c019",
-        "type": "github"
-      },
-      "original": {
-        "owner": "ipetkov",
-        "repo": "crane",
-        "type": "github"
-      }
-    },
     "darksignsonline": {
       "inputs": {
         "flake-utils": [
@@ -181,29 +166,6 @@
         "owner": "numtide",
         "repo": "flake-utils",
         "type": "github"
-      }
-    },
-    "foxCast": {
-      "inputs": {
-        "flake-utils": [
-          "flake-utils"
-        ],
-        "nixpkgs": [
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1797294922,
-        "narHash": "sha256-rBQFW2r2uBgIj7vpLf7YmclF/7EOS4ttiizUQTF+Ia8=",
-        "ref": "refs/heads/main",
-        "rev": "a6d29645a394bec98dd3243e54ef9d894801ed0d",
-        "revCount": 133,
-        "type": "git",
-        "url": "https://git.foxden.network/FoxDen/foxCast"
-      },
-      "original": {
-        "type": "git",
-        "url": "https://git.foxden.network/FoxDen/foxCast"
       }
     },
     "foxCaves": {
@@ -364,29 +326,6 @@
         "type": "github"
       }
     },
-    "netcmdr": {
-      "inputs": {
-        "flake-utils": [
-          "flake-utils"
-        ],
-        "nixpkgs": [
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1797294864,
-        "narHash": "sha256-K9e8JkK7ykpdI0Ul9vbI2ulzfTgZVlH73/t3y33fB8I=",
-        "ref": "refs/heads/main",
-        "rev": "3877b4718f238d82df4fcae38f938bfafe937213",
-        "revCount": 84,
-        "type": "git",
-        "url": "https://git.foxden.network/FoxDen/NetCmdr"
-      },
-      "original": {
-        "type": "git",
-        "url": "https://git.foxden.network/FoxDen/NetCmdr"
-      }
-    },
     "nix-cachyos-kernel": {
       "inputs": {
         "flake-compat": [
@@ -444,27 +383,6 @@
         "ref": "init-nginx-acme-module",
         "repo": "nixpkgs",
         "type": "github"
-      }
-    },
-    "plsrdp": {
-      "inputs": {
-        "crane": "crane_2",
-        "nixpkgs": [
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1797294829,
-        "narHash": "sha256-vmRAJfppP03b+4cyT8wQtaInNxc80oD+o15IdIvKYlA=",
-        "ref": "refs/heads/main",
-        "rev": "bd1384bb22fe24894f494bce00a0cee5fb76a13f",
-        "revCount": 35,
-        "type": "git",
-        "url": "https://git.foxden.network/FoxDen/plsrdp"
-      },
-      "original": {
-        "type": "git",
-        "url": "https://git.foxden.network/FoxDen/plsrdp"
       }
     },
     "pre-commit-hooks": {
@@ -590,18 +508,14 @@
         "flake-compat": "flake-compat",
         "flake-parts": "flake-parts",
         "flake-utils": "flake-utils",
-        "foxCast": "foxCast",
         "foxCaves": "foxCaves",
         "home-manager": "home-manager",
         "impermanence": "impermanence",
         "kanidm-provision": "kanidm-provision",
-        "netcmdr": "netcmdr",
         "nix-cachyos-kernel": "nix-cachyos-kernel",
         "nixpkgs": "nixpkgs",
-        "plsrdp": "plsrdp",
         "pyproject-build-systems": "pyproject-build-systems",
         "pyproject-nix": "pyproject-nix_2",
-        "sheetfox": "sheetfox",
         "sops-nix": "sops-nix",
         "spaceage-api": "spaceage-api",
         "spaceage-starlord": "spaceage-starlord",
@@ -631,29 +545,6 @@
         "owner": "oxalica",
         "repo": "rust-overlay",
         "type": "github"
-      }
-    },
-    "sheetfox": {
-      "inputs": {
-        "flake-utils": [
-          "flake-utils"
-        ],
-        "nixpkgs": [
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1797294743,
-        "narHash": "sha256-bJukCPHohH/IfBboxg/k6zzzAwmbLP0zn1wQZUyjKIk=",
-        "ref": "refs/heads/main",
-        "rev": "c1acb3f80ccbc51f565c658d5839b5672b3f3fd3",
-        "revCount": 48,
-        "type": "git",
-        "url": "https://git.foxden.network/FoxDen/SheetFox"
-      },
-      "original": {
-        "type": "git",
-        "url": "https://git.foxden.network/FoxDen/SheetFox"
       }
     },
     "slimlock": {

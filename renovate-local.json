@@ -25,7 +25,7 @@
     {
       "description": "One rule for every Go module: executionMode branch only runs the tasks of the first upgrade in a branch, so a grouped bump across modules must regenerate every hash (auto-nix-hash is a no-op where nothing changed)",
       "matchManagers": ["gomod"],
-      "matchFileNames": ["vpn/**", "packetfox/**", "dashboard/**", "foxingress/**", "foxmail/**", "tapemgr/**", "uds-proxy/**", "backupmgr/**", "oauth-jit-radius/**", "superfan/**"],
+      "matchFileNames": ["vpn/**", "packetfox/**", "dashboard/**", "foxingress/**", "foxmail/**", "tapemgr/**", "uds-proxy/**", "backupmgr/**", "oauth-jit-radius/**", "superfan/**", "foxcast/**"],
       "postUpgradeTasks": {
         "commands": [
           "/repo/tools/auto-nix-hash vpn/vendor-hash.txt ./nix#nixosConfigurations.islandfox.pkgs.foxden-vpn.goModules",
@@ -36,7 +36,8 @@
           "/repo/tools/auto-nix-hash tapemgr/vendor-hash.txt ./nix#nixosConfigurations.islandfox.pkgs.tapemgr.goModules",
           "/repo/tools/auto-nix-hash uds-proxy/vendor-hash.txt ./nix#nixosConfigurations.islandfox.pkgs.uds-proxy.goModules",
           "/repo/tools/auto-nix-hash oauth-jit-radius/vendor-hash.txt ./nix#nixosConfigurations.islandfox.pkgs.oauth-jit-radius.goModules",
-          "/repo/tools/auto-nix-hash superfan/vendor-hash.txt ./nix#nixosConfigurations.islandfox.pkgs.superfan.goModules"
+          "/repo/tools/auto-nix-hash superfan/vendor-hash.txt ./nix#nixosConfigurations.islandfox.pkgs.superfan.goModules",
+          "/repo/tools/auto-nix-hash foxcast/vendor-hash.txt ./nix#nixosConfigurations.islandfox.pkgs.foxcast.goModules"
         ],
         "executionMode": "branch"
       }
@@ -51,6 +52,20 @@
         ],
         "executionMode": "branch"
       }
+    },
+    {
+      "description": "plsrdp: IronRDP's crates must agree with each other: ironrdp-server and the ironrdp client take and return types from ironrdp-pdu, -core, -cliprdr, -egfx, -rdpsnd and the rest, and a second version of any of them is a different, incompatible type. Bumping one crate alone does not build, so they move together, once ironrdp-server and ironrdp themselves accept the new versions.",
+      "matchManagers": ["cargo"],
+      "matchFileNames": ["plsrdp/**"],
+      "matchPackageNames": ["ironrdp", "ironrdp-*"],
+      "groupName": "IronRDP"
+    },
+    {
+      "description": "netcmdr: egui's crates are released in lockstep and must agree with each other. glow is included because egui_glow's Painter takes a glow::Context, so netcmdr-view's direct glow dependency must be the same glow version egui_glow depends on.",
+      "matchManagers": ["cargo"],
+      "matchFileNames": ["netcmdr/**"],
+      "matchPackageNames": ["egui", "eframe", "egui_glow", "egui-winit", "glow"],
+      "groupName": "egui"
     }
   ]
 }

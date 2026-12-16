@@ -1,0 +1,10 @@
+/dist
+/node_modules
+/renovate.json
+/package.json
+/package-lock.json
+/library
+/datasheets
+/result
+/dist-server
+/data

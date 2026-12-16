@@ -1,0 +1,55 @@
+# Lints and tests plsrdp/ in the dev shell (nix/packages/plsrdp), and audits its
+# dependencies weekly too, since new advisories appear without any change here. nix
+# builds it as nix/packages/plsrdp, for fennec. The NixOS VM tests need KVM, so they
+# run by hand: nix build ./nix#plsrdp.tests.vm-browser -L
+name: plsrdp
+
+concurrency:
+  group: plsrdp-${{ github.ref }}
+  cancel-in-progress: true
+
+on:
+  pull_request:
+    paths:
+      - '.forgejo/workflows/plsrdp.yml'
+      - 'nix/packages/plsrdp/**'
+      - 'plsrdp/**'
+      - '!plsrdp/**.md'
+  schedule:
+    - cron: "23 5 * * 1"
+
+jobs:
+  plsrdp:
+    if: github.event_name == 'pull_request'
+    runs-on: ${{ vars.MANAGED_RUNNER_TAG || 'ubuntu-26.04' }}
+    env:
+      # Nix and its substituters come pre-configured in the runner image
+      NIX_CONFIG: access-tokens = github.com=${{ secrets.EXT_GITHUB_TOKEN }}
+    defaults:
+      run:
+        working-directory: plsrdp
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@v7
+      - name: Build the dev shell
+        run: nix develop ../nix#plsrdp --command true
+      - name: Rust format
+        run: nix develop ../nix#plsrdp --command cargo fmt --all --check
+      - name: Clippy
+        run: nix develop ../nix#plsrdp --command cargo clippy --workspace --all-targets -- -D warnings
+      - name: Test
+        run: nix develop ../nix#plsrdp --command cargo nextest run --workspace
+      - name: Build
+        run: nix build ../nix#plsrdp ../nix#plsrdp.web --no-link
+
+  audit:
+    runs-on: ${{ vars.MANAGED_RUNNER_TAG || 'ubuntu-26.04' }}
+    env:
+      NIX_CONFIG: access-tokens = github.com=${{ secrets.EXT_GITHUB_TOKEN }}
+    defaults:
+      run:
+        working-directory: plsrdp
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@v7
+      # Known advisories we cannot reach are listed, with reasons, in plsrdp/.cargo/audit.toml.
+      - name: cargo audit
+        run: nix develop ../nix#plsrdp --command cargo audit

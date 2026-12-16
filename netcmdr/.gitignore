@@ -1,0 +1,27 @@
+/target
+/result
+/result-*
+
+# Bytecode from the tools/ scripts.
+__pycache__/
+
+# Copyrighted vendor material, never redistributed. See research/SOURCES.md
+# and research/README.md.
+/research/datasheets/
+/research/decompiled/
+/research/manuals/
+/research/patents/
+/research/software/
+/research/firmware/*.zip
+/research/firmware/extracted/
+/research/firmware/work/*.bin
+/research/firmware/work/out_client/
+/research/firmware/work/out_config/
+/research/notes/analysis/*.pem
+/research/notes/analysis/*.cer
+/research/notes/analysis/*.disasm.txt
+/research/notes/analysis/*.strings.txt
+/research/notes/analysis/*.symbols.txt
+/research/notes/analysis/*.dynsym-demangled.txt
+/research/notes/analysis/ghidra-*.txt
+/research/notes/analysis/*ReadMe*.txt

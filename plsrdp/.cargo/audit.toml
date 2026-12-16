@@ -1,0 +1,10 @@
+# cargo audit (CI: .forgejo/workflows/audit.yml).
+[advisories]
+ignore = [
+    # rsa (Marvin timing attack on RSA decryption) and curve25519-dalek (AVX-512 backend
+    # bug): both only reach us through sspi, IronRDP's CredSSP/NTLM/Kerberos stack. plsrdp
+    # never offers or uses NLA, and its TLS is rustls with aws-lc. IronRDP is pinned
+    # (Cargo.toml), so they cannot be upgraded on their own; drop these with that pin.
+    "RUSTSEC-2023-0071",
+    "RUSTSEC-2026-0620",
+]

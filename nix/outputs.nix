@@ -140,6 +140,18 @@ let
 
   nixosConfigurations = nixpkgs.lib.attrsets.listToAttrs (map mkSystemConfig systems);
 
+  projectPackages =
+    let
+      pkgs = nixpkgs.legacyPackages.x86_64-linux;
+    in
+    nixpkgs.lib.genAttrs [ "foxcast" "netcmdr" "plsrdp" "sheetfox" ] (
+      name:
+      import ./packages/${name}/package.nix {
+        inherit pkgs;
+        inherit (pkgs) lib;
+      }
+    );
+
   # Kept out of nixosConfigurations so the global config and deploys don't see it
   mkInstaller =
     system:
@@ -212,6 +224,14 @@ in
 
   # Anubis' data (bot rules, crawler IP lists) for the routers to block the same networks
   anubisSrc = nixpkgs.legacyPackages.x86_64-linux.anubis.src;
+
+  # The monorepo's projects that build with more than their own toolchain, for CI and by
+  # hand: `nix build ./nix#plsrdp`, `nix develop ./nix#netcmdr`. Same derivations as the
+  # hosts get (nix/packages), on plain nixpkgs.
+  packages.x86_64-linux = projectPackages;
+  devShells.x86_64-linux = nixpkgs.lib.mapAttrs (name: pkg: pkg.devShell) (
+    nixpkgs.lib.filterAttrs (name: pkg: pkg ? devShell) projectPackages
+  );
 
   foxDenLib = foxDenLib;
   self = self;

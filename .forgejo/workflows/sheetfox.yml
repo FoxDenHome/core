@@ -1,0 +1,31 @@
+# Lints, builds and tests sheetfox/ in PRs. nix builds it as nix/packages/sheetfox, for islandfox
+# (buildNpmPackage, deps straight from its package-lock.json).
+name: sheetfox
+
+concurrency:
+  group: sheetfox-${{ github.ref }}
+  cancel-in-progress: true
+
+on:
+  pull_request:
+    paths:
+      - '.forgejo/workflows/sheetfox.yml'
+      - 'sheetfox/**'
+      - '!sheetfox/README.md'
+
+jobs:
+  sheetfox:
+    runs-on: ${{ vars.MANAGED_RUNNER_TAG || 'ubuntu-26.04' }}
+    defaults:
+      run:
+        working-directory: sheetfox
+    steps:
+      - name: Check out the repo
+        uses: https://data.forgejo.org/actions/checkout@v7
+      - uses: https://data.forgejo.org/actions/setup-node@v7
+        with:
+          node-version: lts/*
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+      - run: npm test

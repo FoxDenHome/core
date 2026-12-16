@@ -1,0 +1,1658 @@
+package sender
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/cipher"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/sha512"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"golang.org/x/crypto/chacha20poly1305"
+	"howett.net/plist"
+)
+
+// ReceiverProfile selects a receiver protocol personality. Each profile is a
+// named combination of otherwise independent protocol axes: pairing family,
+// SETUP order, timing protocol, audio descriptor layout, and FairPlay use.
+type ReceiverProfile string
+
+const (
+	ReceiverProfileModern    ReceiverProfile = "modern"
+	ReceiverProfileRoku      ReceiverProfile = "roku"
+	ReceiverProfileLG        ReceiverProfile = "lg"
+	ReceiverProfileAppleTV3  ReceiverProfile = "appletv3"
+	ReceiverProfileUxPlay    ReceiverProfile = "uxplay"
+	ReceiverProfileAirServer ReceiverProfile = "airserver"
+)
+
+// ReceiverAuthMode controls which stages require the single configured Code.
+// PIN advertises an on-screen code; password modes advertise a configured
+// password instead. Combined requires that password for pair-setup and Digest.
+type ReceiverAuthMode string
+
+const (
+	ReceiverAuthNone     ReceiverAuthMode = "none"
+	ReceiverAuthPIN      ReceiverAuthMode = "pin"
+	ReceiverAuthPassword ReceiverAuthMode = "password"
+	ReceiverAuthDigest   ReceiverAuthMode = "digest"
+	ReceiverAuthCombined ReceiverAuthMode = "combined"
+)
+
+// ReceiverConfig configures the in-repository AirPlay receiver. It is intended
+// for protocol and end-to-end testing: media is validated and drained rather
+// than rendered through a desktop player.
+type ReceiverConfig struct {
+	ListenAddress string
+	Profile       ReceiverProfile
+	Auth          ReceiverAuthMode
+	Code          string
+	// HidePasswordStatus keeps configured password/Digest authentication active
+	// while omitting the password-required bit from /info. Some legacy receivers
+	// reveal that requirement only by challenging the first session request.
+	HidePasswordStatus bool
+	// OmitCombinedInfo accepts combinedGetInfoWithControlSetup but omits the
+	// optional nested info dictionary. It exercises the sender's post-session
+	// GET /info compatibility fallback.
+	OmitCombinedInfo bool
+	Name             string
+	Model            string
+	Manufacturer     string
+	DeviceID         string
+	// DisplayWidth and DisplayHeight override the selected validation profile's
+	// advertised pixel size. They must be supplied together.
+	DisplayWidth  int
+	DisplayHeight int
+	// AudioOnly makes the receiver a speaker: /info advertises no video or
+	// screen features and no displays, and video streams are rejected.
+	AudioOnly bool
+	Logger    *log.Logger
+	Debug     bool
+}
+
+// ReceiverStats is a race-free snapshot of protocol and media activity.
+type ReceiverStats struct {
+	Connections       uint64
+	InfoRequests      uint64
+	PINStarts         uint64
+	PairSetup         uint64
+	PairVerify        uint64
+	FairPlayRequests  uint64
+	DigestChallenges  uint64
+	SetupRequests     uint64
+	RecordRequests    uint64
+	ParameterRequests uint64
+	FeedbackRequests  uint64
+	TeardownRequests  uint64
+	EventConnections  uint64
+	VideoConnections  uint64
+	VideoPackets      uint64
+	VideoBytes        uint64
+	VideoDecrypted    uint64
+	VideoCryptoErrors uint64
+	// VideoWidth and VideoHeight are the largest codec-header canvas observed.
+	VideoWidth    uint64
+	VideoHeight   uint64
+	AudioPackets  uint64
+	AudioBytes    uint64
+	TimingProbes  uint64
+	TimingReplies uint64
+	// Playback describes URL playback commands received.
+	Playback ReceiverPlaybackStats
+}
+
+type receiverAtomicStats struct {
+	connections       atomic.Uint64
+	infoRequests      atomic.Uint64
+	pinStarts         atomic.Uint64
+	pairSetup         atomic.Uint64
+	pairVerify        atomic.Uint64
+	fairPlayRequests  atomic.Uint64
+	digestChallenges  atomic.Uint64
+	setupRequests     atomic.Uint64
+	audioControlPort  atomic.Uint64
+	audioConnections  atomic.Uint64
+	recordRequests    atomic.Uint64
+	parameterRequests atomic.Uint64
+	feedbackRequests  atomic.Uint64
+	teardownRequests  atomic.Uint64
+	playback          receiverPlaybackCounters
+}
+
+type receiverProfileSpec struct {
+	name                     string
+	manufacturer             string
+	model                    string
+	sourceVersion            string
+	features                 uint64
+	pairing                  receiverPairingProfile
+	setupOrder               receiverSetupOrder
+	timingProtocol           string
+	ntpInitiator             receiverNTPInitiator
+	advertisePTPInfo         bool
+	providePTPClockIdentity  bool
+	providePTPClockHeaders   bool
+	audioConnectionsWithHAP  bool
+	audioResponseConnections bool
+	audioCodec               AudioCodec
+	supportedScreenFormats   uint64
+	audioSHKWithHAP          bool
+	fairPlayRootKeys         bool
+	legacyVideoKey           receiverLegacyVideoKeyMode
+	omitEventPort            bool
+	displayWidth             int
+	displayHeight            int
+	displayMaxWidth          int
+	displayMaxHeight         int
+	displayRequiresSession   bool
+}
+
+type receiverPairingProfile uint8
+
+const (
+	receiverPairingLegacy receiverPairingProfile = iota
+	receiverPairingModern
+	receiverPairingLegacyHAP
+)
+
+type receiverSetupOrder uint8
+
+const (
+	receiverSetupMediaFirst receiverSetupOrder = iota
+	receiverSetupSessionFirst
+)
+
+type receiverNTPInitiator uint8
+
+const (
+	receiverNTPNone receiverNTPInitiator = iota
+	receiverNTPReceiver
+	receiverNTPSender
+)
+
+type receiverLegacyVideoKeyMode uint8
+
+const (
+	receiverLegacyVideoNone receiverLegacyVideoKeyMode = iota
+	receiverLegacyVideoRaw
+	receiverLegacyVideoMixed
+)
+
+// ReceiverServer implements enough of an AirPlay receiver (mirroring, URL
+// playback and speaker audio) to run the real sender end to end without
+// hardware. Pairing and encrypted
+// control are protocol-faithful; encoded media is parsed/count-checked and
+// discarded.
+type ReceiverServer struct {
+	cfg         ReceiverConfig
+	profile     receiverProfileSpec
+	listener    net.Listener
+	publicKey   ed25519.PublicKey
+	privateKey  ed25519.PrivateKey
+	identifier  string
+	controllers *receiverControllerStore
+	digest      *receiverDigestAuth
+	startedAt   time.Time
+
+	ctx       context.Context
+	cancel    context.CancelFunc
+	closeOnce sync.Once
+	closeErr  error
+	wg        sync.WaitGroup
+	stats     receiverAtomicStats
+	controlMu sync.Mutex
+	controls  map[net.Conn]struct{}
+	serveMu   sync.Mutex
+	serving   bool
+	serveDone chan struct{}
+
+	mediaMu     sync.Mutex
+	activeMedia map[*receiverMediaSession]struct{}
+	mediaTotals receiverMediaStats
+}
+
+// NewReceiverServer opens the configured control listener. Call Serve to
+// accept clients, and Close (or cancel Serve's context) to stop it.
+func NewReceiverServer(cfg ReceiverConfig) (*ReceiverServer, error) {
+	if cfg.ListenAddress == "" {
+		cfg.ListenAddress = "127.0.0.1:7000"
+	}
+	if cfg.Profile == "" {
+		cfg.Profile = ReceiverProfileRoku
+	}
+	if cfg.Auth == "" {
+		cfg.Auth = ReceiverAuthNone
+	}
+	profile, err := receiverProfile(cfg.Profile)
+	if err != nil {
+		return nil, err
+	}
+	if (cfg.DisplayWidth == 0) != (cfg.DisplayHeight == 0) || cfg.DisplayWidth < 0 || cfg.DisplayHeight < 0 {
+		return nil, fmt.Errorf("receiver display dimensions must be two positive values or both zero")
+	}
+	if cfg.DisplayWidth > 0 {
+		profile.displayWidth = cfg.DisplayWidth
+		profile.displayHeight = cfg.DisplayHeight
+	}
+	if cfg.AudioOnly {
+		profile.features &^= FeatureVideo | FeatureScreen | FeatureScreenRotate
+		profile.displayWidth, profile.displayHeight = 0, 0
+	}
+	switch cfg.Auth {
+	case ReceiverAuthNone:
+		if cfg.Code != "" {
+			return nil, fmt.Errorf("receiver code requires an auth mode")
+		}
+	case ReceiverAuthPIN, ReceiverAuthPassword, ReceiverAuthDigest, ReceiverAuthCombined:
+		if cfg.Code == "" {
+			return nil, fmt.Errorf("receiver auth mode %q requires a non-empty code", cfg.Auth)
+		}
+	default:
+		return nil, fmt.Errorf("unknown receiver auth mode %q", cfg.Auth)
+	}
+	if cfg.Name == "" {
+		cfg.Name = profile.name
+	}
+	if cfg.Model == "" {
+		cfg.Model = profile.model
+	}
+	if cfg.Manufacturer == "" {
+		cfg.Manufacturer = profile.manufacturer
+	}
+	if cfg.DeviceID == "" {
+		cfg.DeviceID, err = randomReceiverDeviceID()
+		if err != nil {
+			return nil, err
+		}
+	}
+	if cfg.Logger == nil {
+		cfg.Logger = log.Default()
+	}
+
+	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return nil, fmt.Errorf("generate receiver identity: %w", err)
+	}
+	digestPassword := ""
+	if cfg.Auth == ReceiverAuthDigest || cfg.Auth == ReceiverAuthCombined {
+		digestPassword = cfg.Code
+	}
+	digest, err := newReceiverDigestAuth(digestPassword)
+	if err != nil {
+		return nil, fmt.Errorf("configure receiver digest auth: %w", err)
+	}
+	listener, err := net.Listen("tcp", cfg.ListenAddress)
+	if err != nil {
+		return nil, fmt.Errorf("listen on %s: %w", cfg.ListenAddress, err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	server := &ReceiverServer{
+		cfg:         cfg,
+		profile:     profile,
+		listener:    listener,
+		publicKey:   publicKey,
+		privateKey:  privateKey,
+		identifier:  generateUUID(),
+		controllers: newReceiverControllerStore(),
+		digest:      digest,
+		startedAt:   time.Now(),
+		ctx:         ctx,
+		cancel:      cancel,
+		activeMedia: make(map[*receiverMediaSession]struct{}),
+		controls:    make(map[net.Conn]struct{}),
+		serveDone:   make(chan struct{}),
+	}
+	return server, nil
+}
+
+func receiverProfile(profile ReceiverProfile) (receiverProfileSpec, error) {
+	switch profile {
+	case ReceiverProfileModern:
+		return receiverProfileSpec{
+			name:                     "foxCast modern Apple test receiver",
+			manufacturer:             "Apple Inc.",
+			model:                    "AppleTV14,1",
+			sourceVersion:            modernAirPlaySourceVersion,
+			features:                 uint64(0x3c177fde4a7fdfd5),
+			pairing:                  receiverPairingModern,
+			setupOrder:               receiverSetupSessionFirst,
+			timingProtocol:           timingProtocolPTP,
+			providePTPClockIdentity:  true,
+			providePTPClockHeaders:   true,
+			audioConnectionsWithHAP:  true,
+			audioResponseConnections: true,
+			audioCodec:               AudioCodecALAC,
+			supportedScreenFormats:   0x40000,
+			audioSHKWithHAP:          true,
+			displayWidth:             1920,
+			displayHeight:            1080,
+			displayMaxWidth:          3840,
+			displayMaxHeight:         2160,
+			displayRequiresSession:   true,
+		}, nil
+	case ReceiverProfileRoku:
+		return receiverProfileSpec{
+			name:         "foxCast Roku test receiver",
+			manufacturer: "Roku",
+			model:        "3820R2",
+			// Roku's current implementation advertises PTP capability but retains
+			// its established NTP behavior. Keep the real implementation version
+			// here so the sender's narrowly versioned interoperability rule is
+			// exercised instead of hiding it behind an obsolete sender version.
+			sourceVersion:            "377.40.00",
+			features:                 uint64(0x038bcf46007f8ad0),
+			pairing:                  receiverPairingLegacy,
+			setupOrder:               receiverSetupMediaFirst,
+			timingProtocol:           timingProtocolNTP,
+			ntpInitiator:             receiverNTPReceiver,
+			advertisePTPInfo:         true,
+			audioConnectionsWithHAP:  true,
+			audioResponseConnections: true,
+			audioCodec:               AudioCodecALAC,
+			supportedScreenFormats:   0x40000,
+			audioSHKWithHAP:          true,
+			displayWidth:             1920,
+			displayHeight:            1080,
+		}, nil
+	case ReceiverProfileLG:
+		return receiverProfileSpec{
+			name:                    "foxCast LG test receiver",
+			manufacturer:            "LG Electronics",
+			model:                   "75UP75009LC",
+			sourceVersion:           "377.25.06",
+			features:                uint64(0x038bcb46007f8ad0),
+			pairing:                 receiverPairingLegacyHAP,
+			setupOrder:              receiverSetupMediaFirst,
+			timingProtocol:          timingProtocolPTP,
+			advertisePTPInfo:        true,
+			providePTPClockIdentity: true,
+			audioCodec:              AudioCodecALAC,
+			supportedScreenFormats:  0x40000,
+			audioSHKWithHAP:         true,
+			displayWidth:            1920,
+			displayHeight:           1080,
+		}, nil
+	case ReceiverProfileAppleTV3:
+		return receiverProfileSpec{
+			name:                   "foxCast legacy Apple TV test receiver",
+			manufacturer:           "Apple Inc.",
+			model:                  "AppleTV3,2",
+			sourceVersion:          "220.68",
+			features:               uint64(0x1e5a7ffff7),
+			pairing:                receiverPairingLegacy,
+			setupOrder:             receiverSetupMediaFirst,
+			timingProtocol:         timingProtocolNTP,
+			ntpInitiator:           receiverNTPReceiver,
+			audioCodec:             AudioCodecALAC,
+			supportedScreenFormats: 0x40000,
+			fairPlayRootKeys:       true,
+			legacyVideoKey:         receiverLegacyVideoRaw,
+		}, nil
+	case ReceiverProfileUxPlay:
+		return receiverProfileSpec{
+			name:                   "foxCast UxPlay-compatible test receiver",
+			manufacturer:           "UxPlay",
+			model:                  "AppleTV3,2",
+			sourceVersion:          "220.68",
+			features:               uint64(0x527ffee6),
+			pairing:                receiverPairingLegacy,
+			setupOrder:             receiverSetupMediaFirst,
+			timingProtocol:         timingProtocolNTP,
+			ntpInitiator:           receiverNTPReceiver,
+			audioCodec:             AudioCodecALAC,
+			supportedScreenFormats: 0x40000,
+			fairPlayRootKeys:       true,
+			legacyVideoKey:         receiverLegacyVideoMixed,
+			omitEventPort:          true,
+			displayWidth:           1920,
+			displayHeight:          1080,
+		}, nil
+	case ReceiverProfileAirServer:
+		return receiverProfileSpec{
+			name:                    "foxCast AirServer/Airtame test receiver",
+			manufacturer:            "AirServer",
+			model:                   "AppleTV5,3",
+			sourceVersion:           "375.3",
+			features:                uint64(0x3c177fde4a7fdfd5),
+			pairing:                 receiverPairingLegacy,
+			setupOrder:              receiverSetupSessionFirst,
+			timingProtocol:          timingProtocolNTP,
+			ntpInitiator:            receiverNTPSender,
+			audioConnectionsWithHAP: true,
+			audioCodec:              AudioCodecAACELD,
+			supportedScreenFormats:  0x1000000,
+			audioSHKWithHAP:         true,
+			fairPlayRootKeys:        true,
+		}, nil
+	default:
+		return receiverProfileSpec{}, fmt.Errorf("unknown receiver profile %q", profile)
+	}
+}
+
+func randomReceiverDeviceID() (string, error) {
+	var address [6]byte
+	if _, err := io.ReadFull(rand.Reader, address[:]); err != nil {
+		return "", fmt.Errorf("generate receiver device ID: %w", err)
+	}
+	address[0] = address[0]&0xfe | 0x02
+	return fmt.Sprintf("%02X:%02X:%02X:%02X:%02X:%02X",
+		address[0], address[1], address[2], address[3], address[4], address[5]), nil
+}
+
+// Addr returns the actual bound control address, including an ephemeral port.
+func (s *ReceiverServer) Addr() net.Addr { return s.listener.Addr() }
+
+// Serve accepts control connections until ctx is cancelled or Close is called.
+func (s *ReceiverServer) Serve(ctx context.Context) error {
+	if ctx == nil {
+		return fmt.Errorf("receiver Serve context is nil")
+	}
+	s.serveMu.Lock()
+	if s.serving {
+		s.serveMu.Unlock()
+		return fmt.Errorf("receiver Serve is already running")
+	}
+	s.serving = true
+	s.serveMu.Unlock()
+	defer close(s.serveDone)
+
+	stop := context.AfterFunc(ctx, func() { _ = s.Close() })
+	defer stop()
+	s.logf("listening on %s (profile=%s auth=%s)", s.listener.Addr(), s.cfg.Profile, s.cfg.Auth)
+	for {
+		conn, err := s.listener.Accept()
+		if err != nil {
+			if s.ctx.Err() != nil || ctx.Err() != nil || errors.Is(err, net.ErrClosed) {
+				return nil
+			}
+			return fmt.Errorf("accept receiver control connection: %w", err)
+		}
+		s.stats.connections.Add(1)
+		s.controlMu.Lock()
+		s.controls[conn] = struct{}{}
+		s.controlMu.Unlock()
+		s.wg.Add(1)
+		go func() {
+			defer s.wg.Done()
+			defer func() {
+				s.controlMu.Lock()
+				delete(s.controls, conn)
+				s.controlMu.Unlock()
+			}()
+			if err := s.serveControlConnection(conn); err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, net.ErrClosed) {
+				s.logf("control connection %s failed: %v", conn.RemoteAddr(), err)
+			}
+		}()
+	}
+}
+
+// Close stops accepting and closes all active media endpoints.
+func (s *ReceiverServer) Close() error {
+	s.closeOnce.Do(func() {
+		s.cancel()
+		s.closeErr = s.listener.Close()
+		s.serveMu.Lock()
+		serving := s.serving
+		serveDone := s.serveDone
+		s.serveMu.Unlock()
+		if serving {
+			<-serveDone
+		}
+		s.controlMu.Lock()
+		controls := make([]net.Conn, 0, len(s.controls))
+		for conn := range s.controls {
+			controls = append(controls, conn)
+		}
+		s.controlMu.Unlock()
+		for _, conn := range controls {
+			_ = conn.Close()
+		}
+		s.mediaMu.Lock()
+		media := make([]*receiverMediaSession, 0, len(s.activeMedia))
+		for session := range s.activeMedia {
+			media = append(media, session)
+		}
+		s.mediaMu.Unlock()
+		for _, session := range media {
+			_ = session.Close()
+		}
+	})
+	s.wg.Wait()
+	if errors.Is(s.closeErr, net.ErrClosed) {
+		return nil
+	}
+	return s.closeErr
+}
+
+func (s *ReceiverServer) logf(format string, args ...any) {
+	if s.cfg.Debug {
+		s.cfg.Logger.Printf("[RECEIVER] "+format, args...)
+	}
+}
+
+type receiverConnection struct {
+	server       *ReceiverServer
+	conn         net.Conn
+	reader       *bufio.Reader
+	pairing      *receiverPairingState
+	fairplay     *receiverFPSAPState
+	hap          *receiverHAPStream
+	media        *receiverMediaSession
+	timingProbed bool
+	sessionState receiverSessionState
+	// playback is set when the control SETUP describes a URL playback
+	// session rather than screen mirroring.
+	playback bool
+	// audioOnly is set once a non-mirroring session carries an audio
+	// stream: a sender using the receiver as a speaker.
+	audioOnly bool
+	// sessionTiming is the timingProtocol of the session descriptor.
+	sessionTiming string
+}
+
+type receiverSessionState uint8
+
+const (
+	receiverSessionInitial receiverSessionState = iota
+	receiverSessionControlPrepared
+	receiverSessionRecorded
+	receiverSessionAudioPrepared
+	receiverSessionVideoPrepared
+	receiverSessionReady
+	receiverSessionTornDown
+)
+
+type receiverSetupKind uint8
+
+const (
+	receiverSetupControl receiverSetupKind = iota
+	receiverSetupAudio
+	receiverSetupVideo
+)
+
+func (s *ReceiverServer) serveControlConnection(conn net.Conn) error {
+	defer conn.Close()
+	pairingCode := ""
+	if s.cfg.Auth == ReceiverAuthPIN || s.cfg.Auth == ReceiverAuthPassword || s.cfg.Auth == ReceiverAuthCombined {
+		pairingCode = s.cfg.Code
+	}
+	pairing, err := newReceiverPairingState(receiverPairingConfig{
+		identifier: s.identifier,
+		privateKey: s.privateKey,
+		pin:        pairingCode,
+		// Password-protected receivers key transient pairing with the password.
+		transientPassword: s.cfg.Auth == ReceiverAuthPassword || s.cfg.Auth == ReceiverAuthCombined,
+		controllers:       s.controllers,
+	})
+	if err != nil {
+		return err
+	}
+	var fairplay *receiverFPSAPState
+	if s.profile.features&FeatureFPSAP25 != 0 {
+		fairplay, err = newReceiverFPSAPState(rand.Reader)
+		if err != nil {
+			return fmt.Errorf("initialize receiver FPSAP: %w", err)
+		}
+	}
+	state := &receiverConnection{
+		server:   s,
+		conn:     conn,
+		reader:   bufio.NewReaderSize(conn, receiverHeaderLimit),
+		pairing:  pairing,
+		fairplay: fairplay,
+	}
+	defer state.closeMedia()
+
+	for {
+		if err := conn.SetReadDeadline(time.Now().Add(2 * time.Minute)); err != nil {
+			return err
+		}
+		request, err := readReceiverRequest(state.reader)
+		if err != nil {
+			return err
+		}
+		_ = conn.SetReadDeadline(time.Time{})
+		s.logf("<- %s %s (body=%d encrypted=%t)", request.method, request.uri, len(request.body), state.hap != nil)
+		response, enableKeys := state.dispatch(request)
+		if err := state.writeResponse(request, response); err != nil {
+			return err
+		}
+		if enableKeys != nil {
+			if err := state.enableEncryption(*enableKeys); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+type receiverRequest struct {
+	method   string
+	uri      string
+	protocol string
+	headers  map[string]string
+	body     []byte
+}
+
+const (
+	receiverHeaderLimit = 32 * 1024
+	receiverBodyLimit   = 8 * 1024 * 1024
+)
+
+func readReceiverRequest(reader *bufio.Reader) (receiverRequest, error) {
+	line, used, err := readReceiverLine(reader, receiverHeaderLimit)
+	if err != nil {
+		return receiverRequest{}, err
+	}
+	parts := strings.Fields(line)
+	// URL playback sends /play as HTTP/1.1 on the same control connection.
+	if len(parts) != 3 || parts[2] != "RTSP/1.0" && parts[2] != "HTTP/1.1" {
+		return receiverRequest{}, fmt.Errorf("invalid RTSP request line %q", line)
+	}
+	request := receiverRequest{method: parts[0], uri: parts[1], protocol: parts[2], headers: make(map[string]string)}
+	contentLength := 0
+	for {
+		line, size, err := readReceiverLine(reader, receiverHeaderLimit-used)
+		if err != nil {
+			return receiverRequest{}, err
+		}
+		used += size
+		if line == "" {
+			break
+		}
+		name, value, ok := strings.Cut(line, ":")
+		if !ok {
+			return receiverRequest{}, fmt.Errorf("invalid RTSP header %q", line)
+		}
+		name = strings.ToLower(strings.TrimSpace(name))
+		value = strings.TrimSpace(value)
+		if name == "" {
+			return receiverRequest{}, fmt.Errorf("empty RTSP header name")
+		}
+		if _, duplicate := request.headers[name]; duplicate {
+			return receiverRequest{}, fmt.Errorf("duplicate RTSP header %q", name)
+		}
+		request.headers[name] = value
+		if name == "content-length" {
+			contentLength, err = strconv.Atoi(value)
+			if err != nil || contentLength < 0 || contentLength > receiverBodyLimit {
+				return receiverRequest{}, fmt.Errorf("invalid Content-Length %q", value)
+			}
+		}
+	}
+	if contentLength > 0 {
+		request.body = make([]byte, contentLength)
+		if _, err := io.ReadFull(reader, request.body); err != nil {
+			return receiverRequest{}, fmt.Errorf("read RTSP body: %w", err)
+		}
+	}
+	return request, nil
+}
+
+func readReceiverLine(reader *bufio.Reader, limit int) (string, int, error) {
+	if limit <= 0 {
+		return "", 0, fmt.Errorf("RTSP headers exceed %d bytes", receiverHeaderLimit)
+	}
+	var line []byte
+	for {
+		fragment, err := reader.ReadSlice('\n')
+		if len(line)+len(fragment) > limit {
+			return "", 0, fmt.Errorf("RTSP headers exceed %d bytes", receiverHeaderLimit)
+		}
+		line = append(line, fragment...)
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, bufio.ErrBufferFull) {
+			return "", 0, err
+		}
+	}
+	if len(line) < 2 || line[len(line)-2] != '\r' {
+		return "", 0, fmt.Errorf("RTSP line is not CRLF terminated")
+	}
+	return string(line[:len(line)-2]), len(line), nil
+}
+
+type receiverResponse struct {
+	status      int
+	contentType string
+	headers     map[string]string
+	body        []byte
+}
+
+func receiverOK(body []byte, contentType string) receiverResponse {
+	return receiverResponse{status: 200, body: body, contentType: contentType}
+}
+
+func (c *receiverConnection) dispatch(request receiverRequest) (receiverResponse, *receiverPairingSessionKeys) {
+	s := c.server
+	path := requestPath(request.uri)
+	switch {
+	case request.method == "GET" && path == "/info":
+		s.stats.infoRequests.Add(1)
+		body, err := s.infoPlist(c.sessionState != receiverSessionInitial)
+		if err != nil {
+			return receiverError(500, err), nil
+		}
+		return receiverOK(body, "application/x-apple-binary-plist"), nil
+
+	case request.method == "POST" && path == "/pair-pin-start":
+		s.stats.pinStarts.Add(1)
+		if s.cfg.Auth != ReceiverAuthPIN {
+			return receiverResponse{status: 453}, nil
+		}
+		s.cfg.Logger.Printf("[RECEIVER] pairing code: %s", s.cfg.Code)
+		return receiverOK(nil, ""), nil
+
+	case request.method == "POST" && path == "/pair-setup":
+		s.stats.pairSetup.Add(1)
+		if err := c.validatePairSetupRequest(request); err != nil {
+			s.logf("pair-setup protocol rejected: %v", err)
+			return receiverError(500, err), nil
+		}
+		body, err := c.pairing.pairSetup(request.body)
+		if err != nil {
+			s.logf("pair-setup rejected: %v", err)
+			return receiverError(400, err), nil
+		}
+		response := receiverOK(body, "application/octet-stream")
+		// M4-only transient setup leaves the connection verified.
+		keys, verified := c.pairing.sessionKeys()
+		if verified && keys.encrypted && c.hap == nil {
+			return response, &keys
+		}
+		return response, nil
+
+	case request.method == "POST" && path == "/pair-verify":
+		s.stats.pairVerify.Add(1)
+		body, err := c.pairing.pairVerify(request.body)
+		if err != nil {
+			s.logf("pair-verify rejected: %v", err)
+			return receiverError(400, err), nil
+		}
+		response := receiverOK(body, "application/octet-stream")
+		keys, verified := c.pairing.sessionKeys()
+		if verified && keys.encrypted && c.hap == nil {
+			return response, &keys
+		}
+		return response, nil
+	}
+
+	if receiverIsSessionRequest(request, path) || request.method == "POST" && path == "/fp-setup" {
+		if _, verified := c.pairing.sessionKeys(); !verified {
+			return receiverError(455, fmt.Errorf("pair-verify must complete before %s", request.method)), nil
+		}
+	}
+
+	if !c.authorize(request) {
+		s.stats.digestChallenges.Add(1)
+		return receiverResponse{
+			status:  401,
+			headers: map[string]string{"WWW-Authenticate": s.digest.challengeHeader()},
+		}, nil
+	}
+
+	switch {
+	case request.method == "POST" && path == "/fp-setup":
+		s.stats.fairPlayRequests.Add(1)
+		if c.fairplay == nil {
+			return receiverResponse{status: 404}, nil
+		}
+		if request.headers["x-apple-et"] != "32" {
+			return receiverError(400, fmt.Errorf("fp-setup requires X-Apple-ET: 32")), nil
+		}
+		body, err := c.fairplay.exchange(request.body)
+		if err != nil {
+			s.logf("fp-setup rejected: %v", err)
+			return receiverError(400, err), nil
+		}
+		return receiverOK(body, "application/octet-stream"), nil
+	case request.method == "SETUP":
+		s.stats.setupRequests.Add(1)
+		if c.fairplay != nil && !c.fairplay.complete() {
+			return receiverError(455, fmt.Errorf("FairPlay SAP must complete before SETUP")), nil
+		}
+		return c.handleSetup(request), nil
+	case request.method == "RECORD":
+		s.stats.recordRequests.Add(1)
+		return c.handleRecord(), nil
+	case request.method == "SET_PARAMETER":
+		s.stats.parameterRequests.Add(1)
+		if c.sessionState != receiverSessionReady {
+			return c.invalidSessionState(request.method), nil
+		}
+		return receiverOK(nil, ""), nil
+	case request.method == "POST" && path == "/feedback":
+		s.stats.feedbackRequests.Add(1)
+		if c.sessionState != receiverSessionReady && !c.playbackSessionActive() {
+			return c.invalidSessionState("feedback"), nil
+		}
+		body, err := plist.Marshal(map[string]any{
+			"streams": []any{map[string]any{"type": int64(96), "sr": int64(44100)}},
+		}, plist.BinaryFormat)
+		if err != nil {
+			return receiverError(500, err), nil
+		}
+		return receiverResponse{status: 200, contentType: "application/x-apple-binary-plist", body: body, headers: s.profileClockHeaders()}, nil
+	case receiverIsPlaybackRequest(request, path):
+		return c.handlePlayback(request, path), nil
+	case request.method == "TEARDOWN":
+		s.stats.teardownRequests.Add(1)
+		if c.sessionState == receiverSessionInitial || c.sessionState == receiverSessionTornDown {
+			return c.invalidSessionState(request.method), nil
+		}
+		c.closeMedia()
+		c.sessionState = receiverSessionTornDown
+		return receiverOK(nil, ""), nil
+	default:
+		return receiverResponse{status: 404}, nil
+	}
+}
+
+func (c *receiverConnection) validatePairSetupRequest(request receiverRequest) error {
+	raw := len(request.body) == ed25519.PublicKeySize
+	hkp := pairingTypeLegacy
+	if value := request.headers["x-apple-hkp"]; value != "" {
+		var err error
+		hkp, err = strconv.Atoi(value)
+		if err != nil {
+			return fmt.Errorf("pair-setup has invalid X-Apple-HKP %q", value)
+		}
+	}
+	switch c.server.profile.pairing {
+	case receiverPairingModern:
+		if raw || hkp == pairingTypeLegacy {
+			return fmt.Errorf("modern profile requires CoreUtils/HAP pairing")
+		}
+	case receiverPairingLegacy:
+		if hkp != pairingTypeLegacy {
+			return fmt.Errorf("legacy profile requires X-Apple-HKP %d", pairingTypeLegacy)
+		}
+	case receiverPairingLegacyHAP:
+		if raw || hkp != pairingTypeLegacy {
+			return fmt.Errorf("third-party profile requires encrypted legacy HAP pairing")
+		}
+	default:
+		return fmt.Errorf("receiver has invalid pairing profile %d", c.server.profile.pairing)
+	}
+	return nil
+}
+
+func receiverIsSessionRequest(request receiverRequest, path string) bool {
+	return request.method == "SETUP" ||
+		request.method == "RECORD" ||
+		request.method == "SET_PARAMETER" ||
+		request.method == "TEARDOWN" ||
+		request.method == "POST" && path == "/feedback" ||
+		receiverIsPlaybackRequest(request, path)
+}
+
+func requestPath(uri string) string {
+	if strings.HasPrefix(uri, "rtsp://") {
+		if slash := strings.Index(uri[len("rtsp://"):], "/"); slash >= 0 {
+			return uri[len("rtsp://")+slash:]
+		}
+	}
+	return uri
+}
+
+func (c *receiverConnection) authorize(request receiverRequest) bool {
+	if c.server.digest == nil || !c.server.digest.enabled() {
+		return true
+	}
+	return c.server.digest.authorize(request.method, request.uri, request.headers["authorization"])
+}
+
+func receiverError(status int, err error) receiverResponse {
+	body := []byte(err.Error())
+	return receiverResponse{status: status, contentType: "text/plain", body: body}
+}
+
+func (s *ReceiverServer) infoPlist(sessionPrepared bool) ([]byte, error) {
+	return plist.Marshal(s.info(sessionPrepared), plist.BinaryFormat)
+}
+
+func (s *ReceiverServer) info(sessionPrepared bool) map[string]any {
+	statusFlags := uint64(4)
+	if s.cfg.Auth == ReceiverAuthPIN {
+		statusFlags |= statusFlagPINRequiredForPairing
+	}
+	if !s.cfg.HidePasswordStatus &&
+		(s.cfg.Auth == ReceiverAuthPassword || s.cfg.Auth == ReceiverAuthDigest || s.cfg.Auth == ReceiverAuthCombined) {
+		statusFlags |= statusFlagPasswordRequired
+	}
+	info := map[string]any{
+		"name":            s.cfg.Name,
+		"model":           s.cfg.Model,
+		"manufacturer":    s.cfg.Manufacturer,
+		"deviceID":        s.cfg.DeviceID,
+		"macAddress":      s.cfg.DeviceID,
+		"protocolVersion": "1.1",
+		"sourceVersion":   s.profile.sourceVersion,
+		"features":        s.profile.features,
+		"supportedFormats": map[string]any{
+			"screenStream": s.profile.supportedScreenFormats,
+			"audioStream":  s.profile.supportedScreenFormats,
+		},
+		"statusFlags":              statusFlags,
+		"pk":                       []byte(s.publicKey),
+		"initialVolume":            float64(0),
+		"volumeControlType":        int64(0),
+		"keepAliveSendStatsAsBody": true,
+		"audioLatencies": []any{map[string]any{
+			"type": int64(100), "ch": int64(2),
+			"inputLatencyMicros": int64(0), "outputLatencyMicros": int64(0),
+		}},
+	}
+	if s.profile.displayWidth > 0 && s.profile.displayHeight > 0 &&
+		(sessionPrepared || !s.profile.displayRequiresSession) {
+		maxWidth, maxHeight := s.profile.displayMaxWidth, s.profile.displayMaxHeight
+		if maxWidth <= 0 || maxHeight <= 0 {
+			maxWidth, maxHeight = s.profile.displayWidth, s.profile.displayHeight
+		}
+		info["displays"] = []any{map[string]any{
+			"width": int64(s.profile.displayWidth), "height": int64(s.profile.displayHeight),
+			"widthPixels": int64(s.profile.displayWidth), "heightPixels": int64(s.profile.displayHeight),
+			"widthPixelsMax": int64(maxWidth), "heightPixelsMax": int64(maxHeight),
+			"widthPhysical": int64(0), "heightPhysical": int64(0),
+			"overscanned": false, "rotation": false, "receiverSupports444": true,
+			"maxFPS": int64(60), "uuid": generateUUID(),
+		}}
+	}
+	if s.profile.advertisePTPInfo {
+		info["PTPInfo"] = map[string]any{"SupportsClockPortMatchingOverride": true}
+	}
+	return info
+}
+
+func (c *receiverConnection) handleSetup(request receiverRequest) receiverResponse {
+	var setup map[string]any
+	if _, err := plist.Unmarshal(request.body, &setup); err != nil {
+		return receiverError(400, fmt.Errorf("decode SETUP plist: %w", err))
+	}
+	streams, err := receiverSetupStreams(setup)
+	if err != nil {
+		return receiverError(400, err)
+	}
+	kind, err := receiverSetupKindForStreams(streams)
+	if err != nil {
+		return receiverError(400, err)
+	}
+	if kind == receiverSetupVideo && c.server.cfg.AudioOnly {
+		return receiverError(400, fmt.Errorf("audio-only receiver does not accept a video stream"))
+	}
+	// A speaker session describes itself as non-mirroring, either in its
+	// control SETUP (session-first) or alongside the audio stream.
+	mirroring, hasMirroringKey := setup["isScreenMirroringSession"].(bool)
+	audioOnly := kind == receiverSetupAudio && (c.playback || hasMirroringKey && !mirroring)
+	nextState, err := c.nextSetupState(kind, audioOnly)
+	if err != nil {
+		return receiverError(455, err)
+	}
+	if err := c.validateSetup(setup, streams, kind, audioOnly); err != nil {
+		return receiverError(400, err)
+	}
+	if err := c.ensureMedia(); err != nil {
+		return receiverError(500, err)
+	}
+	if kind == receiverSetupVideo {
+		if err := c.configureLegacyVideo(setup, streams[0]); err != nil {
+			return receiverError(400, err)
+		}
+	}
+	endpoints := c.media.Endpoints()
+	response := receiverSetupResponse(c.server.profile, endpoints)
+	if kind == receiverSetupControl {
+		if combined, _ := setup["combinedGetInfoWithControlSetup"].(bool); combined && !c.server.cfg.OmitCombinedInfo {
+			response["info"] = c.server.info(true)
+		}
+	}
+	if c.server.profile.timingProtocol == timingProtocolPTP && c.server.profile.providePTPClockIdentity {
+		response["timingPeerInfo"] = map[string]any{
+			"ClockID":                           int64(0x4454424c54414b45),
+			"ID":                                c.server.identifier,
+			"DeviceType":                        int64(1),
+			"Addresses":                         []any{controlLocalIP(c.conn)},
+			"SupportsClockPortMatchingOverride": true,
+		}
+	}
+	if c.server.profile.timingProtocol == timingProtocolNTP && c.server.profile.ntpInitiator == receiverNTPSender {
+		response["timingPort"] = int64(endpoints.TimingPort)
+	}
+
+	if len(streams) == 0 {
+		result := c.setupPlistResponse(response)
+		if result.status == 200 {
+			c.sessionState = nextState
+			mirroring, _ := setup["isScreenMirroringSession"].(bool)
+			_, described := setup["timingProtocol"]
+			c.playback = kind == receiverSetupControl && described && !mirroring
+			c.sessionTiming, _ = setup["timingProtocol"].(string)
+		}
+		return result
+	}
+	streamResponses := make([]any, 0, len(streams))
+	for _, stream := range streams {
+		switch plistInt(stream["type"]) {
+		case 96:
+			if c.server.profile.timingProtocol == timingProtocolNTP &&
+				c.server.profile.ntpInitiator == receiverNTPReceiver && !c.timingProbed {
+				c.probeLegacyTiming(setup)
+			}
+			audio := map[string]any{
+				"type":                     int64(96),
+				"arrivalToRenderLatencyMs": int64(0),
+			}
+			if c.server.profile.audioResponseConnections {
+				audio["streamConnections"] = map[string]any{
+					"streamConnectionTypeRTP":  map[string]any{"streamConnectionKeyPort": int64(endpoints.AudioRTPPort)},
+					"streamConnectionTypeRTCP": map[string]any{"streamConnectionKeyPort": int64(endpoints.AudioRTCPPort)},
+				}
+			} else {
+				audio["dataPort"] = int64(endpoints.AudioRTPPort)
+				audio["controlPort"] = int64(endpoints.AudioRTCPPort)
+			}
+			streamResponses = append(streamResponses, audio)
+		case 110:
+			streamResponses = append(streamResponses, map[string]any{
+				"type": int64(110), "dataPort": int64(endpoints.VideoPort),
+			})
+		default:
+			return receiverError(400, fmt.Errorf("unsupported SETUP stream type %d", plistInt(stream["type"])))
+		}
+	}
+	response["streams"] = streamResponses
+	result := c.setupPlistResponse(response)
+	if result.status == 200 {
+		c.sessionState = nextState
+		if audioOnly {
+			c.audioOnly, c.playback = true, false
+		}
+	}
+	return result
+}
+
+func receiverSetupResponse(profile receiverProfileSpec, endpoints receiverMediaEndpoints) map[string]any {
+	response := map[string]any{"skipRecord": false}
+	if !profile.omitEventPort {
+		response["eventPort"] = int64(endpoints.EventPort)
+	}
+	return response
+}
+
+func (c *receiverConnection) validateSetup(setup map[string]any, streams []map[string]any, kind receiverSetupKind, audioOnly bool) error {
+	profile := c.server.profile
+	synthetic := len(setup) == 0
+	if len(streams) == 1 && len(streams[0]) == 1 {
+		_, synthetic = streams[0]["type"]
+	}
+	_, hasSession := setup["isScreenMirroringSession"]
+	if !hasSession {
+		_, hasSession = setup["timingProtocol"]
+	}
+
+	if profile.setupOrder == receiverSetupSessionFirst {
+		if kind == receiverSetupControl && !hasSession && !synthetic {
+			return fmt.Errorf("control SETUP omitted the session descriptor")
+		}
+		if kind != receiverSetupControl && hasSession {
+			return fmt.Errorf("session-first media SETUP repeated the session descriptor")
+		}
+	} else if kind == receiverSetupControl {
+		return fmt.Errorf("media-first receiver does not accept a control-only SETUP")
+	} else if !hasSession && !synthetic {
+		return fmt.Errorf("media-first SETUP omitted the session descriptor")
+	}
+
+	if hasSession {
+		protocol, _ := setup["timingProtocol"].(string)
+		mirroring, _ := setup["isScreenMirroringSession"].(bool)
+		// URL playback and audio senders (pyatv, iOS video) use NTP even on
+		// receivers whose mirroring sessions use PTP.
+		expected := profile.timingProtocol
+		if !mirroring && protocol == timingProtocolNTP {
+			expected = timingProtocolNTP
+		}
+		if protocol != expected {
+			return fmt.Errorf("timingProtocol is %q, want %q", protocol, expected)
+		}
+		c.sessionTiming = protocol
+		switch expected {
+		case timingProtocolNTP:
+			if plistInt(setup["timingPort"]) <= 0 {
+				return fmt.Errorf("NTP SETUP omitted timingPort")
+			}
+		case timingProtocolPTP:
+			if _, ok := setup["timingPeerInfo"].(map[string]any); !ok {
+				return fmt.Errorf("PTP SETUP omitted timingPeerInfo")
+			}
+			if peers, ok := setup["timingPeerList"].([]any); !ok || len(peers) == 0 {
+				return fmt.Errorf("PTP SETUP omitted timingPeerList")
+			}
+		default:
+			return fmt.Errorf("receiver has invalid timing protocol %q", profile.timingProtocol)
+		}
+	}
+
+	if profile.fairPlayRootKeys && c.fairplay != nil && c.fairplay.complete() {
+		if len(plistBytes(setup["ekey"])) == 0 || len(plistBytes(setup["eiv"])) == 0 {
+			return fmt.Errorf("SETUP omitted root FairPlay ekey/eiv")
+		}
+		if kind != receiverSetupVideo && plistInt(setup["et"]) != 32 {
+			return fmt.Errorf("SETUP omitted FairPlay et=32")
+		}
+	}
+
+	if kind != receiverSetupAudio || len(streams) != 1 {
+		return nil
+	}
+	stream := streams[0]
+	if synthetic {
+		return nil
+	}
+	ct, spf, format, _, _, _ := profile.audioCodec.Info()
+	if plistInt(stream["ct"]) != int(ct) || plistInt(stream["spf"]) != int(spf) ||
+		plistInt(stream["audioFormat"]) != int(format) {
+		return fmt.Errorf("audio descriptor is ct=%d spf=%d format=0x%x, want ct=%d spf=%d format=0x%x",
+			plistInt(stream["ct"]), plistInt(stream["spf"]), plistInt(stream["audioFormat"]), ct, spf, format)
+	}
+	if err := validateReceiverAudioRouting(stream, audioOnly); err != nil {
+		return err
+	}
+	// HomePods (AirTunes 980.77) accept an NTP speaker session but answer 400
+	// to its audio stream; the stream is accepted once the session uses PTP.
+	if audioOnly && profile.timingProtocol == timingProtocolPTP && c.sessionTiming == timingProtocolNTP {
+		return fmt.Errorf("PTP receiver does not play a speaker stream timed by NTP")
+	}
+	_, hasConnections := stream["streamConnections"].(map[string]any)
+	hasControlPort := plistInt(stream["controlPort"]) > 0
+	// Count both accepted and rejected descriptor shapes. This lets the fixture
+	// verify that capability-based selection is attempted first and that the
+	// sender performs at most one bounded alternate-layout probe after a 400.
+	if hasConnections {
+		c.server.stats.audioConnections.Add(1)
+	}
+	if hasControlPort {
+		c.server.stats.audioControlPort.Add(1)
+	}
+	wantConnections := profile.audioConnectionsWithHAP && c.hap != nil
+	if wantConnections {
+		if !hasConnections || hasControlPort {
+			return fmt.Errorf("audio descriptor must use streamConnections without controlPort")
+		}
+	} else if !hasControlPort || hasConnections {
+		return fmt.Errorf("audio descriptor must use controlPort without streamConnections")
+	}
+	if profile.audioSHKWithHAP && c.hap != nil && len(plistBytes(stream["shk"])) != chacha20poly1305.KeySize {
+		return fmt.Errorf("encrypted audio descriptor omitted 32-byte shk")
+	}
+	if profile.audioCodec == AudioCodecAACELD {
+		if _, ok := stream["redundantAudio"]; ok {
+			return fmt.Errorf("AAC-ELD descriptor must not enable redundantAudio")
+		}
+	}
+	return nil
+}
+
+// validateReceiverAudioRouting checks that a speaker stream asks for the
+// receiver's media path and stays within the realtime latency window, and
+// that screen audio is not routed there.
+func validateReceiverAudioRouting(stream map[string]any, audioOnly bool) error {
+	isMedia, _ := stream["isMedia"].(bool)
+	usingScreen, _ := stream["usingScreen"].(bool)
+	if !audioOnly {
+		if isMedia {
+			return fmt.Errorf("screen audio descriptor must not set isMedia")
+		}
+		return nil
+	}
+	if !isMedia || usingScreen {
+		return fmt.Errorf("speaker audio descriptor must set isMedia without usingScreen")
+	}
+	latencyMin, latencyMax := plistInt(stream["latencyMin"]), plistInt(stream["latencyMax"])
+	if latencyMin <= 0 || latencyMax < latencyMin {
+		return fmt.Errorf("speaker audio descriptor has latency window %d-%d", latencyMin, latencyMax)
+	}
+	return nil
+}
+
+func plistBytes(value any) []byte {
+	switch value := value.(type) {
+	case []byte:
+		return value
+	case plistData:
+		return []byte(value)
+	default:
+		return nil
+	}
+}
+
+func receiverSetupKindForStreams(streams []map[string]any) (receiverSetupKind, error) {
+	if len(streams) == 0 {
+		return receiverSetupControl, nil
+	}
+	if len(streams) != 1 {
+		return 0, fmt.Errorf("SETUP must contain exactly one media stream")
+	}
+	switch streamType := plistInt(streams[0]["type"]); streamType {
+	case 96:
+		return receiverSetupAudio, nil
+	case 110:
+		return receiverSetupVideo, nil
+	default:
+		return 0, fmt.Errorf("unsupported SETUP stream type %d", streamType)
+	}
+}
+
+// nextSetupState advances the session. A speaker session is complete with
+// its audio stream; there is no video SETUP to wait for.
+func (c *receiverConnection) nextSetupState(kind receiverSetupKind, audioOnly bool) (receiverSessionState, error) {
+	if c.server.profile.setupOrder == receiverSetupSessionFirst {
+		switch {
+		case c.sessionState == receiverSessionInitial && kind == receiverSetupControl:
+			return receiverSessionControlPrepared, nil
+		case c.sessionState == receiverSessionRecorded && kind == receiverSetupAudio && audioOnly:
+			return receiverSessionReady, nil
+		case c.sessionState == receiverSessionRecorded && kind == receiverSetupAudio:
+			return receiverSessionAudioPrepared, nil
+		case c.sessionState == receiverSessionAudioPrepared && kind == receiverSetupVideo:
+			return receiverSessionReady, nil
+		}
+	} else {
+		switch {
+		case c.sessionState == receiverSessionInitial && kind == receiverSetupAudio:
+			return receiverSessionAudioPrepared, nil
+		case c.sessionState == receiverSessionAudioPrepared && kind == receiverSetupVideo:
+			return receiverSessionVideoPrepared, nil
+		}
+	}
+	return 0, fmt.Errorf("SETUP is not valid in receiver session state %d", c.sessionState)
+}
+
+func (c *receiverConnection) handleRecord() receiverResponse {
+	if c.server.profile.setupOrder == receiverSetupSessionFirst {
+		if c.sessionState != receiverSessionControlPrepared {
+			return c.invalidSessionState("RECORD")
+		}
+		c.sessionState = receiverSessionRecorded
+	} else {
+		ready := c.sessionState == receiverSessionVideoPrepared ||
+			c.audioOnly && c.sessionState == receiverSessionAudioPrepared
+		if !ready {
+			return c.invalidSessionState("RECORD")
+		}
+		c.sessionState = receiverSessionReady
+	}
+	return receiverResponse{status: 200, headers: map[string]string{"Audio-Latency": "22050"}}
+}
+
+func (c *receiverConnection) invalidSessionState(operation string) receiverResponse {
+	return receiverError(455, fmt.Errorf("%s is not valid in receiver session state %d", operation, c.sessionState))
+}
+
+func receiverSetupStreams(setup map[string]any) ([]map[string]any, error) {
+	raw, ok := setup["streams"]
+	if !ok {
+		return nil, nil
+	}
+	values, ok := raw.([]any)
+	if !ok {
+		return nil, fmt.Errorf("SETUP streams is not an array")
+	}
+	streams := make([]map[string]any, 0, len(values))
+	for _, value := range values {
+		stream, ok := value.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("SETUP stream is not a dictionary")
+		}
+		streams = append(streams, stream)
+	}
+	return streams, nil
+}
+
+func (c *receiverConnection) setupPlistResponse(value map[string]any) receiverResponse {
+	body, err := plist.Marshal(value, plist.BinaryFormat)
+	if err != nil {
+		return receiverError(500, err)
+	}
+	return receiverResponse{
+		status: 200, contentType: "application/x-apple-binary-plist", body: body,
+		headers: c.server.profileClockHeaders(),
+	}
+}
+
+func (c *receiverConnection) ensureMedia() error {
+	if c.media != nil {
+		return nil
+	}
+	keys, _ := c.pairing.sessionKeys()
+	media, err := newReceiverMediaSession(c.server.ctx, receiverMediaConfig{
+		BindIP:            controlLocalIP(c.conn),
+		EventEncrypted:    c.hap != nil,
+		EventSharedSecret: keys.sharedSecret,
+		TimingResponder:   c.server.profile.ntpInitiator == receiverNTPSender,
+		MaxVideoPayload:   32 * 1024 * 1024,
+	})
+	if err != nil {
+		return fmt.Errorf("start receiver media endpoints: %w", err)
+	}
+	c.media = media
+	c.server.mediaMu.Lock()
+	c.server.activeMedia[media] = struct{}{}
+	c.server.mediaMu.Unlock()
+	return nil
+}
+
+func (c *receiverConnection) configureLegacyVideo(setup map[string]any, stream map[string]any) error {
+	mode := c.server.profile.legacyVideoKey
+	if mode == receiverLegacyVideoNone {
+		return nil
+	}
+	if c.hap != nil {
+		return fmt.Errorf("legacy AES video profile unexpectedly uses HAP control")
+	}
+	if c.fairplay == nil {
+		return fmt.Errorf("legacy AES video requires FairPlay SAP")
+	}
+	rawKey, err := c.fairplay.unwrapKey(plistBytes(setup["ekey"]))
+	if err != nil {
+		return fmt.Errorf("authenticate legacy video ekey: %w", err)
+	}
+	pairKeys, verified := c.pairing.sessionKeys()
+	if !verified {
+		return fmt.Errorf("legacy AES video requires pair-verify keys")
+	}
+	masterKey, err := receiverLegacyVideoMasterKey(mode, rawKey[:], pairKeys.sharedSecret)
+	if err != nil {
+		return err
+	}
+
+	streamKey := plistBytes(stream["shk"])
+	if len(streamKey) != len(masterKey) || !bytes.Equal(streamKey, masterKey) {
+		return fmt.Errorf("legacy video shk does not match the authenticated FairPlay session key")
+	}
+	rootIV := plistBytes(setup["eiv"])
+	streamIV := plistBytes(stream["shiv"])
+	if len(rootIV) != 16 || len(streamIV) != 16 || !bytes.Equal(rootIV, streamIV) {
+		return fmt.Errorf("legacy video requires matching 16-byte root eiv and stream shiv")
+	}
+	streamConnectionID := plistInt(stream["streamConnectionID"])
+	if streamConnectionID <= 0 {
+		return fmt.Errorf("legacy video omitted streamConnectionID")
+	}
+	cipherKey, cipherIV := deriveVideoKeys(masterKey, int64(streamConnectionID))
+	if err := c.media.configureLegacyVideo(cipherKey, cipherIV); err != nil {
+		return fmt.Errorf("configure legacy video decryptor: %w", err)
+	}
+	return nil
+}
+
+// receiverLegacyVideoMasterKey deliberately models both negotiated legacy-key
+// modes independently of the sender's selection logic: the key authenticated
+// by ekey can remain raw or be mixed with the raw-pair-verify X25519 secret.
+func receiverLegacyVideoMasterKey(mode receiverLegacyVideoKeyMode, rawKey, pairSecret []byte) ([]byte, error) {
+	if len(rawKey) != 16 {
+		return nil, fmt.Errorf("legacy video raw FairPlay key is %d bytes, want 16", len(rawKey))
+	}
+	switch mode {
+	case receiverLegacyVideoRaw:
+		return append([]byte(nil), rawKey...), nil
+	case receiverLegacyVideoMixed:
+		if len(pairSecret) == 0 {
+			return nil, fmt.Errorf("mixed legacy video requires the raw pair-verify shared secret")
+		}
+		digest := sha512.New()
+		_, _ = digest.Write(rawKey)
+		_, _ = digest.Write(pairSecret)
+		return digest.Sum(nil)[:16], nil
+	default:
+		return nil, fmt.Errorf("invalid legacy video key mode %d", mode)
+	}
+}
+
+func controlLocalIP(conn net.Conn) string {
+	if address, ok := conn.LocalAddr().(*net.TCPAddr); ok && address.IP != nil {
+		return address.IP.String()
+	}
+	return "127.0.0.1"
+}
+
+func (c *receiverConnection) probeLegacyTiming(setup map[string]any) {
+	c.timingProbed = true
+	port := plistInt(setup["timingPort"])
+	remote, ok := c.conn.RemoteAddr().(*net.TCPAddr)
+	if port <= 0 || !ok {
+		c.server.logf("legacy SETUP omitted a usable sender timing port")
+		return
+	}
+	ctx, cancel := context.WithTimeout(c.server.ctx, 2*time.Second)
+	defer cancel()
+	if err := c.media.ProbeLegacyTiming(ctx, &net.UDPAddr{IP: remote.IP, Port: port}, 3); err != nil {
+		c.server.logf("legacy timing probe failed: %v", err)
+	}
+}
+
+func (c *receiverConnection) closeMedia() {
+	c.timingProbed = false
+	if c.media == nil {
+		return
+	}
+	media := c.media
+	c.media = nil
+	_ = media.Close()
+	snapshot := media.Snapshot()
+	c.server.mediaMu.Lock()
+	if _, active := c.server.activeMedia[media]; active {
+		delete(c.server.activeMedia, media)
+		c.server.mediaTotals.add(snapshot)
+	}
+	c.server.mediaMu.Unlock()
+}
+
+func (s *ReceiverServer) clockHeaders() map[string]string {
+	millis := time.Since(s.startedAt).Milliseconds()
+	if millis < 1 {
+		millis = 1
+	}
+	return map[string]string{
+		"X-Apple-RequestReceivedTimestamp": strconv.FormatInt(millis, 10),
+		"X-Apple-ProcessingTime":           "1",
+	}
+}
+
+func (s *ReceiverServer) profileClockHeaders() map[string]string {
+	if s.profile.timingProtocol == timingProtocolPTP && !s.profile.providePTPClockHeaders {
+		return nil
+	}
+	return s.clockHeaders()
+}
+
+func (c *receiverConnection) writeResponse(request receiverRequest, response receiverResponse) error {
+	if response.status == 0 {
+		response.status = 200
+	}
+	var out strings.Builder
+	protocol := request.protocol
+	if protocol == "" {
+		protocol = "RTSP/1.0"
+	}
+	fmt.Fprintf(&out, "%s %d %s\r\n", protocol, response.status, receiverStatusText(response.status))
+	if cseq := request.headers["cseq"]; cseq != "" {
+		fmt.Fprintf(&out, "CSeq: %s\r\n", cseq)
+	}
+	out.WriteString("Server: foxCast-test-receiver/1\r\n")
+	for name, value := range response.headers {
+		fmt.Fprintf(&out, "%s: %s\r\n", name, value)
+	}
+	if response.contentType != "" && len(response.body) > 0 {
+		fmt.Fprintf(&out, "Content-Type: %s\r\n", response.contentType)
+	}
+	fmt.Fprintf(&out, "Content-Length: %d\r\n\r\n", len(response.body))
+	data := append([]byte(out.String()), response.body...)
+	var writer io.Writer = c.conn
+	if c.hap != nil {
+		writer = c.hap
+	}
+	if err := writeAll(writer, data); err != nil {
+		return fmt.Errorf("write receiver response: %w", err)
+	}
+	c.server.logf("-> %d for %s %s (body=%d encrypted=%t)", response.status, request.method, request.uri, len(response.body), c.hap != nil)
+	return nil
+}
+
+func receiverStatusText(status int) string {
+	switch status {
+	case 200:
+		return "OK"
+	case 400:
+		return "Bad Request"
+	case 401:
+		return "Unauthorized"
+	case 404:
+		return "Not Found"
+	case 453:
+		return "Not Enough Bandwidth"
+	case 455:
+		return "Method Not Valid in This State"
+	case 500:
+		return "Internal Server Error"
+	default:
+		return "Error"
+	}
+}
+
+func (c *receiverConnection) enableEncryption(keys receiverPairingSessionKeys) error {
+	hap, err := newReceiverHAPStream(c.conn, keys.readKey, keys.writeKey)
+	if err != nil {
+		return err
+	}
+	c.hap = hap
+	c.reader = bufio.NewReaderSize(hap, receiverHeaderLimit)
+	c.server.logf("control encryption enabled for %s", c.conn.RemoteAddr())
+	return nil
+}
+
+type receiverHAPStream struct {
+	conn        net.Conn
+	readCipher  cipher.AEAD
+	writeCipher cipher.AEAD
+	readNonce   uint64
+	writeNonce  uint64
+	readBuf     []byte
+	writeMu     sync.Mutex
+}
+
+func newReceiverHAPStream(conn net.Conn, readKey, writeKey []byte) (*receiverHAPStream, error) {
+	if len(readKey) != chacha20poly1305.KeySize || len(writeKey) != chacha20poly1305.KeySize {
+		return nil, fmt.Errorf("invalid receiver HAP control keys")
+	}
+	readCipher, err := chacha20poly1305.New(readKey)
+	if err != nil {
+		return nil, err
+	}
+	writeCipher, err := chacha20poly1305.New(writeKey)
+	if err != nil {
+		return nil, err
+	}
+	return &receiverHAPStream{conn: conn, readCipher: readCipher, writeCipher: writeCipher}, nil
+}
+
+func (s *receiverHAPStream) Read(dst []byte) (int, error) {
+	if len(dst) == 0 {
+		return 0, nil
+	}
+	if len(s.readBuf) == 0 {
+		var sizeBytes [2]byte
+		if _, err := io.ReadFull(s.conn, sizeBytes[:]); err != nil {
+			return 0, err
+		}
+		size := int(binary.LittleEndian.Uint16(sizeBytes[:]))
+		if size < 1 || size > 1024 {
+			return 0, fmt.Errorf("invalid HAP control frame size %d", size)
+		}
+		sealed := make([]byte, size+s.readCipher.Overhead())
+		if _, err := io.ReadFull(s.conn, sealed); err != nil {
+			return 0, err
+		}
+		plain, err := s.readCipher.Open(nil, nonceBytes(s.readNonce), sealed, sizeBytes[:])
+		if err != nil {
+			return 0, fmt.Errorf("decrypt HAP control frame %d: %w", s.readNonce, err)
+		}
+		s.readNonce++
+		s.readBuf = plain
+	}
+	n := copy(dst, s.readBuf)
+	s.readBuf = s.readBuf[n:]
+	return n, nil
+}
+
+func (s *receiverHAPStream) Write(plain []byte) (int, error) {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	total := len(plain)
+	for len(plain) > 0 {
+		chunk := plain
+		if len(chunk) > 1024 {
+			chunk = chunk[:1024]
+		}
+		var sizeBytes [2]byte
+		binary.LittleEndian.PutUint16(sizeBytes[:], uint16(len(chunk)))
+		frame := append([]byte(nil), sizeBytes[:]...)
+		frame = s.writeCipher.Seal(frame, nonceBytes(s.writeNonce), chunk, sizeBytes[:])
+		if err := writeAll(s.conn, frame); err != nil {
+			return total - len(plain), err
+		}
+		s.writeNonce++
+		plain = plain[len(chunk):]
+	}
+	return total, nil
+}
+
+// Stats returns totals including currently active media sessions.
+func (s *ReceiverServer) Stats() ReceiverStats {
+	stats := ReceiverStats{
+		Connections:       s.stats.connections.Load(),
+		InfoRequests:      s.stats.infoRequests.Load(),
+		PINStarts:         s.stats.pinStarts.Load(),
+		PairSetup:         s.stats.pairSetup.Load(),
+		PairVerify:        s.stats.pairVerify.Load(),
+		FairPlayRequests:  s.stats.fairPlayRequests.Load(),
+		DigestChallenges:  s.stats.digestChallenges.Load(),
+		SetupRequests:     s.stats.setupRequests.Load(),
+		RecordRequests:    s.stats.recordRequests.Load(),
+		ParameterRequests: s.stats.parameterRequests.Load(),
+		FeedbackRequests:  s.stats.feedbackRequests.Load(),
+		TeardownRequests:  s.stats.teardownRequests.Load(),
+	}
+	s.playbackStats(&stats)
+	s.mediaMu.Lock()
+	media := s.mediaTotals
+	for session := range s.activeMedia {
+		media.add(session.Snapshot())
+	}
+	s.mediaMu.Unlock()
+	stats.EventConnections = media.EventConnections
+	stats.VideoConnections = media.VideoConnections
+	stats.VideoPackets = media.VideoPackets
+	stats.VideoBytes = media.VideoBytes
+	stats.VideoDecrypted = media.VideoDecrypted
+	stats.VideoCryptoErrors = media.VideoCryptoErrors
+	stats.VideoWidth = media.VideoWidth
+	stats.VideoHeight = media.VideoHeight
+	stats.AudioPackets = media.AudioPackets
+	stats.AudioBytes = media.AudioBytes
+	stats.TimingProbes = media.TimingProbes
+	stats.TimingReplies = media.TimingReplies
+	return stats
+}

@@ -1,0 +1,25 @@
+[package]
+name = "plsrdp-ipc"
+description = "Message types and framing shared by the plsrdp daemon, helper and agent"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+nix = { workspace = true, optional = true }
+postcard.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, optional = true }
+zeroize.workspace = true
+
+[features]
+default = ["tokio"]
+tokio = ["dep:tokio", "dep:nix"]
+
+[dev-dependencies]
+tokio.workspace = true
+
+[lints]
+workspace = true
