@@ -98,33 +98,6 @@
       };
     };
 
-    spaceage-api = {
-      url = "git+https://git.foxden.network/SpaceAge/API";
-      inputs = {
-        nixpkgs.follows = "nixpkgs";
-        flake-utils.follows = "flake-utils";
-      };
-    };
-    spaceage-starlord = {
-      url = "git+https://git.foxden.network/SpaceAge/StarLord";
-      inputs = {
-        nixpkgs.follows = "nixpkgs";
-        flake-utils.follows = "flake-utils";
-        pyproject-nix.follows = "pyproject-nix";
-        uv2nix.follows = "uv2nix";
-        pyproject-build-systems.follows = "pyproject-build-systems";
-      };
-    };
-    spaceage-website = {
-      url = "git+https://git.foxden.network/SpaceAge/website";
-      inputs = {
-        nixpkgs.follows = "nixpkgs";
-        flake-utils.follows = "flake-utils";
-        pyproject-nix.follows = "pyproject-nix";
-        uv2nix.follows = "uv2nix";
-        pyproject-build-systems.follows = "pyproject-build-systems";
-      };
-    };
     darksignsonline = {
       url = "github:Doridian/DarkSignsOnline";
       inputs = {
