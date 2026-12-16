@@ -367,10 +367,12 @@ in
           enable = true;
           settings.General.Experimental = true;
         };
-        # Not restarted by the bluetooth module when its config changes
-        systemd.services.bluetooth.restartTriggers = [
-          config.environment.etc."bluetooth/main.conf".source
-        ];
+        # The bluetooth module keeps bluetoothd running through a switch (for
+        # desktops' connections), so a changed main.conf would never apply
+        systemd.services.bluetooth = {
+          restartIfChanged = lib.mkForce true;
+          restartTriggers = [ config.environment.etc."bluetooth/main.conf".source ];
+        };
 
         environment.etc."home-assistant/foxden.yaml".source = foxdenPackage;
 
