@@ -361,6 +361,17 @@ in
             ]);
         };
 
+        # HA's local adapter scans passively (as on HAOS), which on BlueZ needs
+        # the experimental AdvertisementMonitor API
+        hardware.bluetooth = {
+          enable = true;
+          settings.General.Experimental = true;
+        };
+        # Not restarted by the bluetooth module when its config changes
+        systemd.services.bluetooth.restartTriggers = [
+          config.environment.etc."bluetooth/main.conf".source
+        ];
+
         environment.etc."home-assistant/foxden.yaml".source = foxdenPackage;
 
         systemd.services.home-assistant = lib.mkMerge [
