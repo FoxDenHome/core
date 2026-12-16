@@ -63,20 +63,62 @@ let
 
   ingressPath = name: "/api/ingress/${name}";
 
-  foxdenPackage = (pkgs.formats.yaml { }).generate "foxden.yaml" {
-    http = {
-      # Only nginx talks to it (the HAOS VM had 8123 open on iot, too)
-      server_host = [
-        "127.0.0.1"
-        "::1"
-      ];
-      use_x_forwarded_for = true;
-      trusted_proxies = [
-        "127.0.0.1"
-        "::1"
-      ];
-    };
+  # HA keeps its http settings in .storage/http and imports the YAML only
+  # once (the store from the VM trusted the add-on network), so they're
+  # written into the store before every start instead. Only nginx talks to
+  # it (the HAOS VM had 8123 open on iot, too).
+  httpSettings = {
+    server_host = [
+      "127.0.0.1"
+      "::1"
+    ];
+    server_port = 8123;
+    use_x_forwarded_for = true;
+    trusted_proxies = [
+      "127.0.0.1/32"
+      "::1/128"
+    ];
+  };
 
+  # What HA stores as its default config, for a store that doesn't exist yet
+  httpStoreDefault = {
+    version = 3;
+    minor_version = 2;
+    key = "http";
+    data = {
+      stable = {
+        ssl_peer_certificate_remote = false;
+        cors_allowed_origins = [ "https://cast.home-assistant.io" ];
+        login_attempts_threshold = -1;
+        ip_ban_enabled = true;
+        ssl_profile = "modern";
+        use_x_frame_options = true;
+        created_at = "1970-01-01T00:00:00+00:00";
+        error = null;
+        error_message = null;
+      };
+      pending = null;
+      yaml_migration_done = true;
+    };
+  };
+
+  httpStoreScript = pkgs.writeShellScript "hass-http-store" ''
+    set -eu
+    store=${configDir}/.storage/http
+    if [ -e "$store" ]; then
+      base=$(cat "$store")
+    else
+      base=${lib.escapeShellArg (builtins.toJSON httpStoreDefault)}
+    fi
+    # pending: an unconfirmed change from the UI would win over stable
+    printf '%s' "$base" | ${lib.getExe pkgs.jq} \
+      --argjson http ${lib.escapeShellArg (builtins.toJSON httpSettings)} \
+      '.data.stable += $http | .data.pending = null | .data.yaml_migration_done = true' \
+      > "$store.foxden"
+    mv "$store.foxden" "$store"
+  '';
+
+  foxdenPackage = (pkgs.formats.yaml { }).generate "foxden.yaml" {
     # hass_ingress: proxied through HA under /api/ingress/<name>, which it
     # sends as X-Ingress-Path (what the add-ons get from the supervisor)
     ingress = {
@@ -268,7 +310,11 @@ in
         systemd.services.home-assistant = lib.mkMerge [
           inHost
           {
-            restartTriggers = [ foxdenPackage ];
+            restartTriggers = [
+              foxdenPackage
+              httpStoreScript
+            ];
+            preStart = lib.mkAfter "${httpStoreScript}";
             unitConfig.ConditionPathExists = "${configDir}/.storage/onboarding";
 
             # What configuration.yaml's shell_command / command_line and
