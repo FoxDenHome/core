@@ -173,20 +173,6 @@
         flake-utils.follows = "flake-utils";
       };
     };
-    foxIngress = {
-      url = "git+https://git.foxden.network/FoxDen/foxIngress";
-      inputs = {
-        nixpkgs.follows = "nixpkgs";
-        flake-utils.follows = "flake-utils";
-      };
-    };
-    foxMail = {
-      url = "git+https://git.foxden.network/FoxDen/foxMail";
-      inputs = {
-        nixpkgs.follows = "nixpkgs";
-        flake-utils.follows = "flake-utils";
-      };
-    };
     foxCast = {
       url = "git+https://git.foxden.network/FoxDen/foxCast";
       inputs = {

@@ -17,8 +17,6 @@
 {
   nixpkgs,
   foxDenLib,
-  foxIngress,
-  foxMail,
   ...
 }:
 let
@@ -48,6 +46,14 @@ let
   };
 
   ntpdPkg = import ../../packages/foxden-ntpd/package.nix {
+    inherit lib pkgs;
+  };
+
+  foxIngressPkg = import ../../packages/foxingress/package.nix {
+    inherit lib pkgs;
+  };
+
+  foxMailPkg = import ../../packages/foxmail/package.nix {
     inherit lib pkgs;
   };
 
@@ -275,7 +281,7 @@ let
         foxingress = {
           description = "foxIngress";
           exe = "foxIngress";
-          bin = arm64 foxIngress.packages.x86_64-linux.default "foxIngress";
+          bin = arm64 foxIngressPkg "foxIngress";
           config = pkgs.writers.writeYAML "config.yml" foxIngressCfg;
           environment.CONFIG_FILE = "${root}/apps/foxingress/config.yml";
           bindLow = true;
@@ -284,7 +290,7 @@ let
         foxmail = {
           description = "foxMail";
           exe = "foxMail";
-          bin = arm64 foxMail.packages.x86_64-linux.default "foxMail";
+          bin = arm64 foxMailPkg "foxMail";
           config = pkgs.writers.writeYAML "config.yml" foxMailConfig;
           environment = {
             CONFIG_FILE = "${root}/apps/foxmail/config.yml";

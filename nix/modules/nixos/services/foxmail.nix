@@ -70,7 +70,7 @@ in
               "DATA_DIR=/var/lib/foxmail"
               "CONFIG_FILE=${configFile}"
             ];
-            ExecStart = [ "${pkgs.foxMail}/bin/foxMail" ];
+            ExecStart = [ "${pkgs.foxmail}/bin/foxMail" ];
           };
 
           wantedBy = [ "multi-user.target" ];

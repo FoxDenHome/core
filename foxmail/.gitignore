@@ -1,0 +1,8 @@
+/bin/
+/foxMail
+/sendmail
+/showsts
+*.exe
+*.eml
+/config.yml
+/data

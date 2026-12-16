@@ -5,7 +5,21 @@ on:
     paths:
       - '.forgejo/workflows/deploy.yml'
       - 'nix/**'
-      # The sources nix/packages/{doridian-website,foxden-netplay,foxden-vpn,foxrun-relay,packetfox} build from
+      # The sources nix/packages/{doridian-website,foxden-netplay,foxden-vpn,foxingress,foxmail,foxrun-relay,packetfox} build from
+      - 'foxingress/cmd/**'
+      - 'foxingress/config/**'
+      - 'foxingress/conn/**'
+      - 'foxingress/e2e/**'
+      - 'foxingress/go.mod'
+      - 'foxingress/go.sum'
+      - 'foxingress/internal/**'
+      - 'foxingress/util/**'
+      - 'foxingress/vendor-hash.txt'
+      - 'foxmail/cmd/**'
+      - 'foxmail/go.mod'
+      - 'foxmail/go.sum'
+      - 'foxmail/pkg/**'
+      - 'foxmail/vendor-hash.txt'
       - 'foxrun/cmd/**'
       - 'foxrun/go.mod'
       - 'foxrun/internal/**'

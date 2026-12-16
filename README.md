@@ -51,8 +51,8 @@ The gateway, a UniFi Dream Machine Pro Max (`unifi`), is configured from nix by 
 
 Merging to `main` deploys. Two workflows do it:
 
-- `deploy.yml`: NixOS hosts, on changes to `nix/` or the Go sources nix builds (`vpn/`, `packetfox/`). Each host pulls `main` and runs `nixos-rebuild switch`.
-- `apply.yml`: public DNS, the CDN and the UniFi gateway, on changes to `nix/`, `dns/`, `cdn/` or `unifi/` (and by hand from the Actions tab). It runs these in order and stops at the first failure:
+- `deploy.yml`: NixOS hosts, on changes to `nix/` or the sources nix builds (`vpn/`, `packetfox/`, `foxingress/`, `foxmail/`, `foxrun/`, `netplay/`). Each host pulls `main` and runs `nixos-rebuild switch`.
+- `apply.yml`: public DNS, the CDN and the UniFi gateway, on changes to `nix/`, `dns/`, `cdn/`, `unifi/` or the apps the console runs (`foxingress/`, `foxmail/`, `dashboard/`, `ntpd/`) (and by hand from the Actions tab). It runs these in order and stops at the first failure:
   1. `dns/dns.py apply --yes`,
   2. `cdn/cdn.py apply --yes`,
   3. `unifi/unifi.py apply --yes`.

@@ -1,0 +1,30 @@
+sender:
+  dkim:
+    ttl: 1h
+    selector: foxmail
+    headers:
+    - from
+    rsa-key-bits: 2048
+    require-tls: true
+    canonicalization:
+      body: relaxed
+      header: relaxed
+    identifier: some-auid
+  domain: localhost
+  headers:
+    foxMail-Hello: World
+
+receiver:
+  smtp:
+    listener: 127.0.0.1:2525
+    domain: localhost
+    greeting: foxMail ready
+    auth:
+      subnets:
+        noreply@foxcav.es:
+          - 10.1.2.3/32
+        noreply@f0x.es:
+          - 10.1.2.3/32
+
+http:
+  listener: 127.0.0.1:9001

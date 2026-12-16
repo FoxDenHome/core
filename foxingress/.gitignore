@@ -1,0 +1,4 @@
+/bin/
+/foxIngress
+*.exe
+/config.yml

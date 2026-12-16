@@ -1,0 +1,36 @@
+# Builds and tests foxingress/. It runs on the UniFi console as the static
+# binary nix builds (nix/modules/lib/udm.nix), deployed by unifi/unifi.py apply
+# --only apps, and as a service on icefox (nix/packages/foxingress).
+name: foxIngress
+
+concurrency:
+  group: foxingress-${{ github.ref }}
+  cancel-in-progress: true
+
+on:
+  pull_request:
+    paths:
+      - '.forgejo/workflows/foxingress.yml'
+      - 'foxingress/**'
+      - '!foxingress/README.md'
+
+jobs:
+  foxingress:
+    runs-on: ${{ vars.MANAGED_RUNNER_TAG || 'ubuntu-26.04' }}
+    steps:
+      - name: Check out the repo
+        uses: https://data.forgejo.org/actions/checkout@v7
+      - uses: https://data.forgejo.org/actions/setup-go@v7
+        with:
+          go-version-file: foxingress/go.mod
+          check-latest: true
+          cache: false
+      - name: golangci-lint
+        uses: https://github.com/golangci/golangci-lint-action@v9
+        with:
+          # Pre-installed in the runner image
+          install-mode: none
+          working-directory: foxingress
+      - name: Test
+        working-directory: foxingress
+        run: make test

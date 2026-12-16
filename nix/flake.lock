@@ -299,52 +299,6 @@
         "url": "https://git.foxden.network/foxCaves/foxCaves"
       }
     },
-    "foxIngress": {
-      "inputs": {
-        "flake-utils": [
-          "flake-utils"
-        ],
-        "nixpkgs": [
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1797294883,
-        "narHash": "sha256-qLrkQd2KNTarHzPZUxRqsaru5gAZpiZweydx8xMUdjs=",
-        "ref": "refs/heads/main",
-        "rev": "e589b4f73d35b501c759f8ddb607d95981f79a40",
-        "revCount": 326,
-        "type": "git",
-        "url": "https://git.foxden.network/FoxDen/foxIngress"
-      },
-      "original": {
-        "type": "git",
-        "url": "https://git.foxden.network/FoxDen/foxIngress"
-      }
-    },
-    "foxMail": {
-      "inputs": {
-        "flake-utils": [
-          "flake-utils"
-        ],
-        "nixpkgs": [
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1797294843,
-        "narHash": "sha256-H0300cnovgfTPVh8JwcxRb01zyWRqd9zHDvVKC7Rlfc=",
-        "ref": "refs/heads/main",
-        "rev": "bae0307b8d9dc66ef993e07e135ae3cd3d6534fc",
-        "revCount": 158,
-        "type": "git",
-        "url": "https://git.foxden.network/FoxDen/foxMail"
-      },
-      "original": {
-        "type": "git",
-        "url": "https://git.foxden.network/FoxDen/foxMail"
-      }
-    },
     "gitbackup": {
       "inputs": {
         "flake-utils": [
@@ -797,8 +751,6 @@
         "flake-utils": "flake-utils",
         "foxCast": "foxCast",
         "foxCaves": "foxCaves",
-        "foxIngress": "foxIngress",
-        "foxMail": "foxMail",
         "gitbackup": "gitbackup",
         "home-manager": "home-manager",
         "impermanence": "impermanence",

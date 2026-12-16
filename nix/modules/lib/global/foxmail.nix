@@ -106,7 +106,7 @@ in
       security.wrappers.sendmail = {
         source = "${
           pkgs.runCommand "sendmail" { nativeBuildInputs = [ pkgs.makeBinaryWrapper ]; } ''
-            makeBinaryWrapper ${pkgs.foxMail}/bin/sendmail $out/bin/sendmail \
+            makeBinaryWrapper ${pkgs.foxmail}/bin/sendmail $out/bin/sendmail \
               --set FOXMAIL_DEFAULT_SERVER '${mailer}:2525'
           ''
         }/bin/sendmail";
