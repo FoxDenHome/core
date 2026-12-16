@@ -21,9 +21,9 @@ clap.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 winit = "0.30"
-egui = "0.37"
-egui-winit = { version = "0.37", default-features = false, features = ["clipboard", "links", "wayland", "x11"] }
-egui_glow = "0.37"
+egui = "0.38"
+egui-winit = { version = "0.38", default-features = false, features = ["clipboard", "links", "wayland", "x11"] }
+egui_glow = "0.38"
 glow = "0.17"
 glutin = "0.32"
 glutin-winit = "0.5"
