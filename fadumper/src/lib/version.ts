@@ -1,0 +1,1 @@
+export const GIT_REVISION = 'GIT_REVISION_UNSET';

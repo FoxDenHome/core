@@ -1,0 +1,120 @@
+#
+# dictionary.tripplite
+#
+# Vendor-Specific attributes for TrippLite management software
+#
+# Copyright (C) 2008-2013 Tripp Lite. All Rights Reserved
+# ----------------------------------------------------------------------------
+
+VENDOR		 TrippLite	48256 
+
+BEGIN-VENDOR 	TrippLite
+
+# ----------------------------------------------------------------------------
+# Access is granted to the various facilities within the PowerAlert software
+# by means of the TrippLite-Authorization attribute, which is a comma-       
+# delimited string of facility-code to access-level pairs.
+#
+# Facility Codes: default, security, networksettings, systemsettings, info,
+#                 logging, devicestatus, devicecontrols, deviceevents,
+#                 deviceloads, actions, discovery
+#
+# Access Levels: “none”  --> No Access (or 0), 
+#                “ro”    --> Read Only (or 1), 
+#                “rw”    --> Read-Write Access (or 2.)
+#
+# Example: default=rw,security=none,systemsettings=ro
+#
+#          - The default access for all non-specified facilitys is read/write
+#          - The user has no access to the security facility
+#          - The user has read-only access to the system settings
+# ----------------------------------------------------------------------------
+
+ATTRIBUTE	TrippLite-Authorization		1	string
+
+# ----------------------------------------------------------------------------
+# Comma-delimited string of outlet security realms from 1 through 32 to which
+# an otherwise restricted user has read-write access.
+# 
+# Example: 1-5,10,15
+#
+#          - User has read-write access to realms 1, 2, 3, 4 and 5
+#          - User has read-write access to realms 10 and 15
+# ----------------------------------------------------------------------------
+
+ATTRIBUTE	TrippLite-Outlet-Realms		2	string
+
+# ----------------------------------------------------------------------------
+# Simple message, usually sent as part of accounting
+# ----------------------------------------------------------------------------
+
+ATTRIBUTE	TrippLite-Message		3	string
+
+# ----------------------------------------------------------------------------
+# TrippLite-KVM-ACL is Reply-Message attribute contains KVM access string.  
+#
+# KVM access right string =: {ACL for device 1}{TERMINATOR}{ACL for device N}{TERMINATOR}
+#
+#	ACL =: [{DEVICE}{DELIMITER}]{ROLE}{DELIMITER}[{PORTS}{DELIMITER}
+# 	{TELNET PORTS}{DELIMITER}{VM PORTS}{DELIMITER}]
+#
+#	TERMINATOR =: ";"
+#		TERMINATOR may be skipped for single ACL.
+#
+#	Optional, if skipped ACL valid for any devices  
+#	DEVICE =: {DEVICE TAG}{DEVICE NAME} 
+#				DEVICE TAG  =: "kvmdevice:"
+#				DEVICE NAME =: KVM Device Name | {ANY}
+#				ANY =: "*" 
+#
+#	DELIMITER =: ","
+#
+#	Mandatory
+#	ROLE =: {ROLE TAG}{ROLE}
+#				ROLE TAG =: "kvmrole:"
+#				ROLE =: "admin" | "user"
+#	
+#	Optional				 	
+#	PORTS =: {PORTS TAG}{PORT LIST}
+#
+#				PORT TAG =: "kvmports:"
+#				PORT LIST =: 1,2, .. N | {ANY}
+#
+#	Optional
+#	TELNET PORTS =: {TELNET PORTS TAG}{PORT LIST}
+#
+#				TELNET PORTS TAG =: "kvmtelports:"
+#				PORT LIST =: 1,2 | {ANY}
+#
+#	Optional
+#	VM PORTS =: {VM PORTS TAG}{PORT LIST}
+#
+#				VM PORTS TAG =: "vm_ports:"
+#				PORT LIST =: 1,2, .. N | {ANY}
+#
+#   Example:	Tripp-Lite-KVM-ACL = "kvmrole:admin,kvmports:*"
+#				 
+# ----------------------------------------------------------------------------
+
+ATTRIBUTE	TrippLite-KVM-ACL			119	string
+
+# ----------------------------------------------------------------------------
+# KVM device name. This attribute passed to server during authentication.
+# ----------------------------------------------------------------------------
+
+ATTRIBUTE	TrippLite-KVM-Device-Name		120	string
+
+# ----------------------------------------------------------------------------
+# KVM device MAC address. This attribute passed to server during authentication.
+# ----------------------------------------------------------------------------
+
+ATTRIBUTE	TrippLite-KVM-Device-MAC		121	string
+
+# ----------------------------------------------------------------------------
+# KVM port number. This attribute passed to server during accounting. 
+# ----------------------------------------------------------------------------
+
+ATTRIBUTE	TrippLite-KVM-ACC-Port			122	string
+
+
+END-VENDOR TrippLite

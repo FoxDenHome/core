@@ -1,0 +1,65 @@
+{
+  "aliases": {},
+  "mappings": {
+    "properties": {
+      "id": {
+        "type": "long"
+      },
+      "title": {
+        "type": "text",
+        "fields": {
+          "keyword": {
+            "type": "keyword",
+            "ignore_above": 256
+          }
+        }
+      },
+      "description": {
+        "type": "text",
+        "fields": {
+          "keyword": {
+            "type": "keyword",
+            "ignore_above": 256
+          }
+        }
+      },
+      "raw": {
+        "type": "text",
+        "index": false
+      },
+      "descriptionRefersToUsers": {
+        "type": "keyword"
+      },
+      "descriptionRefersToSubmissions": {
+        "type": "long"
+      },
+      "descriptionRefersToJournals": {
+        "type": "long"
+      },
+      "createdAt": {
+        "type": "date"
+      },
+      "createdBy": {
+        "type": "keyword"
+      },
+      "createdByUsername": {
+        "type": "keyword"
+      },
+      "hash": {
+        "type": "keyword"
+      },
+      "deleted": {
+        "type": "boolean"
+      },
+      "downloaded": {
+        "type": "boolean"
+      },
+      "refreshedAt": {
+        "type": "date"
+      },
+      "refreshedBy": {
+        "type": "keyword"
+      }
+    }
+  }
+}

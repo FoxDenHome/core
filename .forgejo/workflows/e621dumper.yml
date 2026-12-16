@@ -1,0 +1,31 @@
+# Lints, builds and tests e621dumper/ in PRs. nix builds it as nix/packages/e621dumper
+# (buildNpmPackage, deps straight from its package-lock.json).
+name: e621dumper
+
+concurrency:
+  group: e621dumper-${{ github.ref }}
+  cancel-in-progress: true
+
+on:
+  pull_request:
+    paths:
+      - '.forgejo/workflows/e621dumper.yml'
+      - 'e621dumper/**'
+      - '!e621dumper/README.md'
+
+jobs:
+  e621dumper:
+    runs-on: ${{ vars.MANAGED_RUNNER_TAG || 'ubuntu-26.04' }}
+    defaults:
+      run:
+        working-directory: e621dumper
+    steps:
+      - name: Check out the repo
+        uses: https://data.forgejo.org/actions/checkout@v7
+      - uses: https://data.forgejo.org/actions/setup-node@v7
+        with:
+          node-version: lts/*
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+      - run: npm test

@@ -128,52 +128,6 @@
         "type": "github"
       }
     },
-    "e621dumper": {
-      "inputs": {
-        "flake-utils": [
-          "flake-utils"
-        ],
-        "nixpkgs": [
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1797294813,
-        "narHash": "sha256-9ZsZzLWofp/fpzzUcYewyi6P7s7WNPTevyD9gI20NKM=",
-        "ref": "refs/heads/main",
-        "rev": "2a17fa81eed3ac55b2732b506981f4928b82c3e2",
-        "revCount": 842,
-        "type": "git",
-        "url": "https://git.foxden.network/FoxDen/e621dumper"
-      },
-      "original": {
-        "type": "git",
-        "url": "https://git.foxden.network/FoxDen/e621dumper"
-      }
-    },
-    "fadumper": {
-      "inputs": {
-        "flake-utils": [
-          "flake-utils"
-        ],
-        "nixpkgs": [
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1797294810,
-        "narHash": "sha256-EsivpYxKE8iFJiQzFfSFHbQqEk7s7ZBghQJ6x7Vnjl8=",
-        "ref": "refs/heads/main",
-        "rev": "ef2657025a3bdb76c3468dc643395e94dc4b2fbc",
-        "revCount": 888,
-        "type": "git",
-        "url": "https://git.foxden.network/FoxDen/fadumper"
-      },
-      "original": {
-        "type": "git",
-        "url": "https://git.foxden.network/FoxDen/fadumper"
-      }
-    },
     "flake-compat": {
       "locked": {
         "lastModified": 1767039857,
@@ -492,29 +446,6 @@
         "type": "github"
       }
     },
-    "oauth-jit-radius": {
-      "inputs": {
-        "flake-utils": [
-          "flake-utils"
-        ],
-        "nixpkgs": [
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1797294749,
-        "narHash": "sha256-TE/uILLDG8dOHFgZgKHEtNAIi22LFq1dx+JLo5/oS18=",
-        "ref": "refs/heads/main",
-        "rev": "abf2e579ddda1995dbfadbb896dcfaa329696543",
-        "revCount": 290,
-        "type": "git",
-        "url": "https://git.foxden.network/FoxDen/oauth-jit-radius"
-      },
-      "original": {
-        "type": "git",
-        "url": "https://git.foxden.network/FoxDen/oauth-jit-radius"
-      }
-    },
     "plsrdp": {
       "inputs": {
         "crane": "crane_2",
@@ -656,8 +587,6 @@
         "build-gradle-application": "build-gradle-application",
         "darksignsonline": "darksignsonline",
         "devkitNix": "devkitNix",
-        "e621dumper": "e621dumper",
-        "fadumper": "fadumper",
         "flake-compat": "flake-compat",
         "flake-parts": "flake-parts",
         "flake-utils": "flake-utils",
@@ -669,7 +598,6 @@
         "netcmdr": "netcmdr",
         "nix-cachyos-kernel": "nix-cachyos-kernel",
         "nixpkgs": "nixpkgs",
-        "oauth-jit-radius": "oauth-jit-radius",
         "plsrdp": "plsrdp",
         "pyproject-build-systems": "pyproject-build-systems",
         "pyproject-nix": "pyproject-nix_2",
@@ -679,7 +607,6 @@
         "spaceage-starlord": "spaceage-starlord",
         "spaceage-tts": "spaceage-tts",
         "spaceage-website": "spaceage-website",
-        "superfan": "superfan",
         "systems": "systems",
         "uv2nix": "uv2nix"
       }
@@ -881,29 +808,6 @@
       "original": {
         "type": "git",
         "url": "https://git.foxden.network/SpaceAge/website"
-      }
-    },
-    "superfan": {
-      "inputs": {
-        "flake-utils": [
-          "flake-utils"
-        ],
-        "nixpkgs": [
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1797294732,
-        "narHash": "sha256-Hz/YPWXtOY8Zj6CrWjCLeO0Ny4qidMU96fw3WbCYSEM=",
-        "ref": "refs/heads/main",
-        "rev": "9661bd986f0a467daff33d788c130116cada80d1",
-        "revCount": 212,
-        "type": "git",
-        "url": "https://git.foxden.network/FoxDen/superfan"
-      },
-      "original": {
-        "type": "git",
-        "url": "https://git.foxden.network/FoxDen/superfan"
       }
     },
     "systems": {

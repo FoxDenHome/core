@@ -1,0 +1,30 @@
+{
+    "manifest_version": 3,
+    "name": "FoxDen RADIUS autofiller",
+    "version": "filled in by build.js",
+    "description": "Autofills credentials from FoxDen RADIUS",
+    "icons": {
+        "48": "icons/main-48.png"
+    },
+    "permissions": [
+        "scripting"
+    ],
+    "host_permissions": [
+        "*://*.foxden.network/*"
+    ],
+    "background": {
+        "scripts": [
+            "background-script.js"
+        ],
+        "type": "module"
+    },
+    "browser_specific_settings": {
+        "gecko": {
+            "id": "foxden-radius-autofill@foxden.network",
+            "strict_min_version": "142.0",
+            "data_collection_permissions": {
+                "required": ["none"]
+            }
+        }
+    }
+}

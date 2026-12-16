@@ -1,0 +1,7 @@
+.eslintcache
+node_modules
+/e621.maxid
+/dist
+/tmp
+/result
+/downloads

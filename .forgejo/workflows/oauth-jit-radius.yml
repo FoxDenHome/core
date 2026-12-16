@@ -1,0 +1,34 @@
+# Builds and tests oauth-jit-radius/. nix builds it as nix/packages/oauth-jit-radius, for islandfox (islandfox/auth.nix).
+name: oauth-jit-radius
+
+concurrency:
+  group: oauth-jit-radius-${{ github.ref }}
+  cancel-in-progress: true
+
+on:
+  pull_request:
+    paths:
+      - '.forgejo/workflows/oauth-jit-radius.yml'
+      - 'oauth-jit-radius/**'
+      - '!oauth-jit-radius/README.md'
+
+jobs:
+  oauth-jit-radius:
+    runs-on: ${{ vars.MANAGED_RUNNER_TAG || 'ubuntu-26.04' }}
+    steps:
+      - name: Check out the repo
+        uses: https://data.forgejo.org/actions/checkout@v7
+      - uses: https://data.forgejo.org/actions/setup-go@v7
+        with:
+          go-version-file: oauth-jit-radius/go.mod
+          check-latest: true
+          cache: false
+      - name: golangci-lint
+        uses: https://github.com/golangci/golangci-lint-action@v9
+        with:
+          # Pre-installed in the runner image
+          install-mode: none
+          working-directory: oauth-jit-radius
+      - name: Test
+        working-directory: oauth-jit-radius
+        run: make test

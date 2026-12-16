@@ -1,0 +1,56 @@
+{
+  "name": "fadumper",
+  "version": "1.0.0",
+  "description": "",
+  "main": "dist/index.js",
+  "bin": {
+    "fadumper-api": "dist/api/index.js",
+    "fadumper-downloadfiles": "./dist/bin/downloadfiles.js",
+    "fadumper-fetchnew": "./dist/bin/fetchnew.js"
+  },
+  "scripts": {
+    "start": "npm run build && node dist/index.js",
+    "lint": "eslint --report-unused-disable-directives --cache --color . && prettier --check .",
+    "fmt": "eslint --fix . && prettier --write .",
+    "build": "rimraf dist && tsc --project .",
+    "nixbuild": "npm run build && sed \"s/GIT_REVISION_UNSET/${GIT_REVISION}/\" -i dist/lib/version.js",
+    "test": "echo 'No tests yet'"
+  },
+  "type": "module",
+  "author": "Doridian",
+  "license": "MIT",
+  "dependencies": {
+    "@doridian/single-instance": "^0.0.5",
+    "@opensearch-project/opensearch": "^3.5.1",
+    "argparse": "^3.0.0",
+    "axios": "^1.7.7",
+    "cheerio": "^1.0.0-rc.12",
+    "domelementtype": "^3.0.0",
+    "domhandler": "^6.0.0",
+    "dotenv": "^18.0.0",
+    "express": "^5.0.0",
+    "p-limit": "^7.0.0",
+    "winston": "^3.13.1"
+  },
+  "devDependencies": {
+    "@eslint/compat": "^2.1.0",
+    "@eslint/eslintrc": "^3.3.6",
+    "@eslint/js": "^10.0.1",
+    "@types/argparse": "^2.0.16",
+    "@types/express": "^5.0.0",
+    "@types/node": "^26.0.0",
+    "eslint": "^10.0.0",
+    "eslint-config-prettier": "^10.0.0",
+    "eslint-import-resolver-typescript": "^4.0.0",
+    "eslint-plugin-import-x": "^4.17.1",
+    "eslint-plugin-prettier": "^5.2.1",
+    "eslint-plugin-unicorn": "^81.0.0",
+    "prettier": "^3.3.3",
+    "rimraf": "^6.0.1",
+    "typescript": "^6.0.0",
+    "typescript-eslint": "^8.18.0"
+  },
+  "allowScripts": {
+    "unrs-resolver@1.12.2": true
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "actions": [
+    { "add": { "index": "fadumper_submissions_1", "alias": "fadumper_submissions" } },
+    { "add": { "index": "fadumper_users_1", "alias": "fadumper_users" } },
+    { "add": { "index": "fadumper_journals_1", "alias": "fadumper_journals" } }
+  ]
+}

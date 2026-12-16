@@ -25,7 +25,7 @@
     {
       "description": "One rule for every Go module: executionMode branch only runs the tasks of the first upgrade in a branch, so a grouped bump across modules must regenerate every hash (auto-nix-hash is a no-op where nothing changed)",
       "matchManagers": ["gomod"],
-      "matchFileNames": ["vpn/**", "packetfox/**", "dashboard/**", "foxingress/**", "foxmail/**", "tapemgr/**", "uds-proxy/**", "backupmgr/**"],
+      "matchFileNames": ["vpn/**", "packetfox/**", "dashboard/**", "foxingress/**", "foxmail/**", "tapemgr/**", "uds-proxy/**", "backupmgr/**", "oauth-jit-radius/**", "superfan/**"],
       "postUpgradeTasks": {
         "commands": [
           "/repo/tools/auto-nix-hash vpn/vendor-hash.txt ./nix#nixosConfigurations.islandfox.pkgs.foxden-vpn.goModules",
@@ -34,7 +34,9 @@
           "/repo/tools/auto-nix-hash foxingress/vendor-hash.txt ./nix#nixosConfigurations.islandfox.pkgs.foxingress.goModules",
           "/repo/tools/auto-nix-hash foxmail/vendor-hash.txt ./nix#nixosConfigurations.islandfox.pkgs.foxmail.goModules",
           "/repo/tools/auto-nix-hash tapemgr/vendor-hash.txt ./nix#nixosConfigurations.islandfox.pkgs.tapemgr.goModules",
-          "/repo/tools/auto-nix-hash uds-proxy/vendor-hash.txt ./nix#nixosConfigurations.islandfox.pkgs.uds-proxy.goModules"
+          "/repo/tools/auto-nix-hash uds-proxy/vendor-hash.txt ./nix#nixosConfigurations.islandfox.pkgs.uds-proxy.goModules",
+          "/repo/tools/auto-nix-hash oauth-jit-radius/vendor-hash.txt ./nix#nixosConfigurations.islandfox.pkgs.oauth-jit-radius.goModules",
+          "/repo/tools/auto-nix-hash superfan/vendor-hash.txt ./nix#nixosConfigurations.islandfox.pkgs.superfan.goModules"
         ],
         "executionMode": "branch"
       }

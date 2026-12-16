@@ -1,0 +1,15 @@
+/downloads
+/src
+result
+node_modules
+.eslintcache
+.env
+
+.forgejo
+.prettierrc
+.prettierignore
+.eslintrc.json
+eslint.config.mjs
+flake.*
+renovate.json
+tsconfig.json

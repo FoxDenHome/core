@@ -90,20 +90,6 @@
     };
 
     # Applications
-    e621dumper = {
-      url = "git+https://git.foxden.network/FoxDen/e621dumper";
-      inputs = {
-        nixpkgs.follows = "nixpkgs";
-        flake-utils.follows = "flake-utils";
-      };
-    };
-    fadumper = {
-      url = "git+https://git.foxden.network/FoxDen/fadumper";
-      inputs = {
-        nixpkgs.follows = "nixpkgs";
-        flake-utils.follows = "flake-utils";
-      };
-    };
     foxCaves = {
       url = "git+https://git.foxden.network/foxCaves/foxCaves";
       inputs = {
@@ -113,20 +99,6 @@
     };
     netcmdr = {
       url = "git+https://git.foxden.network/FoxDen/NetCmdr";
-      inputs = {
-        nixpkgs.follows = "nixpkgs";
-        flake-utils.follows = "flake-utils";
-      };
-    };
-    oauth-jit-radius = {
-      url = "git+https://git.foxden.network/FoxDen/oauth-jit-radius";
-      inputs = {
-        nixpkgs.follows = "nixpkgs";
-        flake-utils.follows = "flake-utils";
-      };
-    };
-    superfan = {
-      url = "git+https://git.foxden.network/FoxDen/superfan";
       inputs = {
         nixpkgs.follows = "nixpkgs";
         flake-utils.follows = "flake-utils";

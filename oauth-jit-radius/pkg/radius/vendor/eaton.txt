@@ -1,0 +1,13 @@
+VENDOR Eaton 534
+
+BEGIN-VENDOR Eaton
+
+ATTRIBUTE Eaton-Access-Level 28 integer
+
+# These are not the default. The default is 1 = admin and nothing else!
+VALUE Eaton-Access-Level None     0
+VALUE Eaton-Access-Level Viewer   1
+VALUE Eaton-Access-Level Operator 2
+VALUE Eaton-Access-Level Admin    3
+
+END-VENDOR Eaton

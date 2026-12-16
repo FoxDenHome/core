@@ -1,0 +1,45 @@
+{
+    "name": "e621dumper",
+    "version": "1.0.0",
+    "description": "e621 dumper scripts",
+    "author": "Doridian",
+    "license": "ISC",
+    "bin": {
+        "e621dumper-api": "./dist/api/index.js",
+        "e621dumper-downloadfiles": "./dist/bin/downloadfiles.js",
+        "e621dumper-fetchnew": "./dist/bin/fetchnew.js"
+    },
+    "scripts": {
+        "start": "npm run build && node dist/index.js",
+        "lint": "eslint --report-unused-disable-directives --cache --color . && prettier --check .",
+        "fmt": "eslint --fix . && prettier --write .",
+        "build": "rimraf dist && tsc --project .",
+        "nixbuild": "npm run build && sed \"s/GIT_REVISION_UNSET/${GIT_REVISION}/\" -i dist/lib/version.js",
+        "test": "echo 'No tests yet'"
+    },
+    "dependencies": {
+        "@opensearch-project/opensearch": "^3.5.1",
+        "argparse": "3.0.4",
+        "dotenv": "^18.0.0",
+        "express": "5.3.0",
+        "winston": "^3.18.3"
+    },
+    "devDependencies": {
+        "@eslint/compat": "^2.1.0",
+        "@eslint/eslintrc": "^3.3.6",
+        "@eslint/js": "^10.0.1",
+        "@types/argparse": "2.0.17",
+        "@types/express": "5.0.6",
+        "@types/node": "^26.0.0",
+        "eslint": "^10.13.0",
+        "eslint-config-prettier": "^10.1.8",
+        "eslint-import-resolver-typescript": "^4.4.4",
+        "eslint-plugin-import-x": "^4.17.1",
+        "eslint-plugin-prettier": "^5.5.4",
+        "eslint-plugin-unicorn": "^81.0.0",
+        "prettier": "^3.6.2",
+        "rimraf": "^6.1.0",
+        "typescript": "6.0.3",
+        "typescript-eslint": "^8.46.4"
+    }
+}

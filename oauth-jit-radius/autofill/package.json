@@ -1,0 +1,15 @@
+{
+  "name": "foxden-radius-autofill",
+  "version": "1.5.0",
+  "description": "",
+  "license": "MIT",
+  "author": "Doridian",
+  "type": "commonjs",
+  "scripts": {
+    "build": "rimraf dist && node ./build.js"
+  },
+  "devDependencies": {
+    "jszip": "^3.10.2",
+    "rimraf": "^6.1.5"
+  }
+}

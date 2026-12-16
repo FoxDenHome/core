@@ -1,0 +1,17 @@
+/downloads
+/src
+result
+node_modules
+.eslintcache
+.env
+/e621.maxid
+/tmp
+
+.forgejo
+.prettierrc
+.prettierignore
+.eslintrc.json
+eslint.config.mjs
+flake.*
+renovate.json
+tsconfig.json
