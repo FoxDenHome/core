@@ -168,30 +168,6 @@
         "type": "github"
       }
     },
-    "foxCaves": {
-      "inputs": {
-        "flake-utils": [
-          "flake-utils"
-        ],
-        "nixpkgs": [
-          "nixpkgs"
-        ],
-        "nixpkgs-acme": "nixpkgs-acme"
-      },
-      "locked": {
-        "lastModified": 1797394359,
-        "narHash": "sha256-bX4F4CDDQ+oVvWvkYkhbRIHy/7gwBtjBhyZL2nbIH0Y=",
-        "ref": "refs/heads/main",
-        "rev": "a7ca70adfe2a3bdcd441e91589f097b1291b5e25",
-        "revCount": 4319,
-        "type": "git",
-        "url": "https://git.foxden.network/foxCaves/foxCaves"
-      },
-      "original": {
-        "type": "git",
-        "url": "https://git.foxden.network/foxCaves/foxCaves"
-      }
-    },
     "gitignore": {
       "inputs": {
         "nixpkgs": [
@@ -369,22 +345,6 @@
         "type": "github"
       }
     },
-    "nixpkgs-acme": {
-      "locked": {
-        "lastModified": 1785842194,
-        "narHash": "sha256-N8+8iPIk5FL538OH1vt35Nfa0HYcOvC/kMZkQe+rTi8=",
-        "owner": "nyanloutre",
-        "repo": "nixpkgs",
-        "rev": "c72d5cf5f1e1e2ba2fa0145558f5356a3416d8e1",
-        "type": "github"
-      },
-      "original": {
-        "owner": "nyanloutre",
-        "ref": "init-nginx-acme-module",
-        "repo": "nixpkgs",
-        "type": "github"
-      }
-    },
     "pre-commit-hooks": {
       "inputs": {
         "flake-compat": [
@@ -508,7 +468,6 @@
         "flake-compat": "flake-compat",
         "flake-parts": "flake-parts",
         "flake-utils": "flake-utils",
-        "foxCaves": "foxCaves",
         "home-manager": "home-manager",
         "impermanence": "impermanence",
         "kanidm-provision": "kanidm-provision",

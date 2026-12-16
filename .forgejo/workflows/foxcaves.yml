@@ -1,0 +1,118 @@
+# Lints foxcaves/ (frontend: eslint and prettier; backend: luacheck and prettier), and runs
+# its Playwright tests against the dev build (nix/packages/foxcaves: stock OpenResty, with
+# MariaDB and Redis from foxcaves-stack). nix builds the production package, for islandfox.
+name: foxcaves
+
+concurrency:
+  group: foxcaves-${{ github.ref }}
+  cancel-in-progress: true
+
+on:
+  pull_request:
+    paths:
+      - '.forgejo/workflows/foxcaves.yml'
+      - 'nix/packages/foxcaves/**'
+      - 'foxcaves/**'
+      - '!foxcaves/**.md'
+
+jobs:
+  frontend:
+    runs-on: ${{ vars.MANAGED_RUNNER_TAG || 'ubuntu-26.04' }}
+    defaults:
+      run:
+        working-directory: foxcaves/frontend
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@v7
+      - uses: https://data.forgejo.org/actions/setup-node@v7
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: foxcaves/frontend/package-lock.json
+          token: ${{ secrets.EXT_GITHUB_TOKEN }}
+      - run: npm ci
+      - run: npm run lint
+
+  backend:
+    runs-on: ${{ vars.MANAGED_RUNNER_TAG || 'ubuntu-26.04' }}
+    defaults:
+      run:
+        working-directory: foxcaves/backend
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@v7
+      - name: luacheck
+        uses: https://github.com/nebularg/actions-luacheck@v1.1.2
+        with:
+          path: foxcaves/backend
+          annotate: error
+      - uses: https://data.forgejo.org/actions/setup-node@v7
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: foxcaves/backend/package-lock.json
+          token: ${{ secrets.EXT_GITHUB_TOKEN }}
+      - run: npm ci
+      - run: npm run lint:prettier
+
+  test:
+    runs-on: ${{ vars.MANAGED_RUNNER_TAG || 'ubuntu-26.04' }}
+    env:
+      # Nix and its substituters come pre-configured in the runner image
+      NIX_CONFIG: access-tokens = github.com=${{ secrets.EXT_GITHUB_TOKEN }}
+    defaults:
+      run:
+        working-directory: foxcaves
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@v7
+      - uses: https://data.forgejo.org/actions/setup-node@v7
+        with:
+          node-version: lts/*
+          token: ${{ secrets.EXT_GITHUB_TOKEN }}
+      - name: Build
+        run: |
+          set -exuo pipefail
+          nix build ../nix#foxcaves --no-link
+          nix build ../nix#foxcaves.dev
+          nix build ../nix#foxcaves.dev.stack --out-link result-stack
+      - name: Add to hostsfile
+        run: sudo bash -c "echo '127.0.0.1 app.foxcaves cdn.foxcaves' >> /etc/hosts"
+      - name: Start the stack
+        run: |
+          nohup ./result-stack/bin/foxcaves-stack > stack.log 2>&1 &
+          echo "$!" > stack.pid
+      - name: Run some basic tests
+        run: |
+          set -ex
+          source ./result/share/foxcaves/env
+          HTTP_GET='curl -XGET -m 5 -s -f'
+          timeout 30s bash -c "until $HTTP_GET http://app.foxcaves:8080/readyz; do sleep 1; done" || true
+          timeout 30s bash -c "until $HTTP_GET http://app.foxcaves:8080/healthz; do sleep 1; done" || true
+          $HTTP_GET http://app.foxcaves:8080/api/v1/openapi.json | jq . >/dev/null
+          $HTTP_GET -I http://app.foxcaves:8080/files
+          $HTTP_GET -I http://app.foxcaves:8080/api/v1/system/info
+          # The revision is the store hash of foxcaves/'s sources, not the commit
+          [ "$($HTTP_GET http://app.foxcaves:8080/api/v1/system/info | jq -r .release)" == "$GIT_REVISION" ]
+      - name: Prepare tests
+        working-directory: foxcaves/frontend
+        run: npm ci && npx playwright install chromium --with-deps
+      - name: Run tests
+        working-directory: foxcaves/frontend
+        run: |
+          source ../result/share/foxcaves/env
+          npm test
+      - name: Stop the stack
+        if: always()
+        run: |
+          if [ -f stack.pid ]; then
+            pid="$(cat stack.pid)"
+            kill "$pid" || true
+            # The stack was started by an earlier step, so it is no longer our child and
+            # may linger as an unreaped zombie after exiting: treat that as stopped too
+            for _ in $(seq 1 150); do
+              state="$(sed 's/.*) //' "/proc/$pid/stat" 2>/dev/null | cut -d' ' -f1)"
+              if [ -z "$state" ] || [ "$state" = Z ]; then
+                break
+              fi
+              sleep 0.2
+            done
+          fi
+          cat stack.log || true

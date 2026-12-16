@@ -144,7 +144,7 @@ let
     let
       pkgs = nixpkgs.legacyPackages.x86_64-linux;
     in
-    nixpkgs.lib.genAttrs [ "foxcast" "netcmdr" "plsrdp" "sheetfox" ] (
+    nixpkgs.lib.genAttrs [ "foxcast" "foxcaves" "netcmdr" "plsrdp" "sheetfox" ] (
       name:
       import ./packages/${name}/package.nix {
         inherit pkgs;

@@ -90,14 +90,6 @@
     };
 
     # Applications
-    foxCaves = {
-      url = "git+https://git.foxden.network/foxCaves/foxCaves";
-      inputs = {
-        nixpkgs.follows = "nixpkgs";
-        flake-utils.follows = "flake-utils";
-      };
-    };
-
     darksignsonline = {
       url = "github:Doridian/DarkSignsOnline";
       inputs = {

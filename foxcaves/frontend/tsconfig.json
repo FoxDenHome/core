@@ -1,0 +1,31 @@
+{
+    "compilerOptions": {
+        "target": "ES2022",
+        "module": "esnext",
+        "lib": ["DOM", "ES2022"],
+        "declaration": false,
+        "declarationMap": false,
+        "sourceMap": true,
+        "inlineSources": true,
+        "outDir": "dist",
+        "removeComments": true,
+        "strict": true,
+        "noUnusedLocals": true,
+        "noUnusedParameters": true,
+        "noUncheckedIndexedAccess": true,
+        "allowJs": false,
+        "esModuleInterop": true,
+        "jsx": "react-jsx",
+        "types": [],
+        "skipLibCheck": true,
+        "allowSyntheticDefaultImports": true,
+        "forceConsistentCasingInFileNames": true,
+        "noFallthroughCasesInSwitch": true,
+        "moduleResolution": "bundler",
+        "resolveJsonModule": true,
+        "isolatedModules": true,
+        "noEmit": false,
+        "ignoreDeprecations": "6.0"
+    },
+    "include": ["src", "test", "vite.*.ts", "playwright.*.ts"]
+}

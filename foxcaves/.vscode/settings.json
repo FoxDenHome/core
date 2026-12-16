@@ -1,0 +1,8 @@
+{
+    "eslint.workingDirectories": ["frontend"],
+    "editor.formatOnSave": true,
+    "eslint.format.enable": true,
+    "typescript.format.enable": false,
+    "javascript.format.enable": false,
+    "C_Cpp.intelliSenseEngine": "default"
+}

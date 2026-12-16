@@ -123,7 +123,7 @@ in
           restartTriggers = [ config.environment.etc."foxcaves/production.lua".text ];
 
           serviceConfig = {
-            ExecStart = [ "${pkgs.foxCaves}/bin/foxCaves" ];
+            ExecStart = [ "${pkgs.foxcaves}/bin/foxCaves" ];
 
             User = "foxcaves";
             Group = "foxcaves";

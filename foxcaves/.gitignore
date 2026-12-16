@@ -1,0 +1,11 @@
+.DS_Store
+/config/*
+!/config/example.lua
+!/config/testing.lua
+/data
+/frontend/build
+/frontend/test-results
+.eslintcache
+node_modules
+result*
+/.vscode/luajit
