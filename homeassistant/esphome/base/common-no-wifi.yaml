@@ -1,0 +1,39 @@
+esphome:
+  name: "${type_prefix_host}-${device_name}"
+
+# Enable logging (and disable serial logging)
+logger:
+  baud_rate: 0
+  level: INFO
+
+# Enable Home Assistant API
+api:
+  encryption:
+    key: !secret api_encryption_key
+
+ota:
+  platform: esphome
+  id: main_ota
+  # Inherits the api encryption key. Encrypted uploads skip password auth, and
+  # a password would cost ~3.5 KB flash on top of that.
+  encryption: {}
+
+button:
+  - platform: safe_mode
+    name: "Restart in Safe Mode"
+    entity_category: diagnostic
+    device_class: restart
+  - platform: restart
+    name: "Restart"
+    entity_category: diagnostic
+    device_class: restart
+
+binary_sensor:
+  - platform: status
+    name: "Status"
+    entity_category: diagnostic
+
+external_components:
+  - source:
+      type: local
+      path: components

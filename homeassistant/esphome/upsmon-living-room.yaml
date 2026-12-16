@@ -1,0 +1,20 @@
+substitutions:
+  friendly_name: "Living Room"
+  device_name: "living-room"
+
+packages:
+  upsmon: !include base/upsmon.yaml
+
+esp32:
+  # Also in base/esp32-p4.yaml, but the Device Builder only reads this file's own esp32:
+  # block to pick the chip it checks before a USB flash; without it, it expects an ESP32-C6
+  variant: esp32p4
+  # This board has a v3.2 (production) chip. Builds for pre-v3 engineering samples and v3
+  # chips don't boot on each other (a v3 bootloader dies with "Illegal instruction").
+  engineering_sample: false
+
+apc_ups:
+  snmp:
+    # The line scope records a capture for each trap, like it does for the other UPSes
+    trap_targets:
+      - custom-linescope.foxden.network

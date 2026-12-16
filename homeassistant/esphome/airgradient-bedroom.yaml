@@ -1,0 +1,6 @@
+substitutions:
+  friendly_name: "Bedroom"
+  device_name: "bedroom"
+
+packages:
+  airgradient: !include base/airgradient.yaml

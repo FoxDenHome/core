@@ -1,0 +1,540 @@
+- id: closet_sensor_light
+  alias: Closet sensor light
+  description: Turn the upper corridor closet light on/off with the closet door sensor
+  mode: restart
+  triggers:
+    - trigger: state
+      entity_id: binary_sensor.corridor_upper_closet_door_iaszone
+      to: "on"
+      id: "on"
+    - trigger: state
+      entity_id: binary_sensor.corridor_upper_closet_door_iaszone
+      to: "off"
+      id: "off"
+  actions:
+    - choose:
+        - conditions:
+            - condition: trigger
+              id: "on"
+          sequence:
+            - action: light.turn_on
+              target:
+                entity_id: light.corridor_upper_closet_corridor_upper_closet_ceiling
+              data:
+                transition: 0
+                brightness_pct: 100
+        - conditions:
+            - condition: trigger
+              id: "off"
+          sequence:
+            - action: light.turn_off
+              target:
+                entity_id: light.corridor_upper_closet_corridor_upper_closet_ceiling
+              data:
+                transition: 0
+- id: attic_fan_temperature
+  alias: Attic fan temperature control
+  description: >-
+    Run the attic fan based on attic temperature. Each speed has a hysteresis
+    band (turn up at the upper threshold, only step back down below the lower
+    one) and crossings must hold for a few minutes before acting.
+  mode: restart
+  triggers:
+    - trigger: homeassistant
+      event: start
+    - trigger: numeric_state
+      entity_id: sensor.attic_sensor_air_temperature
+      above: 33
+      for: "00:03:00"
+    - trigger: numeric_state
+      entity_id: sensor.attic_sensor_air_temperature
+      above: 40
+      for: "00:03:00"
+    - trigger: numeric_state
+      entity_id: sensor.attic_sensor_air_temperature
+      below: 37
+      for: "00:03:00"
+    - trigger: numeric_state
+      entity_id: sensor.attic_sensor_air_temperature
+      below: 30
+      for: "00:03:00"
+  conditions:
+    - condition: template
+      value_template: "{{ has_value('sensor.attic_sensor_air_temperature') and has_value('fan.attic_fan') }}"
+  actions:
+    - variables:
+        # off -> medium at >= medium_on, medium -> off below medium_off
+        medium_on: 33
+        medium_off: 30
+        # medium -> high at >= high_on, high -> medium below high_off
+        high_on: 40
+        high_off: 37
+        medium_pct: 66
+        high_pct: 100
+        temp: "{{ states('sensor.attic_sensor_air_temperature') | float }}"
+        current: >-
+          {{ 0 if is_state('fan.attic_fan', 'off')
+             else state_attr('fan.attic_fan', 'percentage') | int(0) }}
+        target: >-
+          {% if temp >= high_on or (temp >= high_off and current >= high_pct - 10) %}
+            {{ high_pct }}
+          {% elif temp >= medium_on or (temp >= medium_off and current > 0) %}
+            {{ medium_pct }}
+          {% else %}
+            0
+          {% endif %}
+    - condition: template
+      value_template: "{{ (target | int == 0) != (current == 0) or (current - target | int) | abs >= 10 }}"
+    - if:
+        - condition: template
+          value_template: "{{ target | int == 0 }}"
+      then:
+        - action: fan.turn_off
+          target:
+            entity_id: fan.attic_fan
+      else:
+        - action: fan.turn_on
+          target:
+            entity_id: fan.attic_fan
+          data:
+            percentage: "{{ target | int }}"
+- id: unifi_protect_front_door_unlock
+  alias: UniFi Protect front door unlock
+  description: >-
+    Unlock the front door when a UniFi Protect Alarm Manager alarm fires for a
+    registered fingerprint/NFC scan on the front doorbell. The Protect alarms
+    already filter by user; the user check here is defense in depth.
+  mode: single
+  max_exceeded: silent
+  triggers:
+    - trigger: webhook
+      webhook_id: D68f5dx70ZvWxqsvGONMba2Y6pH6WkbM
+      allowed_methods:
+        - POST
+        - PUT
+      local_only: true
+  variables:
+    doorbell: E438830E1FD3
+    allowed_users:
+      - 6c510683-d9c1-4e5a-9038-8547379d43e3 # dori
+      - 011cb7e8-7368-4fdf-a1f9-4e445706430e # wizzy
+    scan: "{{ (trigger.json.alarm.triggers | default([{}]))[0] }}"
+  actions:
+    - if:
+        - condition: template
+          value_template: "{{ scan.device == doorbell and scan.value in allowed_users }}"
+      then:
+        - action: lock.unlock
+          target:
+            entity_id: lock.lock_ultra_e2
+      else:
+        - action: system_log.write
+          data:
+            level: warning
+            logger: automation.unifi_protect_front_door_unlock
+            message: "Unknown UniFi Protect alarm event: {{ trigger.json | tojson }}"
+- id: telegram_alerts
+  alias: Telegram alerts
+  description: >-
+    Plain Telegram notifications for doors left open/unlocked and appliances
+    finishing. The garage door has its own automation with a Close button.
+  mode: queued
+  triggers:
+    - trigger: state
+      entity_id: lock.lock_ultra_e2
+      to: unlocked
+      for: "00:15:00"
+      variables:
+        message: Front Door > 15 minutes
+    - trigger: state
+      entity_id: lock.lock_pro_05
+      to: unlocked
+      for: "00:45:00"
+      variables:
+        message: Back Door Upper > 45 minutes
+    - trigger: state
+      entity_id: binary_sensor.back_door_lower_opening
+      to: "on"
+      for: "00:45:00"
+      variables:
+        message: Back Door Lower > 45 minutes
+    # At the end of a cycle the dishwasher shows "end" for ~30 s, then
+    # switches to "night_dry" and only goes back to "end" hours later when
+    # that finishes. Only count a transition out of an active wash state as
+    # "done", so the night_dry -> end flip doesn't re-announce it, and a cycle
+    # that goes straight to night_dry still does.
+    - trigger: state
+      entity_id: sensor.dishwasher_current_status
+      from: [running, rinsing, drying, pause]
+      to: [end, night_dry]
+      variables:
+        message: Dishwasher done
+    # Nag if it's still sitting finished (end or night_dry) an hour later; a
+    # template trigger so the end <-> night_dry flip doesn't reset the timer.
+    # Powering it off or starting a new cycle cancels it.
+    - trigger: template
+      value_template: >-
+        {{ states('sensor.dishwasher_current_status') in ['end', 'night_dry'] }}
+      for: "01:00:00"
+      variables:
+        message: Dishwasher cold. Empty now!
+    # machine_state goes active -> idle on a manual stop too (and through
+    # pause), so key off the "finish" phase instead.
+    - trigger: state
+      entity_id: sensor.laundry_room_washing_machine_progress
+      to: finish
+      not_from: [unavailable, unknown]
+      variables:
+        message: Washer done
+    - trigger: state
+      entity_id: sensor.laundry_room_dryer_progress
+      to: finish
+      not_from: [unavailable, unknown]
+      variables:
+        message: Dryer done
+  actions:
+    - action: script.telegram_send_message
+      data:
+        payload:
+          chat_id: -1001061749898
+          message: "{{ message }}"
+          parse_mode: plain_text
+- id: telegram_garage_door_left_open
+  alias: Telegram garage door left open
+  description: >-
+    Telegram alert with a Close button when the garage door is left open, with
+    a follow-up reminder. Superseded reminders lose their buttons, and once the
+    door closes (by any means) the current message is marked closed. Button
+    presses are handled by telegram_callback_handler.
+  mode: single
+  max_exceeded: silent
+  triggers:
+    - trigger: state
+      entity_id: cover.custom_garage_door_cover
+      to: open
+      for: "00:15:00"
+  variables:
+    chat_id: -1001061749898
+    # Minutes open at which to send a message; the first must match the trigger
+    reminders: [15, 30]
+  actions:
+    - repeat:
+        for_each: "{{ reminders }}"
+        sequence:
+          - variables:
+              title: "Garage Door open > {{ repeat.item }} minutes"
+              # Minutes until the next reminder; the last one waits up to a day
+              wait_minutes: >-
+                {{ reminders[repeat.index] - repeat.item
+                   if repeat.index < reminders | count else 24 * 60 }}
+          - action: script.telegram_send_message
+            data:
+              payload:
+                chat_id: "{{ chat_id }}"
+                message: "{{ title }}"
+                parse_mode: plain_text
+                inline_keyboard:
+                  - "Close:/garage_close, No action:/noop"
+            response_variable: sent
+          - variables:
+              message_id: "{{ sent.chats[0].message_id }}"
+          - wait_for_trigger:
+              - trigger: state
+                entity_id: cover.custom_garage_door_cover
+                to: closed
+            timeout:
+              minutes: "{{ wait_minutes }}"
+            continue_on_timeout: true
+          - if:
+              - condition: template
+                value_template: "{{ wait.trigger is none }}"
+            then:
+              # Still open: drop this message's buttons, the next reminder has fresh ones
+              - action: telegram_bot.edit_replymarkup
+                continue_on_error: true
+                data:
+                  chat_id: "{{ chat_id }}"
+                  message_id: "{{ message_id }}"
+                  inline_keyboard: []
+            else:
+              # Editing the text without a keyboard also removes the buttons
+              - action: telegram_bot.edit_message
+                continue_on_error: true
+                data:
+                  chat_id: "{{ chat_id }}"
+                  message_id: "{{ message_id }}"
+                  parse_mode: plain_text
+                  message: |-
+                    {{ title }}
+                    Closed ✅
+              - stop: Garage door closed
+- id: telegram_callback_handler
+  alias: Telegram callback handler
+  description: >-
+    Handle Telegram inline keyboard button presses. Only a fixed set of
+    commands is accepted, since Telegram does not guarantee that callback data
+    matches the buttons that were actually sent.
+  mode: queued
+  triggers:
+    - trigger: event
+      event_type: telegram_callback
+      event_data:
+        chat_id: -1001061749898
+  variables:
+    command: "{{ trigger.event.data.data }}"
+    callback_id: "{{ trigger.event.data.id }}"
+    chat_id: "{{ trigger.event.data.chat_id }}"
+    message_id: "{{ trigger.event.data.message.message_id }}"
+    # First line only, so retries don't keep appending status lines
+    title: "{{ (trigger.event.data.message.text or '').splitlines() | first }}"
+    who: "{{ trigger.event.data.from_first }}"
+  actions:
+    - choose:
+        - conditions:
+            - condition: template
+              value_template: "{{ command == '/garage_close' }}"
+          sequence:
+            - if:
+                - condition: state
+                  entity_id: cover.custom_garage_door_cover
+                  state: closed
+              then:
+                - action: telegram_bot.answer_callback_query
+                  data:
+                    callback_query_id: "{{ callback_id }}"
+                    message: Garage door is already closed
+                - action: telegram_bot.edit_message
+                  continue_on_error: true
+                  data:
+                    chat_id: "{{ chat_id }}"
+                    message_id: "{{ message_id }}"
+                    parse_mode: plain_text
+                    message: |-
+                      {{ title }}
+                      Closed ✅
+                - stop: Already closed
+            - action: telegram_bot.answer_callback_query
+              data:
+                callback_query_id: "{{ callback_id }}"
+                message: Closing garage door…
+            - action: telegram_bot.edit_message
+              continue_on_error: true
+              data:
+                chat_id: "{{ chat_id }}"
+                message_id: "{{ message_id }}"
+                parse_mode: plain_text
+                message: |-
+                  {{ title }}
+                  Closing (requested by {{ who }})…
+            - action: cover.close_cover
+              target:
+                entity_id: cover.custom_garage_door_cover
+            - wait_for_trigger:
+                - trigger: state
+                  entity_id: cover.custom_garage_door_cover
+                  to: closed
+              timeout: "00:01:00"
+              continue_on_timeout: true
+            - if:
+                - condition: template
+                  value_template: "{{ wait.trigger is not none }}"
+              then:
+                # telegram_garage_door_left_open marks the message closed on the
+                # same state change; wait a moment so this edit (with the name) wins.
+                - delay: "00:00:02"
+                - action: telegram_bot.edit_message
+                  continue_on_error: true
+                  data:
+                    chat_id: "{{ chat_id }}"
+                    message_id: "{{ message_id }}"
+                    parse_mode: plain_text
+                    message: |-
+                      {{ title }}
+                      Closed by {{ who }} ✅
+              else:
+                - action: telegram_bot.edit_message
+                  continue_on_error: true
+                  data:
+                    chat_id: "{{ chat_id }}"
+                    message_id: "{{ message_id }}"
+                    parse_mode: plain_text
+                    message: |-
+                      {{ title }}
+                      ⚠️ Failed to close (requested by {{ who }})
+                    inline_keyboard:
+                      - "Retry close:/garage_close, No action:/noop"
+                # Edits don't notify, so send a reply that does
+                - action: script.telegram_send_message
+                  data:
+                    payload:
+                      chat_id: "{{ chat_id }}"
+                      reply_to_message_id: "{{ message_id }}"
+                      parse_mode: plain_text
+                      message: ⚠️ Garage door failed to close
+        - conditions:
+            - condition: template
+              value_template: "{{ command == '/noop' }}"
+          sequence:
+            - action: telegram_bot.answer_callback_query
+              data:
+                callback_query_id: "{{ callback_id }}"
+                message: OK
+            - action: telegram_bot.edit_replymarkup
+              continue_on_error: true
+              data:
+                chat_id: "{{ chat_id }}"
+                message_id: "{{ message_id }}"
+                inline_keyboard: []
+      default:
+        - action: telegram_bot.answer_callback_query
+          data:
+            callback_query_id: "{{ callback_id }}"
+            message: Unknown action
+        - action: system_log.write
+          data:
+            level: warning
+            logger: automation.telegram_callback_handler
+            message: "Unknown Telegram callback from {{ who }} ({{ trigger.event.data.user_id }}): {{ command }}"
+- id: pc_relay_idle_off
+  alias: PC relay idle off
+  description: >-
+    Cut a PC's relay once it has sat at standby power for 30 minutes. The PC
+    switch's shutdown script cuts it right away; this catches PCs shut down
+    from the PC itself.
+  mode: queued
+  triggers:
+    - trigger: numeric_state
+      entity_id: sensor.third_reality_inc_3rsp02028bz_power
+      below: 30
+      for: "00:30:00"
+      variables:
+        relay: switch.third_reality_inc_3rsp02028bz_switch
+    - trigger: numeric_state
+      entity_id: sensor.third_reality_inc_3rsp02028bz_power_2
+      below: 40
+      for: "00:30:00"
+      variables:
+        relay: switch.third_reality_inc_3rsp02028bz_switch_2
+  actions:
+    - action: switch.turn_off
+      target:
+        entity_id: "{{ relay }}"
+- id: dori_desktop_idle_off
+  alias: Dori desktop idle off
+  description: >-
+    Turn off Dori's desk plug once it has been idle for 30 minutes and the PC
+    relay is off. Also checked when the relay goes off, in case the desk went
+    idle first and the power trigger was skipped because the PC was still on.
+  mode: single
+  max_exceeded: silent
+  triggers:
+    - trigger: numeric_state
+      entity_id: sensor.dori_desktop_power_2
+      below: 70
+      for: "00:30:00"
+    - trigger: state
+      entity_id: switch.third_reality_inc_3rsp02028bz_switch
+      to: "off"
+  conditions:
+    - condition: state
+      entity_id: switch.third_reality_inc_3rsp02028bz_switch
+      state: "off"
+    - condition: numeric_state
+      entity_id: sensor.dori_desktop_power_2
+      below: 70
+  actions:
+    - action: switch.turn_off
+      target:
+        entity_id: switch.dori_desktop_switch_2
+- id: linescope_save_capture
+  alias: Line scope save capture
+  description: >-
+    When the line scope finishes a capture (requested via the
+    esphome.custom_linescope_capture action or by an SNMP trap), download it
+    from the device and store it as FLAC in media/linescope. The file is named
+    after the trigger time, not the time it finished recording, plus the
+    capture's reason (e.g. the UPS whose SNMP trap requested it) if it has one.
+    Then render an overview (cycle RMS, sub-cycle deviation, frequency and a
+    waveform zoom on the worst moment) and send it plus the FLAC via Telegram.
+  mode: queued
+  triggers:
+    - trigger: event
+      event_type: esphome.linescope_capture
+  conditions:
+    - condition: template
+      value_template: "{{ trigger.event.data.url | default('') != '' }}"
+  variables:
+    # Who gets the captures; notify.foxden_home is the group chat
+    telegram: notify.doridian
+    # ESPHome event data arrives as strings
+    name: >-
+      {%- set back = (trigger.event.data.duration | float(0))
+                     - (trigger.event.data.trigger_offset | float(0)) -%}
+      {%- set reason = trigger.event.data.reason | default('') | slugify -%}
+      {{ (now() - timedelta(seconds=back)).strftime('%Y-%m-%d_%H-%M-%S') }}_{{ trigger.event.data.capture_id | int(0) }}
+      {{- '_' ~ reason if reason else '' }}
+    # Relative to the config dir (HA's media dir is media/ in it)
+    flac: "media/linescope/{{ name }}.flac"
+  actions:
+    - action: shell_command.linescope_save_capture
+      data:
+        url: "{{ trigger.event.data.url }}"
+        name: "{{ name }}"
+      response_variable: result
+    - if:
+        - condition: template
+          value_template: "{{ result.returncode != 0 }}"
+      then:
+        - action: system_log.write
+          data:
+            level: warning
+            logger: linescope
+            message: "Saving capture {{ trigger.event.data.capture_id }} failed: {{ result.stderr }}"
+        - stop: Saving the capture failed
+    - action: shell_command.linescope_report
+      data:
+        file: "{{ flac }}"
+      response_variable: report
+    # Still send the FLAC if the analysis fails, just without the picture
+    - if:
+        - condition: template
+          value_template: "{{ report.returncode == 0 }}"
+      then:
+        - variables:
+            info: "{{ report.stdout | from_json }}"
+        - action: telegram_bot.send_photo
+          data:
+            entity_id: "{{ telegram }}"
+            file: "{{ info.image }}"
+            caption: "{{ info.caption }}"
+            parse_mode: plain_text
+      else:
+        - action: system_log.write
+          data:
+            level: warning
+            logger: linescope
+            message: "Analyzing {{ flac }} failed: {{ report.stderr }}"
+    - action: telegram_bot.send_document
+      data:
+        entity_id: "{{ telegram }}"
+        file: "{{ flac }}"
+        caption: "{{ name }}.flac"
+        parse_mode: plain_text
+        disable_notification: true
+- id: linescope_snmp_trap
+  alias: Line scope SNMP trap
+  description: >-
+    Log SNMP traps that the UPSes and the ATS send to the line scope (which
+    also starts a capture for each). Shows which trap OIDs the cards send for
+    which event.
+  mode: queued
+  triggers:
+    - trigger: event
+      event_type: esphome.linescope_snmp_trap
+  actions:
+    - action: logbook.log
+      data:
+        name: "{{ trigger.event.data.source | default('SNMP') }}"
+        message: >-
+          sent SNMP trap {{ trigger.event.data.trap_oid | default('?') }}
+          {{- ': ' ~ trigger.event.data['values'] if trigger.event.data['values'] | default('') else '' }}

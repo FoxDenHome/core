@@ -1,0 +1,159 @@
+# PC power scripts, called by the PC switches in configuration.yaml.
+# Each PC gets its own pair (sharing a sequence via YAML anchors) so that
+# "this script is running" is the per-PC booting / shutting down indicator:
+# the PC power state sensors read it, and an HA restart or timeout ends it.
+
+dori_pc_power_on:
+  alias: Dori PC power on
+  description: Power up Dori's PC relay and wait until the PC answers ping
+  mode: single
+  max_exceeded: silent
+  variables: &dori_pc
+    host: fennec.foxden.network
+    outlet: switch.third_reality_inc_3rsp02028bz_switch
+    power: sensor.third_reality_inc_3rsp02028bz_power
+    ping: binary_sensor.dori_pc_ping
+    power_on_script: script.dori_pc_power_on
+    shutdown_script: script.dori_pc_shutdown
+    threshold: 30
+  sequence: &pc_power_on
+    - action: script.turn_off
+      target:
+        entity_id: "{{ shutdown_script }}"
+    # The PC's firmware boots it when the relay restores power
+    - action: switch.turn_on
+      target:
+        entity_id: "{{ outlet }}"
+    # Ends the "booting" state; relay off counts as an abort
+    - wait_template: "{{ is_state(ping, 'on') or is_state(outlet, 'off') }}"
+      timeout: "00:05:00"
+
+dori_pc_shutdown:
+  alias: Dori PC shutdown
+  description: >-
+    Shut down Dori's PC via shutdownd, then cut its relay once it is down to
+    standby power
+  mode: single
+  max_exceeded: silent
+  variables: *dori_pc
+  sequence: &pc_shutdown
+    - action: script.turn_off
+      target:
+        entity_id: "{{ power_on_script }}"
+    # Skip shutdownd if the PC is already down (e.g. sitting at standby)
+    - if:
+        - condition: template
+          value_template: "{{ not is_state(ping, 'off') }}"
+      then:
+        # Timeouts raise instead of returning a response, so check for a missing one too
+        - action: shell_command.shutdownd
+          continue_on_error: true
+          data:
+            host: "{{ host }}"
+          response_variable: result
+        - if:
+            - condition: template
+              value_template: "{{ result is not defined or result.returncode != 0 }}"
+          then:
+            - action: persistent_notification.create
+              data:
+                notification_id: "shutdownd_{{ host }}"
+                title: "Shutdown of {{ host }} failed"
+                message: >-
+                  {{ (result.stderr or 'exit code ' ~ result.returncode)
+                     if result is defined else 'Timed out' }}
+            - stop: shutdownd failed
+    # A template trigger only fires on a false -> true change, so don't wait
+    # if the PC is already at standby. Unavailable power reads as "still on".
+    - if:
+        - condition: template
+          value_template: "{{ is_state(outlet, 'on') and states(power) | float(999) >= threshold }}"
+      then:
+        # Must stay low for a few seconds, so a dip mid-shutdown doesn't cut it
+        - wait_for_trigger:
+            - trigger: template
+              value_template: "{{ is_state(outlet, 'off') or states(power) | float(999) < threshold }}"
+              for: "00:00:05"
+          timeout: "00:10:00"
+        - if:
+            - condition: template
+              value_template: "{{ wait.trigger is none }}"
+          then:
+            - action: persistent_notification.create
+              data:
+                notification_id: "shutdownd_{{ host }}"
+                title: "Shutdown of {{ host }} timed out"
+                message: >-
+                  Still drawing {{ states(power) }} W after 10 minutes; leaving
+                  the relay on.
+            - stop: PC did not reach standby power
+    - action: switch.turn_off
+      target:
+        entity_id: "{{ outlet }}"
+
+wizzy_pc_power_on:
+  alias: Wizzy PC power on
+  description: Power up Wizzy's PC relay and wait until the PC answers ping
+  mode: single
+  max_exceeded: silent
+  variables: &wizzy_pc
+    host: wizzy-desktop.foxden.network
+    outlet: switch.third_reality_inc_3rsp02028bz_switch_2
+    power: sensor.third_reality_inc_3rsp02028bz_power_2
+    ping: binary_sensor.wizzy_pc_ping
+    power_on_script: script.wizzy_pc_power_on
+    shutdown_script: script.wizzy_pc_shutdown
+    threshold: 40
+  sequence: *pc_power_on
+
+wizzy_pc_shutdown:
+  alias: Wizzy PC shutdown
+  description: >-
+    Shut down Wizzy's PC via shutdownd, then cut its relay once it is down to
+    standby power
+  mode: single
+  max_exceeded: silent
+  variables: *wizzy_pc
+  sequence: *pc_shutdown
+
+# A single network error used to abort the whole caller (a garage door alert
+# was lost to one httpx.ConnectError), so automations send Telegram messages
+# through this script instead of calling telegram_bot.send_message directly.
+telegram_send_message:
+  alias: Telegram send message
+  description: >-
+    telegram_bot.send_message with retries. Pass the action's data as
+    `payload`; responds with the action's response (for the message_id).
+  mode: parallel
+  fields:
+    payload:
+      description: Data for telegram_bot.send_message
+      required: true
+      example: '{"chat_id": -1001061749898, "message": "Hi"}'
+  variables:
+    attempts: 5
+    retry_delay_seconds: 30
+  sequence:
+    - repeat:
+        count: "{{ attempts }}"
+        sequence:
+          - action: telegram_bot.send_message
+            continue_on_error: true
+            data: "{{ payload }}"
+            response_variable: sent
+          # On error the response variable isn't set; a success returns right
+          # away, so a value from an earlier attempt can never linger here
+          - if:
+              - condition: template
+                value_template: "{{ sent is defined }}"
+            then:
+              - stop: Sent
+                response_variable: sent
+          - if:
+              - condition: template
+                value_template: "{{ repeat.index < attempts }}"
+            then:
+              - delay:
+                  seconds: "{{ retry_delay_seconds }}"
+    - stop: "Sending failed after {{ attempts }} attempts"
+      error: true

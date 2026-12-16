@@ -1,0 +1,108 @@
+# UPS monitor: a Waveshare ESP32-P4-WIFI6-POE-ETH on wired Ethernet (PoE) with an APC UPS
+# plugged into its USB-A port. It shows the UPS in HA and answers SNMP the way an APC
+# Network Management Card does, so tooling written for the cards can poll it too.
+substitutions:
+  type_prefix: "UPS Monitor"
+  type_prefix_host: "upsmon"
+
+packages:
+  # Ethernet instead of Wi-Fi; the onboard ESP32-C6 is left unused
+  common: !include common-no-wifi.yaml
+  esp32_p4: !include esp32-p4.yaml
+
+# IP101GRI PHY, same RMII wiring as Waveshare's ESP32-P4-ETH. The PHY's own crystal
+# drives the 50 MHz reference clock into GPIO50; GPIO51 is its (active low) reset.
+ethernet:
+  type: IP101
+  mdc_pin: GPIO31
+  mdio_pin: GPIO52
+  clk:
+    pin: GPIO50
+    mode: CLK_EXT_IN
+  phy_addr: 1
+  power_pin: GPIO51
+
+# The USB-A port is the P4's native USB 2.0 OTG HS port; the Type-C port is only
+# power/flashing (CH343 on UART0)
+usb_host:
+
+apc_ups:
+  id: ups
+  update_interval: 5s
+  snmp:
+    # Same read-only community as the cards' default
+    community: public
+    location: "${friendly_name}"
+
+# Back-UPS models don't report battery temperature, input frequency or anything about the
+# output; those start disabled and can be turned on in HA for a Smart-UPS that has them.
+sensor:
+  - platform: apc_ups
+    battery_level:
+      name: "Battery"
+    battery_runtime:
+      name: "Battery Runtime"
+    battery_voltage:
+      name: "Battery Voltage"
+    battery_voltage_nominal:
+      name: "Battery Nominal Voltage"
+    battery_temperature:
+      name: "Battery Temperature"
+      disabled_by_default: true
+    input_voltage:
+      name: "Input Voltage"
+    input_frequency:
+      name: "Input Frequency"
+      disabled_by_default: true
+    input_transfer_low:
+      name: "Low Transfer Voltage"
+    input_transfer_high:
+      name: "High Transfer Voltage"
+    output_voltage:
+      name: "Output Voltage"
+      disabled_by_default: true
+    output_frequency:
+      name: "Output Frequency"
+      disabled_by_default: true
+    output_current:
+      name: "Output Current"
+      disabled_by_default: true
+    load:
+      name: "Load"
+    power:
+      name: "Power"
+    power_nominal:
+      name: "Nominal Power"
+
+binary_sensor:
+  - platform: apc_ups
+    connected:
+      name: "UPS Connected"
+    online:
+      name: "Online"
+    charging:
+      name: "Charging"
+    low_battery:
+      name: "Low Battery"
+    replace_battery:
+      name: "Replace Battery"
+    overload:
+      name: "Overload"
+
+text_sensor:
+  - platform: apc_ups
+    # Not just "Status": that's the base package's online binary sensor
+    status:
+      name: "UPS Status"
+    model:
+      name: "Model"
+    firmware:
+      name: "Firmware"
+    serial_number:
+      name: "Serial Number"
+    manufacturer:
+      name: "Manufacturer"
+    self_test_result:
+      name: "Self Test Result"
+    battery_date:
+      name: "Battery Date"

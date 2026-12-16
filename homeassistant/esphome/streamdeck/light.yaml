@@ -1,0 +1,446 @@
+# A Home Assistant light on the main page. Tap turns it on, hold opens its own page with
+# brightness steps and colour presets. Lit keys show the light's colour behind the icon.
+# Mode keys on the page's top row swap its other rows for RGB, HSV or colour temperature
+# steps (see light.h).
+#
+# vars: id (C++ identifier), entity, icon (streamdeck/icons/<icon>_on/off.png), col, row
+
+text_sensor:
+  - platform: homeassistant
+    id: ${id}_state
+    entity_id: ${entity}
+    internal: true
+    on_value:
+      - script.execute: ${id}_render
+  # "(255, 128, 0)", or "None" while off
+  - platform: homeassistant
+    id: ${id}_rgb
+    entity_id: ${entity}
+    attribute: rgb_color
+    internal: true
+    on_value:
+      - script.execute: ${id}_render
+  # "(30.0, 50.0)", or "None" while off
+  - platform: homeassistant
+    id: ${id}_hs
+    entity_id: ${entity}
+    attribute: hs_color
+    internal: true
+    on_value:
+      - script.execute: ${id}_render
+
+sensor:
+  - platform: homeassistant
+    id: ${id}_brightness
+    entity_id: ${entity}
+    attribute: brightness
+    internal: true
+    on_value:
+      - script.execute: ${id}_render
+
+script:
+  - id: ${id}_render
+    then:
+      - lambda: |-
+          using namespace streamdeck_light;
+          const bool on = id(${id}_state).state == "on";
+          float brightness = id(${id}_brightness).state;
+          if (std::isnan(brightness)) {
+            brightness = 255;
+          }
+          const Rgb rgb = parse_rgb(id(${id}_rgb).state);
+          const Hs hs = parse_hs(id(${id}_hs).state);
+
+          for (lv_obj_t *key : {id(${id}_key), id(${id}_page_key)}) {
+            lv_obj_set_state(key, LV_STATE_CHECKED, on);
+            // Checked-state styles win over the default state, so the colour has to go there
+            lv_obj_set_style_bg_color(key, shade(rgb, brightness), LV_PART_MAIN | LV_STATE_CHECKED);
+          }
+          // Brightness steps show the current colour, colour presets the current brightness
+          lv_obj_t *steps[] = {id(${id}_dim1), id(${id}_dim2), id(${id}_dim3), id(${id}_dim4),
+                               id(${id}_dim5), id(${id}_dim6), id(${id}_dim7)};
+          for (int i = 0; i < 7; i++) {
+            lv_obj_set_style_bg_color(steps[i], shade(rgb, (i + 1) * 32), LV_PART_MAIN);
+          }
+          static const Rgb COLOURS[8] = {
+              {255, 0, 0}, {0, 255, 0}, {0, 0, 255}, {255, 255, 0},
+              {0, 255, 255}, {255, 0, 255}, {255, 128, 0}, {255, 255, 255},
+          };
+          lv_obj_t *colours[] = {id(${id}_red), id(${id}_green), id(${id}_blue), id(${id}_yellow),
+                                 id(${id}_cyan), id(${id}_magenta), id(${id}_orange), id(${id}_white)};
+          for (int i = 0; i < 8; i++) {
+            lv_obj_set_style_bg_color(colours[i], shade(COLOURS[i], brightness), LV_PART_MAIN);
+          }
+
+          // Mode steps show what tapping them would give
+          lv_obj_t *channels[] = {id(${id}_red_row), id(${id}_green_row), id(${id}_blue_row)};
+          for (int c = 0; c < 3; c++) {
+            paint(channels[c], [&](int i) { return shade(with_channel(rgb, c, i), brightness); });
+          }
+          paint(id(${id}_hue_row), [&](int i) { return shade(from_hs(HUE_STEPS[i], hs.s), brightness); });
+          paint(id(${id}_saturation_row),
+                [&](int i) { return shade(from_hs(hs.h, SATURATION_STEPS[i]), brightness); });
+          paint(id(${id}_kelvin_rows), [&](int i) { return shade(KELVIN_RGB[i], brightness); });
+          paint(id(${id}_brightness_row), [&](int i) { return shade(rgb, BRIGHTNESS_PCT_STEPS[i] * 2.55f); });
+
+  # Shows one mode's rows on the light's page: 0 default, 1 RGB, 2 HSV, 3 temperature
+  - id: ${id}_mode
+    parameters:
+      mode: int
+    then:
+      - lambda: |-
+          lv_obj_t *keys[] = {id(${id}_default_key), id(${id}_rgb_key), id(${id}_hsv_key), id(${id}_temp_key)};
+          for (int i = 0; i < 4; i++) {
+            lv_obj_set_state(keys[i], LV_STATE_CHECKED, i == mode);
+          }
+          // Each row and the modes it's in, as bits
+          const std::pair<lv_obj_t *, int> rows[] = {
+              {id(${id}_default_rows), 1 << 0},
+              {id(${id}_red_row), 1 << 1},
+              {id(${id}_green_row), 1 << 1},
+              {id(${id}_blue_row), 1 << 1},
+              {id(${id}_hue_row), 1 << 2},
+              {id(${id}_saturation_row), 1 << 2},
+              {id(${id}_kelvin_rows), 1 << 3},
+              {id(${id}_brightness_row), 1 << 2 | 1 << 3},
+          };
+          for (const auto &[row, modes] : rows) {
+            if (modes & (1 << mode)) {
+              lv_obj_remove_flag(row, LV_OBJ_FLAG_HIDDEN);
+            } else {
+              lv_obj_add_flag(row, LV_OBJ_FLAG_HIDDEN);
+            }
+          }
+
+lvgl:
+  pages:
+    - id: !extend main_page
+      widgets:
+        - button:
+            id: ${id}_key
+            x: ${col * 96}
+            y: ${row * 96}
+            bg_image_src: icon_${icon}_off
+            checked:
+              bg_image_src: icon_${icon}_on
+            on_short_click:
+              - homeassistant.action:
+                  action: light.turn_on
+                  data:
+                    entity_id: ${entity}
+            on_press:
+              - lambda: streamdeck_hold_progress(event, ${hold_ms});
+            # Always opens in the default mode
+            on_long_press:
+              - script.execute:
+                  id: ${id}_mode
+                  mode: 0
+              - lvgl.page.show: ${id}_page
+
+    # Row 0: the light itself (tap on, hold off), the mode keys, and back. The rest depends
+    # on the mode:
+    #   Default: off, then brightness steps / colours at the current brightness /
+    #            Hue-style white scenes
+    #   RGB:     red / green / blue (the other two channels kept)
+    #   HSV:     hue (saturation kept) / saturation (hue kept) / brightness
+    #   Temp:    colour temperatures over two rows / brightness
+    # Each mode's rows are containers the mode script shows and hides.
+    - id: ${id}_page
+      # Only reachable by holding the light's key
+      skip: true
+      bg_color: 0x000000
+      widgets:
+        - button:
+            id: ${id}_page_key
+            x: 0
+            y: 0
+            bg_image_src: icon_${icon}_off
+            checked:
+              bg_image_src: icon_${icon}_on
+            on_short_click:
+              - homeassistant.action:
+                  action: light.turn_on
+                  data:
+                    entity_id: ${entity}
+            on_press:
+              - lambda: streamdeck_hold_progress(event, ${hold_ms});
+            on_long_press:
+              - homeassistant.action:
+                  action: light.turn_off
+                  data:
+                    entity_id: ${entity}
+        - button:
+            x: 672
+            y: 0
+            bg_image_src: icon_back
+            on_short_click:
+              - lvgl.page.show: main_page
+
+        # Mode keys, with a blank key on either side
+        - button:
+            id: ${id}_default_key
+            x: 192
+            y: 0
+            checked:
+              bg_color: 0x404040
+            widgets:
+              - label:
+                  align: center
+                  text: "Default"
+            on_short_click:
+              - script.execute:
+                  id: ${id}_mode
+                  mode: 0
+        - button:
+            id: ${id}_rgb_key
+            x: 288
+            y: 0
+            checked:
+              bg_color: 0x404040
+            widgets:
+              - label:
+                  align: center
+                  text: "RGB"
+            on_short_click:
+              - script.execute:
+                  id: ${id}_mode
+                  mode: 1
+        - button:
+            id: ${id}_hsv_key
+            x: 384
+            y: 0
+            checked:
+              bg_color: 0x404040
+            widgets:
+              - label:
+                  align: center
+                  text: "HSV"
+            on_short_click:
+              - script.execute:
+                  id: ${id}_mode
+                  mode: 2
+        - button:
+            id: ${id}_temp_key
+            x: 480
+            y: 0
+            checked:
+              bg_color: 0x404040
+            widgets:
+              - label:
+                  align: center
+                  text: "Temp"
+            on_short_click:
+              - script.execute:
+                  id: ${id}_mode
+                  mode: 3
+
+        - obj:
+            id: ${id}_default_rows
+            x: 0
+            y: 96
+            width: 768
+            height: 288
+            radius: 0
+            pad_all: 0
+            border_width: 0
+            bg_opa: transp
+            scrollable: false
+            widgets:
+              - button:
+                  x: 0
+                  y: 0
+                  bg_image_src: icon_${icon}_off
+                  on_short_click:
+                    - homeassistant.action:
+                        action: light.turn_off
+                        data:
+                          entity_id: ${entity}
+              - !include {file: light_preset.yaml, vars: {key: "${id}_dim1", col: 1, row: 0, color: 0x000000, data: {brightness: "32"}}}
+              - !include {file: light_preset.yaml, vars: {key: "${id}_dim2", col: 2, row: 0, color: 0x000000, data: {brightness: "64"}}}
+              - !include {file: light_preset.yaml, vars: {key: "${id}_dim3", col: 3, row: 0, color: 0x000000, data: {brightness: "96"}}}
+              - !include {file: light_preset.yaml, vars: {key: "${id}_dim4", col: 4, row: 0, color: 0x000000, data: {brightness: "128"}}}
+              - !include {file: light_preset.yaml, vars: {key: "${id}_dim5", col: 5, row: 0, color: 0x000000, data: {brightness: "160"}}}
+              - !include {file: light_preset.yaml, vars: {key: "${id}_dim6", col: 6, row: 0, color: 0x000000, data: {brightness: "192"}}}
+              - !include {file: light_preset.yaml, vars: {key: "${id}_dim7", col: 7, row: 0, color: 0x000000, data: {brightness: "224"}}}
+
+              - !include {file: light_preset.yaml, vars: {key: "${id}_red", col: 0, row: 1, color: 0x000000, data: {rgb_color: "{{ [255, 0, 0] }}"}}}
+              - !include {file: light_preset.yaml, vars: {key: "${id}_green", col: 1, row: 1, color: 0x000000, data: {rgb_color: "{{ [0, 255, 0] }}"}}}
+              - !include {file: light_preset.yaml, vars: {key: "${id}_blue", col: 2, row: 1, color: 0x000000, data: {rgb_color: "{{ [0, 0, 255] }}"}}}
+              - !include {file: light_preset.yaml, vars: {key: "${id}_yellow", col: 3, row: 1, color: 0x000000, data: {rgb_color: "{{ [255, 255, 0] }}"}}}
+              - !include {file: light_preset.yaml, vars: {key: "${id}_cyan", col: 4, row: 1, color: 0x000000, data: {rgb_color: "{{ [0, 255, 255] }}"}}}
+              - !include {file: light_preset.yaml, vars: {key: "${id}_magenta", col: 5, row: 1, color: 0x000000, data: {rgb_color: "{{ [255, 0, 255] }}"}}}
+              - !include {file: light_preset.yaml, vars: {key: "${id}_orange", col: 6, row: 1, color: 0x000000, data: {rgb_color: "{{ [255, 128, 0] }}"}}}
+              - !include {file: light_preset.yaml, vars: {key: "${id}_white", col: 7, row: 1, color: 0x000000, data: {rgb_color: "{{ [255, 255, 255] }}"}}}
+
+              # These never change, so their colours are worked out here: rgb * (brightness / 255 * 0.8 + 0.2)
+              - !include {file: light_preset.yaml, vars: {key: "${id}_energize", col: 0, row: 2, color: 0xFFFCF7, data: {rgb_color: "{{ [255, 252, 247] }}", brightness: "255"}}}
+              - !include {file: light_preset.yaml, vars: {key: "${id}_concentrate", col: 1, row: 2, color: 0xFFD4B2, data: {rgb_color: "{{ [255, 212, 178] }}", brightness: "255"}}}
+              - !include {file: light_preset.yaml, vars: {key: "${id}_read", col: 2, row: 2, color: 0xFFAE67, data: {rgb_color: "{{ [255, 174, 103] }}", brightness: "255"}}}
+              - !include {file: light_preset.yaml, vars: {key: "${id}_relax", col: 3, row: 2, color: 0xA55F1B, data: {rgb_color: "{{ [255, 148, 43] }}", brightness: "143"}}}
+              - !include {file: light_preset.yaml, vars: {key: "${id}_nightlight", col: 4, row: 2, color: 0x372308, data: {rgb_color: "{{ [255, 161, 40] }}", brightness: "6"}}}
+              - !include {file: light_preset.yaml, vars: {key: "${id}_dimmed", col: 5, row: 2, color: 0x6F4826, data: {rgb_color: "{{ [255, 166, 87] }}", brightness: "76"}}}
+              - !include {file: light_preset.yaml, vars: {key: "${id}_bright", col: 6, row: 2, color: 0xDB8E4A, data: {rgb_color: "{{ [255, 166, 87] }}", brightness: "210"}}}
+              - !include {file: light_preset.yaml, vars: {key: "${id}_relax_bright", col: 7, row: 2, color: 0xFF942B, data: {rgb_color: "{{ [255, 148, 43] }}", brightness: "255"}}}
+
+        # RGB mode
+        - obj:
+            id: ${id}_red_row
+            x: 0
+            y: 96
+            width: 768
+            height: 96
+            radius: 0
+            pad_all: 0
+            border_width: 0
+            bg_opa: transp
+            scrollable: false
+            hidden: true
+            widgets:
+              - !include {file: light_step.yaml, vars: {col: 0, row: 0, text: "R 0", data: {rgb_color: !lambda "return streamdeck_light::rgb_data(id(${id}_rgb).state, 0, 0);"}}}
+              - !include {file: light_step.yaml, vars: {col: 1, row: 0, text: "R 36", data: {rgb_color: !lambda "return streamdeck_light::rgb_data(id(${id}_rgb).state, 0, 1);"}}}
+              - !include {file: light_step.yaml, vars: {col: 2, row: 0, text: "R 73", data: {rgb_color: !lambda "return streamdeck_light::rgb_data(id(${id}_rgb).state, 0, 2);"}}}
+              - !include {file: light_step.yaml, vars: {col: 3, row: 0, text: "R 109", data: {rgb_color: !lambda "return streamdeck_light::rgb_data(id(${id}_rgb).state, 0, 3);"}}}
+              - !include {file: light_step.yaml, vars: {col: 4, row: 0, text: "R 146", data: {rgb_color: !lambda "return streamdeck_light::rgb_data(id(${id}_rgb).state, 0, 4);"}}}
+              - !include {file: light_step.yaml, vars: {col: 5, row: 0, text: "R 182", data: {rgb_color: !lambda "return streamdeck_light::rgb_data(id(${id}_rgb).state, 0, 5);"}}}
+              - !include {file: light_step.yaml, vars: {col: 6, row: 0, text: "R 219", data: {rgb_color: !lambda "return streamdeck_light::rgb_data(id(${id}_rgb).state, 0, 6);"}}}
+              - !include {file: light_step.yaml, vars: {col: 7, row: 0, text: "R 255", data: {rgb_color: !lambda "return streamdeck_light::rgb_data(id(${id}_rgb).state, 0, 7);"}}}
+        - obj:
+            id: ${id}_green_row
+            x: 0
+            y: 192
+            width: 768
+            height: 96
+            radius: 0
+            pad_all: 0
+            border_width: 0
+            bg_opa: transp
+            scrollable: false
+            hidden: true
+            widgets:
+              - !include {file: light_step.yaml, vars: {col: 0, row: 0, text: "G 0", data: {rgb_color: !lambda "return streamdeck_light::rgb_data(id(${id}_rgb).state, 1, 0);"}}}
+              - !include {file: light_step.yaml, vars: {col: 1, row: 0, text: "G 36", data: {rgb_color: !lambda "return streamdeck_light::rgb_data(id(${id}_rgb).state, 1, 1);"}}}
+              - !include {file: light_step.yaml, vars: {col: 2, row: 0, text: "G 73", data: {rgb_color: !lambda "return streamdeck_light::rgb_data(id(${id}_rgb).state, 1, 2);"}}}
+              - !include {file: light_step.yaml, vars: {col: 3, row: 0, text: "G 109", data: {rgb_color: !lambda "return streamdeck_light::rgb_data(id(${id}_rgb).state, 1, 3);"}}}
+              - !include {file: light_step.yaml, vars: {col: 4, row: 0, text: "G 146", data: {rgb_color: !lambda "return streamdeck_light::rgb_data(id(${id}_rgb).state, 1, 4);"}}}
+              - !include {file: light_step.yaml, vars: {col: 5, row: 0, text: "G 182", data: {rgb_color: !lambda "return streamdeck_light::rgb_data(id(${id}_rgb).state, 1, 5);"}}}
+              - !include {file: light_step.yaml, vars: {col: 6, row: 0, text: "G 219", data: {rgb_color: !lambda "return streamdeck_light::rgb_data(id(${id}_rgb).state, 1, 6);"}}}
+              - !include {file: light_step.yaml, vars: {col: 7, row: 0, text: "G 255", data: {rgb_color: !lambda "return streamdeck_light::rgb_data(id(${id}_rgb).state, 1, 7);"}}}
+        - obj:
+            id: ${id}_blue_row
+            x: 0
+            y: 288
+            width: 768
+            height: 96
+            radius: 0
+            pad_all: 0
+            border_width: 0
+            bg_opa: transp
+            scrollable: false
+            hidden: true
+            widgets:
+              - !include {file: light_step.yaml, vars: {col: 0, row: 0, text: "B 0", data: {rgb_color: !lambda "return streamdeck_light::rgb_data(id(${id}_rgb).state, 2, 0);"}}}
+              - !include {file: light_step.yaml, vars: {col: 1, row: 0, text: "B 36", data: {rgb_color: !lambda "return streamdeck_light::rgb_data(id(${id}_rgb).state, 2, 1);"}}}
+              - !include {file: light_step.yaml, vars: {col: 2, row: 0, text: "B 73", data: {rgb_color: !lambda "return streamdeck_light::rgb_data(id(${id}_rgb).state, 2, 2);"}}}
+              - !include {file: light_step.yaml, vars: {col: 3, row: 0, text: "B 109", data: {rgb_color: !lambda "return streamdeck_light::rgb_data(id(${id}_rgb).state, 2, 3);"}}}
+              - !include {file: light_step.yaml, vars: {col: 4, row: 0, text: "B 146", data: {rgb_color: !lambda "return streamdeck_light::rgb_data(id(${id}_rgb).state, 2, 4);"}}}
+              - !include {file: light_step.yaml, vars: {col: 5, row: 0, text: "B 182", data: {rgb_color: !lambda "return streamdeck_light::rgb_data(id(${id}_rgb).state, 2, 5);"}}}
+              - !include {file: light_step.yaml, vars: {col: 6, row: 0, text: "B 219", data: {rgb_color: !lambda "return streamdeck_light::rgb_data(id(${id}_rgb).state, 2, 6);"}}}
+              - !include {file: light_step.yaml, vars: {col: 7, row: 0, text: "B 255", data: {rgb_color: !lambda "return streamdeck_light::rgb_data(id(${id}_rgb).state, 2, 7);"}}}
+
+        # HSV mode, with the brightness row below
+        - obj:
+            id: ${id}_hue_row
+            x: 0
+            y: 96
+            width: 768
+            height: 96
+            radius: 0
+            pad_all: 0
+            border_width: 0
+            bg_opa: transp
+            scrollable: false
+            hidden: true
+            widgets:
+              - !include {file: light_step.yaml, vars: {col: 0, row: 0, text: "H 0°", data: {hs_color: !lambda "return streamdeck_light::hue_data(id(${id}_hs).state, 0);"}}}
+              - !include {file: light_step.yaml, vars: {col: 1, row: 0, text: "H 45°", data: {hs_color: !lambda "return streamdeck_light::hue_data(id(${id}_hs).state, 1);"}}}
+              - !include {file: light_step.yaml, vars: {col: 2, row: 0, text: "H 90°", data: {hs_color: !lambda "return streamdeck_light::hue_data(id(${id}_hs).state, 2);"}}}
+              - !include {file: light_step.yaml, vars: {col: 3, row: 0, text: "H 135°", data: {hs_color: !lambda "return streamdeck_light::hue_data(id(${id}_hs).state, 3);"}}}
+              - !include {file: light_step.yaml, vars: {col: 4, row: 0, text: "H 180°", data: {hs_color: !lambda "return streamdeck_light::hue_data(id(${id}_hs).state, 4);"}}}
+              - !include {file: light_step.yaml, vars: {col: 5, row: 0, text: "H 225°", data: {hs_color: !lambda "return streamdeck_light::hue_data(id(${id}_hs).state, 5);"}}}
+              - !include {file: light_step.yaml, vars: {col: 6, row: 0, text: "H 270°", data: {hs_color: !lambda "return streamdeck_light::hue_data(id(${id}_hs).state, 6);"}}}
+              - !include {file: light_step.yaml, vars: {col: 7, row: 0, text: "H 315°", data: {hs_color: !lambda "return streamdeck_light::hue_data(id(${id}_hs).state, 7);"}}}
+        - obj:
+            id: ${id}_saturation_row
+            x: 0
+            y: 192
+            width: 768
+            height: 96
+            radius: 0
+            pad_all: 0
+            border_width: 0
+            bg_opa: transp
+            scrollable: false
+            hidden: true
+            widgets:
+              - !include {file: light_step.yaml, vars: {col: 0, row: 0, text: "S 0%", data: {hs_color: !lambda "return streamdeck_light::saturation_data(id(${id}_hs).state, 0);"}}}
+              - !include {file: light_step.yaml, vars: {col: 1, row: 0, text: "S 14%", data: {hs_color: !lambda "return streamdeck_light::saturation_data(id(${id}_hs).state, 1);"}}}
+              - !include {file: light_step.yaml, vars: {col: 2, row: 0, text: "S 29%", data: {hs_color: !lambda "return streamdeck_light::saturation_data(id(${id}_hs).state, 2);"}}}
+              - !include {file: light_step.yaml, vars: {col: 3, row: 0, text: "S 43%", data: {hs_color: !lambda "return streamdeck_light::saturation_data(id(${id}_hs).state, 3);"}}}
+              - !include {file: light_step.yaml, vars: {col: 4, row: 0, text: "S 57%", data: {hs_color: !lambda "return streamdeck_light::saturation_data(id(${id}_hs).state, 4);"}}}
+              - !include {file: light_step.yaml, vars: {col: 5, row: 0, text: "S 71%", data: {hs_color: !lambda "return streamdeck_light::saturation_data(id(${id}_hs).state, 5);"}}}
+              - !include {file: light_step.yaml, vars: {col: 6, row: 0, text: "S 86%", data: {hs_color: !lambda "return streamdeck_light::saturation_data(id(${id}_hs).state, 6);"}}}
+              - !include {file: light_step.yaml, vars: {col: 7, row: 0, text: "S 100%", data: {hs_color: !lambda "return streamdeck_light::saturation_data(id(${id}_hs).state, 7);"}}}
+
+        # Temp mode, with the brightness row below
+        - obj:
+            id: ${id}_kelvin_rows
+            x: 0
+            y: 96
+            width: 768
+            height: 192
+            radius: 0
+            pad_all: 0
+            border_width: 0
+            bg_opa: transp
+            scrollable: false
+            hidden: true
+            widgets:
+              - !include {file: light_step.yaml, vars: {col: 0, row: 0, text: "2000K", data: {color_temp_kelvin: "2000"}}}
+              - !include {file: light_step.yaml, vars: {col: 1, row: 0, text: "2300K", data: {color_temp_kelvin: "2300"}}}
+              - !include {file: light_step.yaml, vars: {col: 2, row: 0, text: "2600K", data: {color_temp_kelvin: "2600"}}}
+              - !include {file: light_step.yaml, vars: {col: 3, row: 0, text: "2900K", data: {color_temp_kelvin: "2900"}}}
+              - !include {file: light_step.yaml, vars: {col: 4, row: 0, text: "3200K", data: {color_temp_kelvin: "3200"}}}
+              - !include {file: light_step.yaml, vars: {col: 5, row: 0, text: "3500K", data: {color_temp_kelvin: "3500"}}}
+              - !include {file: light_step.yaml, vars: {col: 6, row: 0, text: "3800K", data: {color_temp_kelvin: "3800"}}}
+              - !include {file: light_step.yaml, vars: {col: 7, row: 0, text: "4100K", data: {color_temp_kelvin: "4100"}}}
+              - !include {file: light_step.yaml, vars: {col: 0, row: 1, text: "4400K", data: {color_temp_kelvin: "4400"}}}
+              - !include {file: light_step.yaml, vars: {col: 1, row: 1, text: "4700K", data: {color_temp_kelvin: "4700"}}}
+              - !include {file: light_step.yaml, vars: {col: 2, row: 1, text: "5000K", data: {color_temp_kelvin: "5000"}}}
+              - !include {file: light_step.yaml, vars: {col: 3, row: 1, text: "5300K", data: {color_temp_kelvin: "5300"}}}
+              - !include {file: light_step.yaml, vars: {col: 4, row: 1, text: "5600K", data: {color_temp_kelvin: "5600"}}}
+              - !include {file: light_step.yaml, vars: {col: 5, row: 1, text: "5900K", data: {color_temp_kelvin: "5900"}}}
+              - !include {file: light_step.yaml, vars: {col: 6, row: 1, text: "6200K", data: {color_temp_kelvin: "6200"}}}
+              - !include {file: light_step.yaml, vars: {col: 7, row: 1, text: "6500K", data: {color_temp_kelvin: "6500"}}}
+
+        # Shared by HSV and Temp mode
+        - obj:
+            id: ${id}_brightness_row
+            x: 0
+            y: 288
+            width: 768
+            height: 96
+            radius: 0
+            pad_all: 0
+            border_width: 0
+            bg_opa: transp
+            scrollable: false
+            hidden: true
+            widgets:
+              - !include {file: light_step.yaml, vars: {col: 0, row: 0, text: "13%", data: {brightness_pct: "13"}}}
+              - !include {file: light_step.yaml, vars: {col: 1, row: 0, text: "25%", data: {brightness_pct: "25"}}}
+              - !include {file: light_step.yaml, vars: {col: 2, row: 0, text: "38%", data: {brightness_pct: "38"}}}
+              - !include {file: light_step.yaml, vars: {col: 3, row: 0, text: "50%", data: {brightness_pct: "50"}}}
+              - !include {file: light_step.yaml, vars: {col: 4, row: 0, text: "63%", data: {brightness_pct: "63"}}}
+              - !include {file: light_step.yaml, vars: {col: 5, row: 0, text: "75%", data: {brightness_pct: "75"}}}
+              - !include {file: light_step.yaml, vars: {col: 6, row: 0, text: "88%", data: {brightness_pct: "88"}}}
+              - !include {file: light_step.yaml, vars: {col: 7, row: 0, text: "100%", data: {brightness_pct: "100"}}}

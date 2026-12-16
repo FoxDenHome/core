@@ -1,0 +1,59 @@
+substitutions:
+  type_prefix: "LED strip"
+  type_prefix_host: "led-strip"
+
+packages:
+  common: !include common.yaml
+  esp32: !include esp32.yaml
+
+esp32:
+  board: wemos_d1_mini32
+
+e131:
+  method: unicast
+
+light:
+  - platform: partition
+    name: "LEDs"
+    restore_mode: ALWAYS_OFF
+    segments:
+      - id: led_strip_1
+        from: 0
+        to: ${led_max_1}
+        reversed: ${led_reverse_1}
+      - id: led_strip_2
+        from: 0
+        to: ${led_max_2}
+        reversed: ${led_reverse_2}
+      - id: led_strip_3
+        from: 0
+        to: ${led_max_3}
+        reversed: ${led_reverse_3}
+    effects:
+      - e131:
+          universe: 1
+      - addressable_rainbow:
+  - platform: neopixelbus
+    channel_colors: BRG
+    chipset: WS2811
+    pin: GPIO13
+    num_leds: ${led_count_1}
+    id: led_strip_1
+    internal: true
+    rmt_symbols: 128
+  - platform: neopixelbus
+    channel_colors: BRG
+    chipset: WS2811
+    pin: GPIO23
+    num_leds: ${led_count_2}
+    id: led_strip_2
+    internal: true
+    rmt_symbols: 128
+  - platform: neopixelbus
+    channel_colors: BRG
+    chipset: WS2811
+    pin: GPIO19
+    num_leds: ${led_count_3}
+    id: led_strip_3
+    internal: true
+    rmt_symbols: 128

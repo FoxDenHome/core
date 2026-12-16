@@ -1,0 +1,276 @@
+# A Home Assistant sensor on the main page, drawn as a dial filling the key: the title sits
+# on the dial face under the needle, and the rounded state is on the badge filling the
+# bottom of the dial, which takes the band's colour. The dial's scale is linear or log (for
+# bands spanning orders of magnitude), and its ticks mark the band boundaries, with the
+# space between them tinted in each band's colour; see gauge.h.
+# Tapping it opens a page with the last 3.5 hours as a graph (see history.h); tapping
+# anywhere on that page goes back.
+#
+# vars: id (C++ identifier), entity, title, scale (linear or log), col, row,
+#       low, mid, high (at or below: blue, green, orange; above high: red)
+
+text_sensor:
+  - platform: homeassistant
+    id: ${id}_state
+    entity_id: ${entity}
+    internal: true
+    on_value:
+      - lambda: |-
+          const auto parsed = parse_number<float>(x);
+          if (!parsed.has_value()) {
+            // unavailable / unknown: too long for the badge, so only the history page spells
+            // it out, and the needle parks
+            lv_label_set_text(id(${id}_value), "--");
+            lv_label_set_text(id(${id}_page_value), x.c_str());
+          } else {
+            lv_label_set_text_fmt(id(${id}_value), "%.0f", *parsed);
+            lv_label_set_text_fmt(id(${id}_page_value), "%.0f", *parsed);
+          }
+          const float value = parsed.value_or(0);
+          if (parsed.has_value()) {
+            streamdeck_history_record(streamdeck_history_get("${id}"), value);
+          }
+
+          // The last band runs as far past high as mid is below it
+          static const float BOUNDS[] = {0, ${low}, ${mid}, ${high}, ${high} + (${high} - ${mid})};
+          int band = 0;
+          while (band < 3 && value > BOUNDS[band + 1]) {
+            band++;
+          }
+          const lv_color_t colour = lv_color_hex(streamdeck_gauge::BAND_COLOURS[band]);
+          lv_obj_set_style_image_recolor((lv_obj_t *) id(${id}_badge), colour, LV_PART_MAIN);
+          lv_obj_set_style_text_color(id(${id}_value), lv_color_hex(streamdeck_gauge::BAND_TEXT_COLOURS[band]),
+                                      LV_PART_MAIN);
+          lv_obj_set_style_text_color(id(${id}_page_value), colour, LV_PART_MAIN);
+
+          static lv_point_precise_t points[2];
+          streamdeck_gauge::place(
+              id(${id}_needle)->obj, points,
+              streamdeck_gauge::fraction(value, ${mid}, ${high}, streamdeck_gauge::Scale::${scale}), 0,
+              streamdeck_gauge::NEEDLE);
+
+# HA only sends changes, so keep a steady reading going to the right edge of the graph
+interval:
+  - interval: 20s
+    then:
+      - lambda: |-
+          // Unless the connection dropped, in which case that reading is stale
+          const auto parsed = parse_number<float>(id(${id}_state).state);
+          if (parsed.has_value() && api::global_api_server->is_connected_with_state_subscription()) {
+            streamdeck_history_record(streamdeck_history_get("${id}"), *parsed);
+          }
+
+lvgl:
+  pages:
+    - id: !extend main_page
+      widgets:
+        - button:
+            id: ${id}_key
+            x: ${col * 96}
+            y: ${row * 96}
+            bg_image_src: icon_gauge_face
+            on_short_click:
+              - lvgl.page.show: ${id}_page
+            on_boot:
+              - lambda: |-
+                  streamdeck_gauge::add_bands(id(${id}_key), ${low}, ${mid}, ${high},
+                                              streamdeck_gauge::Scale::${scale});
+            # The dial is centred at (48, 47), matching gauge_face.png and gauge_badge.png
+            widgets:
+              - image:
+                  id: ${id}_badge
+                  src: icon_gauge_badge
+                  x: 0
+                  y: 0
+                  image_recolor: 0x0000FF
+                  image_recolor_opa: cover
+              # Band boundaries; the ends of the scale are in gauge_face.png
+              - line:
+                  id: ${id}_tick_low
+                  points:
+                    - [48, 47]
+                    - [48, 47]
+                  line_width: 4
+                  line_color: 0xFFFFFF
+                  on_boot:
+                    - lambda: |-
+                        static lv_point_precise_t points[2];
+                        streamdeck_gauge::place(
+                            id(${id}_tick_low)->obj, points,
+                            streamdeck_gauge::fraction(${low}, ${mid}, ${high}, streamdeck_gauge::Scale::${scale}),
+                            streamdeck_gauge::TICK_INNER, streamdeck_gauge::TICK_OUTER);
+              - line:
+                  id: ${id}_tick_mid
+                  points:
+                    - [48, 47]
+                    - [48, 47]
+                  line_width: 4
+                  line_color: 0xFFFFFF
+                  on_boot:
+                    - lambda: |-
+                        static lv_point_precise_t points[2];
+                        streamdeck_gauge::place(
+                            id(${id}_tick_mid)->obj, points,
+                            streamdeck_gauge::fraction(${mid}, ${mid}, ${high}, streamdeck_gauge::Scale::${scale}),
+                            streamdeck_gauge::TICK_INNER, streamdeck_gauge::TICK_OUTER);
+              - line:
+                  id: ${id}_tick_high
+                  points:
+                    - [48, 47]
+                    - [48, 47]
+                  line_width: 4
+                  line_color: 0xFFFFFF
+                  on_boot:
+                    - lambda: |-
+                        static lv_point_precise_t points[2];
+                        streamdeck_gauge::place(
+                            id(${id}_tick_high)->obj, points,
+                            streamdeck_gauge::fraction(${high}, ${mid}, ${high}, streamdeck_gauge::Scale::${scale}),
+                            streamdeck_gauge::TICK_INNER, streamdeck_gauge::TICK_OUTER);
+              # Before the needle, so the needle sweeps over it
+              - label:
+                  align: center
+                  y: -15
+                  text_font: key_font_medium
+                  text: "${title}"
+              - line:
+                  id: ${id}_needle
+                  x: 0
+                  y: 0
+                  points:
+                    - [48, 47]
+                    - [22, 62]
+                  line_width: 4
+                  line_color: 0xFF8000
+                  line_rounded: true
+              - obj:
+                  x: 42
+                  y: 41
+                  width: 12
+                  height: 12
+                  radius: 6
+                  pad_all: 0
+                  border_width: 0
+                  bg_color: 0xFF8000
+                  bg_opa: cover
+                  clickable: false
+                  scrollable: false
+              - label:
+                  id: ${id}_value
+                  align: center
+                  y: 33
+                  text_color: 0xFFFFFF
+                  text: ""
+
+    # Left column: title and current value, the Y axis (one label per gridline, through
+    # the middle of each key) with its scale, and the time scale. The other 7 columns are the graph.
+    - id: ${id}_page
+      # Only reachable by tapping the gauge
+      skip: true
+      bg_color: 0x000000
+      on_load:
+        - lambda: |-
+            streamdeck_history_attach(streamdeck_history_get("${id}"), ${low}, ${mid}, ${high},
+                                      streamdeck_gauge::Scale::${scale}, id(${id}_graph), id(${id}_axis0),
+                                      id(${id}_axis1), id(${id}_axis2), id(${id}_axis3));
+        # 5-minute means, placed at the middle of their 5 minutes, as "minutes_ago:mean,..."
+        - homeassistant.action:
+            action: recorder.get_statistics
+            data:
+              period: 5minute
+            data_template:
+              statistic_ids: "{{ ['${entity}'] }}"
+              start_time: "{{ (now() - timedelta(minutes=215)).isoformat() }}"
+              types: "{{ ['mean'] }}"
+            capture_response: true
+            response_template: >-
+              {%- for s in response.statistics['${entity}'] | default([]) if s.mean is not none -%}
+              {{ ((now() - as_datetime(s.start)).total_seconds() / 60 - 2.5) | round(1) }}:{{ s.mean | round(2) }},
+              {%- endfor -%}
+            on_success:
+              - lambda: |-
+                  const char *text = response["response"] | "";
+                  streamdeck_history_set_stats(streamdeck_history_get("${id}"), text);
+            on_error:
+              - logger.log:
+                  format: "${id} statistics failed: %s"
+                  args: [error.c_str()]
+      widgets:
+        - button:
+            x: 0
+            y: 0
+            on_short_click:
+              - lvgl.page.show: main_page
+            widgets:
+              - label:
+                  align: top_mid
+                  text_font: key_font_small
+                  text: "${title}"
+              - label:
+                  id: ${id}_axis0
+                  align: right_mid
+                  x: -6
+                  text_color: 0xC0C0C0
+                  text: ""
+              - label:
+                  id: ${id}_page_value
+                  align: bottom_mid
+                  text: ""
+        - button:
+            x: 0
+            y: 96
+            on_short_click:
+              - lvgl.page.show: main_page
+            widgets:
+              - label:
+                  id: ${id}_axis1
+                  align: right_mid
+                  x: -6
+                  text_color: 0xC0C0C0
+                  text: ""
+        - button:
+            x: 0
+            y: 192
+            on_short_click:
+              - lvgl.page.show: main_page
+            widgets:
+              - label:
+                  id: ${id}_axis2
+                  align: right_mid
+                  x: -6
+                  text_color: 0xC0C0C0
+                  text: ""
+        - button:
+            x: 0
+            y: 288
+            on_short_click:
+              - lvgl.page.show: main_page
+            widgets:
+              - label:
+                  id: ${id}_axis3
+                  align: right_mid
+                  x: -6
+                  text_color: 0xC0C0C0
+                  text: ""
+              - label:
+                  align: top_mid
+                  text_font: key_font_small
+                  text: "Y: ${scale}"
+              - label:
+                  align: bottom_mid
+                  text_font: key_font_small
+                  text: "30 min/key"
+        - obj:
+            id: ${id}_graph
+            x: 96
+            y: 0
+            width: 672
+            height: 384
+            radius: 0
+            pad_all: 0
+            border_width: 0
+            bg_color: 0x000000
+            bg_opa: cover
+            scrollable: false
+            on_short_click:
+              - lvgl.page.show: main_page

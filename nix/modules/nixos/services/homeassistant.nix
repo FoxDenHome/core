@@ -1,10 +1,11 @@
 # Home Assistant and what used to be its add-ons, all in its host's netns
 # (iot, with the devices it controls: discovery and Matter need the same link):
 #
-# - Home Assistant itself; its /var/lib/hass is the HomeAssistant/config repo,
-#   so configuration.yaml is the repo's, not nix's. What nix has to say
-#   (trusted proxy, sidebar panels) is /etc/home-assistant/foxden.yaml, which
-#   configuration.yaml includes as a package.
+# - Home Assistant itself, its YAML from homeassistant/ in this repo: copied
+#   (writable, so the UI can be used to try changes) into /var/lib/hass on
+#   every start, which puts back what's in the repo. The sidebar panels are
+#   /etc/home-assistant/foxden.yaml, which configuration.yaml includes as a
+#   package.
 # - nginx in front (foxIngress and the LAN talk to it), with HA's own OIDC
 #   login (auth_oidc), so no oauth2-proxy.
 # - ESPHome Device Builder, Z-Wave JS UI, Matter Server (matter.js), Vacuula
@@ -62,6 +63,44 @@ let
   vacuulaData = "/var/lib/foxden-oci/vacuula/data";
 
   ingressPath = name: "/api/ingress/${name}";
+
+  # homeassistant/ at the repo's root: HA's part, and ESPHome's (esphome/),
+  # which each service copies over on start
+  repoConfig = ../../../../homeassistant;
+  hassConfig = lib.fileset.toSource {
+    root = repoConfig;
+    fileset = lib.fileset.difference repoConfig (
+      lib.fileset.unions [
+        (repoConfig + "/esphome")
+        (repoConfig + "/AGENTS.md")
+        (repoConfig + "/CLAUDE.md")
+      ]
+    );
+  };
+  esphomeConfig = repoConfig + "/esphome";
+
+  # Copies src over dst as plain writable files (UI edits work until the next
+  # start) and deletes what an earlier copy put there but src no longer has.
+  # Everything else in dst (.storage, secrets.yaml, ...) is left alone.
+  mkConfigSync =
+    name: src: dst:
+    pkgs.writeShellScript "${name}-config-sync" ''
+      set -eu
+      manifest=${dst}/.foxden-config-files
+      files=$(cd ${src} && find . -type f | sort)
+      if [ -e "$manifest" ]; then
+        comm -23 "$manifest" - <<<"$files" | while IFS= read -r f; do
+          rm -f -- "${dst}/$f"
+        done
+      fi
+      mkdir -p ${dst}
+      cp -rT --no-preserve=mode,ownership,timestamps ${src} ${dst}
+      # Without the store's modes, but scripts/ has to stay executable
+      (cd ${src} && find . -type f -perm -u+x -exec chmod +x -- ${dst}/{} \;)
+      printf '%s\n' "$files" > "$manifest"
+    '';
+  hassConfigSync = mkConfigSync "hass" hassConfig configDir;
+  esphomeConfigSync = mkConfigSync "esphome" esphomeConfig "${configDir}/esphome";
 
   # HA keeps its http settings in .storage/http and imports the YAML only
   # once (the store from the VM trusted the add-on network), so they're
@@ -242,7 +281,7 @@ in
       {
         services.home-assistant = {
           enable = true;
-          # configuration.yaml is the HomeAssistant/config repo's
+          # configuration.yaml is homeassistant/'s (hassConfigSync)
           config = null;
 
           extraComponents = [
@@ -330,8 +369,12 @@ in
             restartTriggers = [
               foxdenPackage
               storageScript
+              hassConfigSync
             ];
-            preStart = lib.mkAfter "${storageScript}";
+            preStart = lib.mkAfter ''
+              ${hassConfigSync}
+              ${storageScript}
+            '';
             unitConfig.ConditionPathExists = "${configDir}/.storage/onboarding";
 
             # What configuration.yaml's shell_command / command_line and
@@ -363,13 +406,14 @@ in
           }
         ];
 
-        # ESPHome Device Builder on the repo's esphome/ (its git sync commits
-        # there), so as hass
+        # ESPHome Device Builder on /var/lib/hass/esphome (homeassistant/esphome
+        # here, copied on start), so as hass
         services.esphome.enable = true;
         systemd.services.esphome = lib.mkMerge [
           inHost
           {
-            unitConfig.ConditionPathIsDirectory = "${configDir}/esphome";
+            restartTriggers = [ esphomeConfigSync ];
+            preStart = "${esphomeConfigSync}";
             serviceConfig = {
               User = lib.mkForce "hass";
               Group = lib.mkForce "hass";
@@ -467,8 +511,8 @@ in
           _: config.lib.foxDen.sops.mkIfAvailable { }
         );
 
-        # Replaces the VS Code, File editor and Terminal add-ons (git pull,
-        # commits made on the box)
+        # Replaces the VS Code, File editor and Terminal add-ons (trying
+        # changes on the box; they go into this repo through a PR)
         services.code-server = {
           enable = true;
           user = "hass";
@@ -485,7 +529,7 @@ in
             git
             openssh
           ];
-          # Not the config repo, which is hass' home
+          # Not the config dir, which is hass' home
           extraEnvironment.HOME = "/var/lib/hass-code-server";
           extraArguments = [ configDir ];
         };

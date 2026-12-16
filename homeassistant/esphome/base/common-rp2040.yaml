@@ -1,0 +1,13 @@
+packages:
+  common-no-wifi: !include common-no-wifi.yaml
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  # Necessary until rp2040 supports min_auth_mode
+
+sensor:
+  - platform: wifi_signal
+    name: "WiFi Signal"
+    entity_category: diagnostic
+    update_interval: 60s

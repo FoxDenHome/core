@@ -1,0 +1,87 @@
+substitutions:
+  type_prefix: "Uplift"
+  type_prefix_host: "uplift"
+
+packages:
+  custom: !include common.yaml
+
+esp8266:
+  board: d1_mini
+
+uart:
+  - rx_pin:
+      number: D1
+      mode:
+        input: true
+        pullup: false
+        pulldown: false
+    baud_rate: 9600
+    id: uart_desk
+  - rx_pin:
+      number: D7
+      mode:
+        input: true
+        pullup: false
+        pulldown: false
+    baud_rate: 9600
+    id: uart_controller
+
+output:
+  - platform: gpio
+    id: button_bit1
+    pin:
+      number: D4
+      inverted: true
+      mode:
+        output: true
+        open_drain: true
+  - platform: gpio
+    id: button_bit2
+    pin:
+      number: D5
+      inverted: true
+      mode:
+        output: true
+        open_drain: true
+  - platform: gpio
+    id: button_bit4
+    pin:
+      number: D2
+      inverted: true
+      mode:
+        output: true
+        open_drain: true
+  - platform: gpio
+    id: button_m
+    pin:
+      number: D6
+      inverted: true
+      mode:
+        output: true
+        open_drain: true
+
+uplift:
+  id: desk
+  uart_id: uart_desk
+  bit1_output: button_bit1
+  bit2_output: button_bit2
+  bit4_output: button_bit4
+
+button:
+  - platform: uplift
+    name: "Profile 1"
+    preset: 1
+  - platform: uplift
+    name: "Profile 2"
+    preset: 2
+  - platform: uplift
+    name: "Profile 3"
+    preset: 3
+  - platform: uplift
+    name: "Profile 4"
+    preset: 4
+
+sensor:
+  - platform: uplift
+    id: desk_height
+    name: "Height"

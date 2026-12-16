@@ -1,0 +1,321 @@
+substitutions:
+  friendly_name: "Stream Deck"
+  device_name: "streamdeck"
+  # How long a key has to be held for its long press action
+  hold_ms: "500"
+  # Auto brightness maps ambient light logarithmically from lux_dark (and below) at
+  # brightness_min to lux_bright (and above) at brightness_max, in percent
+  lux_dark: "1"
+  lux_bright: "500"
+  brightness_min: "25"
+  brightness_max: "100"
+
+packages:
+  custom: !include base/custom-no-wifi.yaml
+  esp32_p4: !include base/esp32-p4.yaml
+
+  # Keys on the main page, by [column, row] from the top left. Holding a light opens its
+  # own page; streamdeck/*.yaml has what each kind of key does.
+  co2: !include {file: streamdeck/gauge.yaml, vars: {id: co2, entity: sensor.airgradient_dori_office_co2, title: CO2, scale: linear, col: 0, row: 0, low: 600, mid: 1000, high: 1500}}
+  pm1: !include {file: streamdeck/gauge.yaml, vars: {id: pm1, entity: sensor.airgradient_dori_office_particulate_matter_1_0_m_concentration, title: "1.0 um", scale: log, col: 0, row: 1, low: 10, mid: 50, high: 500}}
+  pm25: !include {file: streamdeck/gauge.yaml, vars: {id: pm25, entity: sensor.airgradient_dori_office_particulate_matter_2_5_m_concentration, title: "2.5 um", scale: log, col: 0, row: 2, low: 10, mid: 50, high: 500}}
+  pm10: !include {file: streamdeck/gauge.yaml, vars: {id: pm10, entity: sensor.airgradient_dori_office_particulate_matter_10_0_m_concentration, title: "10 um", scale: log, col: 0, row: 3, low: 10, mid: 50, high: 500}}
+  lamp_top: !include {file: streamdeck/light.yaml, vars: {id: lamp_top, entity: light.hue_color_lamp_1_3, icon: floor_light_top, col: 1, row: 0}}
+  lamp_bottom: !include {file: streamdeck/light.yaml, vars: {id: lamp_bottom, entity: light.hue_color_candle_1_2, icon: floor_light_bottom, col: 1, row: 1}}
+  ceiling: !include {file: streamdeck/light.yaml, vars: {id: ceiling, entity: light.hue_lightguide_bulb_1, icon: ceiling_light, col: 2, row: 0}}
+  office: !include {file: streamdeck/light.yaml, vars: {id: office, entity: light.dori_office, icon: light_group, col: 2, row: 1}}
+  pc: !include {file: streamdeck/switch.yaml, vars: {id: pc, entity: switch.dori_pc_switch, status_entity: sensor.dori_pc_power_state, icon: desktop, col: 1, row: 3}}
+  monitors: !include {file: streamdeck/switch.yaml, vars: {id: monitors, entity: switch.dori_desktop_switch_2, icon: monitor, col: 2, row: 3}}
+  mister: !include {file: streamdeck/switch.yaml, vars: {id: mister, entity: switch.mister_relay, icon: game, col: 3, row: 3}}
+
+# LVGL starts on its first page, and pages from the key packages above land ahead of
+# main_page in the list
+esphome:
+  # Fills a held key up as its long press gets closer
+  includes:
+    - streamdeck/hold_progress.h
+    # Gauge dials and their pages' history graphs
+    - streamdeck/gauge.h
+    - streamdeck/history.h
+    # Light pages' RGB, HSV and temperature modes
+    - streamdeck/light.h
+  on_boot:
+    priority: -100
+    then:
+      - lvgl.page.show: main_page
+
+esp32:
+  # Also in base/esp32-p4.yaml, but the Device Builder only reads this file's own esp32:
+  # block to pick the chip it checks before a USB flash; without it, it expects an ESP32-C6
+  variant: esp32p4
+  # This board has a v3.2 (production) chip. Builds for pre-v3 engineering samples and v3
+  # chips don't boot on each other (a v3 bootloader dies with "Illegal instruction").
+  engineering_sample: false
+
+# IP101GRI PHY, same RMII wiring as Waveshare's ESP32-P4-ETH. The PHY's own crystal
+# drives the 50 MHz reference clock into GPIO50; GPIO51 is its (active low) reset.
+ethernet:
+  type: IP101
+  mdc_pin: GPIO31
+  mdio_pin: GPIO52
+  clk:
+    pin: GPIO50
+    mode: CLK_EXT_IN
+  phy_addr: 1
+  power_pin: GPIO51
+
+usb_host:
+  # Stream Deck image reports are 1024 bytes
+  max_packet_size: 1024
+  # Lets the deck sit behind a powered hub, in case the OTG header can't power it
+  enable_hubs: true
+
+streamdeck:
+  id: deck
+  # Each held key is its own touch, so holding the PC and monitor keys together long
+  # presses both
+  lvgl:
+    long_press_time: ${hold_ms}ms
+
+light:
+  - platform: streamdeck
+    id: backlight
+    name: "Backlight"
+
+# VEML7700 ambient light sensor breakout on the 40-pin header. GPIO7/GPIO8 is the board's
+# shared I2C bus (ES8311 codec at 0x18), which has its own pull-ups; the VEML7700 is 0x10.
+i2c:
+  sda: GPIO7
+  scl: GPIO8
+
+sensor:
+  - platform: veml7700
+    update_interval: 5s
+    ambient_light:
+      id: ambient_light
+      name: "Ambient Light"
+      # Ride out shadows and someone walking past, then only react to real changes
+      filters:
+        - sliding_window_moving_average:
+            window_size: 6
+            send_every: 1
+        - delta: 5%
+      on_value:
+        - script.execute: auto_brightness
+
+switch:
+  - platform: template
+    id: auto_brightness_enabled
+    name: "Auto Brightness"
+    icon: mdi:brightness-auto
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+    turn_on_action:
+      - script.execute: auto_brightness
+
+script:
+  # Only dims or brightens a backlight that's on, so turning it off (by hand or from HA)
+  # sticks. Setting it by hand while this is on only lasts until the light level changes.
+  - id: auto_brightness
+    mode: restart
+    then:
+      - if:
+          condition:
+            and:
+              - switch.is_on: auto_brightness_enabled
+              - light.is_on: backlight
+              - lambda: return id(ambient_light).has_state();
+          then:
+            - light.turn_on:
+                id: backlight
+                brightness: !lambda |-
+                  const float lo = log10f(${lux_dark});
+                  const float hi = log10f(${lux_bright});
+                  const float lux = log10f(fmaxf(id(ambient_light).state, ${lux_dark}));
+                  const float t = fminf(fmaxf((lux - lo) / (hi - lo), 0.0f), 1.0f);
+                  return (${brightness_min} + t * (${brightness_max} - ${brightness_min})) / 100.0f;
+
+image:
+  - platform: file
+    type: RGB565
+    transparency: alpha_channel
+    file: streamdeck/icons/back.png
+    id: icon_back
+  - platform: file
+    type: RGB565
+    transparency: alpha_channel
+    file: streamdeck/icons/ceiling_light_off.png
+    id: icon_ceiling_light_off
+  - platform: file
+    type: RGB565
+    transparency: alpha_channel
+    file: streamdeck/icons/ceiling_light_on.png
+    id: icon_ceiling_light_on
+  - platform: file
+    type: RGB565
+    transparency: alpha_channel
+    file: streamdeck/icons/desktop_off.png
+    id: icon_desktop_off
+  - platform: file
+    type: RGB565
+    transparency: alpha_channel
+    file: streamdeck/icons/desktop_on.png
+    id: icon_desktop_on
+  - platform: file
+    type: RGB565
+    transparency: alpha_channel
+    file: streamdeck/icons/floor_light_bottom_off.png
+    id: icon_floor_light_bottom_off
+  - platform: file
+    type: RGB565
+    transparency: alpha_channel
+    file: streamdeck/icons/floor_light_bottom_on.png
+    id: icon_floor_light_bottom_on
+  - platform: file
+    type: RGB565
+    transparency: alpha_channel
+    file: streamdeck/icons/floor_light_top_off.png
+    id: icon_floor_light_top_off
+  - platform: file
+    type: RGB565
+    transparency: alpha_channel
+    file: streamdeck/icons/floor_light_top_on.png
+    id: icon_floor_light_top_on
+  - platform: file
+    type: RGB565
+    transparency: alpha_channel
+    file: streamdeck/icons/game_off.png
+    id: icon_game_off
+  - platform: file
+    type: RGB565
+    transparency: alpha_channel
+    file: streamdeck/icons/game_on.png
+    id: icon_game_on
+  - platform: file
+    type: RGB565
+    transparency: alpha_channel
+    file: streamdeck/icons/gauge_badge.png
+    id: icon_gauge_badge
+  - platform: file
+    type: RGB565
+    transparency: alpha_channel
+    file: streamdeck/icons/gauge_face.png
+    id: icon_gauge_face
+  - platform: file
+    type: RGB565
+    transparency: alpha_channel
+    file: streamdeck/icons/ha_logo.png
+    id: icon_ha_logo
+  - platform: file
+    type: RGB565
+    transparency: alpha_channel
+    file: streamdeck/icons/light_group_off.png
+    id: icon_light_group_off
+  - platform: file
+    type: RGB565
+    transparency: alpha_channel
+    file: streamdeck/icons/light_group_on.png
+    id: icon_light_group_on
+  - platform: file
+    type: RGB565
+    transparency: alpha_channel
+    file: streamdeck/icons/monitor_off.png
+    id: icon_monitor_off
+  - platform: file
+    type: RGB565
+    transparency: alpha_channel
+    file: streamdeck/icons/monitor_on.png
+    id: icon_monitor_on
+
+font:
+  - file: "gfonts://Montserrat@700"
+    id: key_font
+    size: 18
+  # Gauge titles, as big as fits between the dial's ticks
+  - file: "gfonts://Montserrat@700"
+    id: key_font_medium
+    size: 16
+  - file: "gfonts://Montserrat@700"
+    id: key_font_small
+    size: 14
+
+display:
+  - platform: streamdeck
+    id: deck_display
+    model: xl
+    # LVGL only redraws what changed and pushes it itself
+    auto_clear_enabled: false
+    update_interval: never
+
+lvgl:
+  buffer_size: 100%
+  # Keys are plain squares with the icon as background
+  theme:
+    button:
+      width: 96
+      height: 96
+      radius: 0
+      pad_all: 0
+      bg_color: 0x000000
+      bg_opa: cover
+      border_width: 0
+      outline_width: 0
+      shadow_width: 0
+      # The default theme paints checked (on) buttons in its accent colour
+      checked:
+        bg_color: 0x000000
+      # The default theme grows pressed buttons, which would spill into the next key
+      pressed:
+        transform_width: 0
+        transform_height: 0
+    label:
+      text_font: key_font
+      text_color: 0xFFFFFF
+  pages:
+    - id: main_page
+      bg_color: 0x000000
+      widgets:
+        # Connection to Home Assistant, coloured and labelled by how far along it is
+        - button:
+            id: ha_key
+            x: 672
+            y: 0
+            widgets:
+              - image:
+                  id: ha_logo
+                  src: icon_ha_logo
+                  x: 0
+                  y: 0
+                  image_recolor: 0xFF0000
+                  image_recolor_opa: cover
+              - label:
+                  id: ha_status
+                  align: bottom_mid
+                  text: "No WiFi"
+
+interval:
+  - interval: 1s
+    then:
+      - lambda: |-
+          static uint32_t shown_colour = 0xFF0000;
+          static std::string shown_text = "Booting";
+          uint32_t colour = 0xFF0000;
+          std::string text = "Booting";
+          if (api::global_api_server == nullptr || !api::global_api_server->is_connected()) {
+            colour = 0xFF8000;
+            text = "No HA";
+          } else if (!api::global_api_server->is_connected_with_state_subscription()) {
+            colour = 0xFFFF00;
+            text = "Syncing";
+          } else {
+            colour = 0x00FF00;
+            text = "Wired";
+          }
+          if (colour != shown_colour) {
+            shown_colour = colour;
+            lv_obj_set_style_image_recolor((lv_obj_t *) id(ha_logo), lv_color_hex(colour), LV_PART_MAIN);
+          }
+          if (text != shown_text) {
+            shown_text = text;
+            lv_label_set_text(id(ha_status), text.c_str());
+          }

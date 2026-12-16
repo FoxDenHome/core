@@ -1,0 +1,66 @@
+# A Home Assistant switch on the main page. Tap turns it on, hold turns it off, so a
+# stray tap can't switch off a PC. While status_entity says the switch is still getting
+# there, the icon turns yellow (booting) or orange (shutting down).
+#
+# vars: id (C++ identifier), entity, icon (streamdeck/icons/<icon>_on/off.png), col, row,
+#       status_entity (optional, an entity whose "booting" / "shutting_down" states mean
+#       waiting; defaults to the switch itself, which never is)
+
+defaults:
+  status_entity: ${entity}
+
+text_sensor:
+  - platform: homeassistant
+    id: ${id}_state
+    entity_id: ${entity}
+    internal: true
+    on_value:
+      - script.execute: ${id}_render
+  - platform: homeassistant
+    id: ${id}_status
+    entity_id: ${status_entity}
+    internal: true
+    on_value:
+      - script.execute: ${id}_render
+
+script:
+  - id: ${id}_render
+    then:
+      - lambda: |-
+          const std::string &status = id(${id}_status).state;
+          lv_obj_t *key = id(${id}_key);
+          lv_obj_set_state(key, LV_STATE_CHECKED, id(${id}_state).state == "on");
+          // Set on the default state so it also covers the checked icon
+          if (status == "booting") {
+            lv_obj_set_style_bg_image_recolor(key, lv_color_hex(0xFFFF00), LV_PART_MAIN);
+            lv_obj_set_style_bg_image_recolor_opa(key, LV_OPA_COVER, LV_PART_MAIN);
+          } else if (status == "shutting_down") {
+            lv_obj_set_style_bg_image_recolor(key, lv_color_hex(0xFF8000), LV_PART_MAIN);
+            lv_obj_set_style_bg_image_recolor_opa(key, LV_OPA_COVER, LV_PART_MAIN);
+          } else {
+            lv_obj_set_style_bg_image_recolor_opa(key, LV_OPA_TRANSP, LV_PART_MAIN);
+          }
+
+lvgl:
+  pages:
+    - id: !extend main_page
+      widgets:
+        - button:
+            id: ${id}_key
+            x: ${col * 96}
+            y: ${row * 96}
+            bg_image_src: icon_${icon}_off
+            checked:
+              bg_image_src: icon_${icon}_on
+            on_short_click:
+              - homeassistant.action:
+                  action: switch.turn_on
+                  data:
+                    entity_id: ${entity}
+            on_press:
+              - lambda: streamdeck_hold_progress(event, ${hold_ms});
+            on_long_press:
+              - homeassistant.action:
+                  action: switch.turn_off
+                  data:
+                    entity_id: ${entity}

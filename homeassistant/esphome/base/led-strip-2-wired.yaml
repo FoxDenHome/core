@@ -1,0 +1,66 @@
+substitutions:
+  type_prefix: "LED strip"
+  type_prefix_host: "led-strip"
+
+packages:
+  common: !include common-no-wifi.yaml
+  esp32: !include esp32.yaml
+
+esp32:
+  board: wt32-eth01
+# GPIO17
+# GPIO35 = FAIL
+# GPIO33
+# GPIO32
+
+ethernet:
+  type: LAN8720
+  power_pin: GPIO16
+  mdc_pin: GPIO23
+  mdio_pin: GPIO18
+  clk:
+    # The LAN8720 reference clock is wired to GPIO0 on the WT32-ETH01
+    pin:
+      number: GPIO0
+      ignore_strapping_warning: true
+    mode: CLK_EXT_IN
+  phy_addr: 1
+
+e131:
+  method: unicast
+
+light:
+  - platform: partition
+    name: "LEDs"
+    id: led_strp_partition
+    restore_mode: ALWAYS_OFF
+    segments:
+      - id: led_strip_1
+        from: 0
+        to: ${led_max_1}
+        reversed: ${led_reverse_1}
+      - id: led_strip_2
+        from: 0
+        to: ${led_max_2}
+        reversed: ${led_reverse_2}
+    effects:
+      #- wled:
+      - e131:
+          universe: 1
+      - addressable_rainbow:
+  - platform: esp32_rmt_led_strip
+    channel_colors: RGB
+    chipset: WS2812
+    pin: GPIO17
+    num_leds: ${led_count_1}
+    id: led_strip_1
+    internal: true
+    rmt_symbols: 256
+  - platform: esp32_rmt_led_strip
+    channel_colors: RGB
+    chipset: WS2812
+    pin: GPIO33
+    num_leds: ${led_count_2}
+    id: led_strip_2
+    internal: true
+    rmt_symbols: 256

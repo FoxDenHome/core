@@ -1,0 +1,184 @@
+substitutions:
+    friendly_name: "Line scope"
+    device_name: "linescope"
+
+packages:
+    custom: !include base/custom.yaml
+    esp32: !include base/esp32-common.yaml
+
+# ESP32-S3 with PSRAM (e.g. ESP32-S3-DevKitC-1 N16R8). Without PSRAM it still works;
+# the sample buffers just come out of internal RAM.
+esp32:
+  board: esp32-s3-devkitc-1
+  variant: esp32s3
+  flash_size: 16MB
+  framework:
+    type: esp-idf
+
+psram:
+  mode: octal   # N16R8 / N8R8 modules; use quad for N8R2 etc.
+  speed: 80MHz
+
+# For gap-free operation, wired Ethernet via a W5500 module is nicer than Wi-Fi.
+# Replace the wifi: block with something like:
+# ethernet:
+#   type: W5500
+#   clk_pin: GPIO12
+#   mosi_pin: GPIO11
+#   miso_pin: GPIO13
+#   cs_pin: GPIO10
+#   interrupt_pin: GPIO14
+#   reset_pin: GPIO9
+
+# Normal ESPHome UI at http://<device>/ ; the scope lives at http://<device>/scope
+web_server:
+  port: 80
+  version: 3
+
+linescope:
+  id: scope
+  # PCM1808 wiring (ESP32-S3: any free GPIOs work)
+  bclk_pin: GPIO5    # -> BCK
+  din_pin: GPIO6     # <- OUT
+  lrclk_pin: GPIO7   # -> LRC
+  mclk_pin: GPIO8    # -> PCM1808 SCK (system clock, 256 fs)
+  sample_rate: 48000
+  # Mains volts corresponding to ADC full scale. Calibrate against a multimeter
+  # (or use the number entities below, which override these after boot).
+  gain_a: 360.0
+  gain_b: 363.0
+  invert_b: false     # L2 normally reads ~180 deg from L1; flip if your wall wart is plugged in reversed
+  report_interval: 1s   # how often sensors publish (stats cover the whole interval)
+  # Longest capture (before + after). Lives in PSRAM: history ring (+2 s slack) plus a copy of the
+  # finished capture, ~6.3 MB for 10 s at 48 kHz, which is about what 8 MB of PSRAM allows.
+  capture_buffer: 10s
+  # HA fetches the WAV from `url` and saves it as FLAC (automation linescope_save_capture).
+  on_capture:
+    - homeassistant.event:
+        event: esphome.linescope_capture
+        data:
+          capture_id: !lambda return capture_id;
+          duration: !lambda return duration;
+          trigger_offset: !lambda return trigger_offset;
+          url: !lambda return url;
+          reason: !lambda return reason;
+  voltage_a:
+    name: L1 voltage
+  voltage_b:
+    name: L2 voltage
+  voltage_ab:
+    name: L1-L2 voltage
+  frequency:
+    name: Line frequency
+  phase_angle:
+    name: L1-L2 phase angle
+  peak_to_peak_a:
+    name: L1 peak-to-peak
+  peak_to_peak_b:
+    name: L2 peak-to-peak
+  crest_factor_a:
+    name: L1 crest factor
+  crest_factor_b:
+    name: L2 crest factor
+  thd_a:
+    name: L1 THD
+  thd_b:
+    name: L2 THD
+  cycle_min_a:
+    name: L1 min cycle RMS
+  cycle_min_b:
+    name: L2 min cycle RMS
+  cycle_max_a:
+    name: L1 max cycle RMS
+  cycle_max_b:
+    name: L2 max cycle RMS
+
+# The UPSes and the ATS send an SNMP trap when they see a power event (on battery, transfer, ...).
+# Their cards poll the UPS/ATS, so a trap can show up a few seconds after the event: keep most of the
+# buffer for history. A trap that arrives while a capture is still recording is just logged.
+snmp_trap:
+  sources:
+    - ups-rack.foxden.network
+    - ats-rack.foxden.network
+    - ups-dori-office.foxden.network
+    - upsmon-living-room.foxden.network  # USB-only UPS, via its UPS monitor
+  on_trap:
+    - lambda: |-
+        id(scope).request_capture(8.0f, 2.0f, source.substr(0, source.find('.')) + " trap");
+    # Logged to the HA logbook (automation linescope_snmp_trap) so it's visible which traps arrive
+    - homeassistant.event:
+        event: esphome.linescope_snmp_trap
+        data:
+          source: !lambda return source.substr(0, source.find('.'));
+          address: !lambda return address;
+          trap_oid: !lambda return trap_oid;
+          values: !lambda return values;
+
+# esphome.custom_linescope_capture: keep `before` seconds of history plus the next `after` seconds
+# (before + after is capped at capture_buffer).
+api:
+  actions:
+    - action: capture
+      variables:
+        before: float
+        after: float
+      then:
+        - lambda: id(scope).request_capture(before, after);
+
+# Calibration knobs, adjustable live from the ESPHome UI
+number:
+  - platform: template
+    name: L1 gain
+    id: gain_a
+    entity_category: config
+    internal: true
+    optimistic: true
+    restore_value: true
+    initial_value: 360
+    min_value: 50
+    max_value: 2000
+    step: 0.01
+    mode: box
+    on_value:
+      - lambda: id(scope).set_gain_a(x);
+  - platform: template
+    name: L2 gain
+    id: gain_b
+    entity_category: config
+    internal: true
+    optimistic: true
+    restore_value: true
+    initial_value: 363
+    min_value: 50
+    max_value: 2000
+    step: 0.01
+    mode: box
+    on_value:
+      - lambda: id(scope).set_gain_b(x);
+  - platform: template
+    name: Sample clock correction
+    id: clock_ppm
+    entity_category: config
+    unit_of_measurement: ppm
+    internal: true
+    optimistic: true
+    restore_value: true
+    initial_value: 0
+    min_value: -500
+    max_value: 500
+    step: 0.01
+    mode: box
+    on_value:
+      - lambda: id(scope).set_clock_ppm(x);
+
+switch:
+  - platform: template
+    name: Invert L2
+    entity_category: config
+    optimistic: true
+    internal: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    turn_on_action:
+      - lambda: id(scope).set_invert_b(true);
+    turn_off_action:
+      - lambda: id(scope).set_invert_b(false);

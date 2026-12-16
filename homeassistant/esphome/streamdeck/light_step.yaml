@@ -1,0 +1,28 @@
+# One step key in a light page's RGB, HSV or temperature mode (see light.yaml): a swatch
+# of what tapping it would give, which light.yaml paints, labelled with the step. Tap
+# applies it.
+#
+# vars: col, row (within its row container), text,
+#       data (light.turn_on data, rendered as HA templates so lists come through as lists)
+# from light.yaml: entity
+
+button:
+  x: ${col * 96}
+  y: ${row * 96}
+  widgets:
+    # Backed so it stays readable on white swatches
+    - label:
+        align: bottom_mid
+        y: -4
+        text: "${text}"
+        bg_color: 0x000000
+        bg_opa: 60%
+        pad_left: 4
+        pad_right: 4
+        radius: 4
+  on_short_click:
+    - homeassistant.action:
+        action: light.turn_on
+        data:
+          entity_id: ${entity}
+        data_template: ${data}

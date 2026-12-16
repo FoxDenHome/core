@@ -1,0 +1,8 @@
+# Original ESP32 only; other variants include esp32-common.yaml directly
+packages:
+  esp32_common: !include esp32-common.yaml
+
+esp32:
+  framework:
+    advanced:
+      sram1_as_iram: true

@@ -1,0 +1,9 @@
+# ESP32 defaults that apply to every variant (S3 etc. included)
+esp32:
+  framework:
+    type: esp-idf
+    advanced:
+      enable_ota_rollback: true
+      # Only link the generic SPI flash driver; the boot log on these boards reports
+      # it's the one in use, so the vendor drivers just waste IRAM
+      flash_chip: generic

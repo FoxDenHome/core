@@ -1,0 +1,12 @@
+# Enable webserver (required for prometheus)
+web_server:
+  auth:
+    # Prometheus scrapes with basic auth and can't do digest
+    type: basic
+    username: !secret web_user
+    password: !secret web_password
+  local: true
+  version: 3
+  include_internal: true
+
+prometheus:

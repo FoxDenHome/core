@@ -1,0 +1,244 @@
+substitutions:
+  friendly_name: "Dori nixie clock"
+  device_name: "clock-nixie-dori"
+
+packages:
+  custom: !include base/custom.yaml
+
+esp8266:
+  board: esp12e
+
+uart:
+  rx_pin: RX
+  tx_pin: TX
+  id: uart_main
+  baud_rate: 115200
+  debug:
+    direction: BOTH
+    dummy_receiver: true
+    after:
+      delimiter: "\n"
+    sequence:
+      - lambda: UARTDebug::log_string(direction, bytes);
+
+time:
+  - platform: homeassistant
+    id: time_source
+    on_time_sync:
+      then:
+        - lambda: |-
+            char str[64];
+            tm now_tm;
+            time_t now = id(time_source).now().timestamp;
+            localtime_r(&now, &now_tm);
+            int len = snprintf(str, sizeof(str), "^T%02d%02d%02d%02d%02d%04d\n", now_tm.tm_hour, now_tm.tm_min, now_tm.tm_sec, now_tm.tm_mday, now_tm.tm_mon + 1, now_tm.tm_year + 1900);
+            if (len < 0 || len >= sizeof(str)) {
+              return;
+            }
+            id(uart_main).write_str(str);
+
+sensor:
+  - platform: homeassistant
+    attribute: temperature
+    entity_id: weather.foxden_home
+    internal: true
+    id: clock_temperature
+    on_value:
+      then:
+        - lambda: |-
+            char str[64];
+            int len = snprintf(str, sizeof(str), "^S%.4f\n", x);
+            if (len < 0 || len >= sizeof(str)) {
+              return;
+            }
+            id(uart_main).write_str(str);
+
+  - platform: homeassistant
+    entity_id: sensor.airgradient_dori_office_co2
+    internal: true
+    id: office_co2
+  - platform: homeassistant
+    entity_id: sensor.airgradient_dori_office_particulate_matter_1_0_m_concentration
+    internal: true
+    id: office_pm1_0
+  - platform: homeassistant
+    entity_id: sensor.airgradient_dori_office_particulate_matter_2_5_m_concentration
+    internal: true
+    id: office_pm2_5
+  - platform: homeassistant
+    entity_id: sensor.airgradient_dori_office_particulate_matter_10_0_m_concentration
+    internal: true
+    id: office_pm10_0
+
+api:
+  actions:
+    - action: notify
+      variables:
+        duration: int
+        display: string
+        dots: string
+        color: int[]
+        animations: bool
+      then:
+        - script.execute:
+            id: send_notify
+            duration: !lambda return duration;
+            display: !lambda return display;
+            dots: !lambda return dots;
+            color: !lambda return color;
+            animations: !lambda return animations;
+    - action: countdown
+      variables:
+        duration: int
+        color: int[]
+        operation: string
+      then:
+        - lambda: |-
+            if (color.size() != 3) {
+              return;
+            }
+
+            char op;
+            if (operation.length() < 1) {
+              op = 'S';
+            } else {
+              op = operation[0] & ~0x20;
+            }
+
+            char str[64];
+            int len = snprintf(str, sizeof(str), "^C%c%08d%02x%02x%02x\n", op, duration, color[0], color[1], color[2]);
+            if (len < 0 || len >= sizeof(str)) {
+              return;
+            }
+
+            id(uart_main).write_str(str);
+    - action: stopwatch
+      variables:
+        color: int[]
+        operation: string
+      then:
+        - lambda: |-
+            if (color.size() != 3) {
+              return;
+            }
+
+            char op;
+            if (operation.length() < 1) {
+              op = 'S';
+            } else {
+              op = operation[0] & ~0x20;
+            }
+
+            char str[64];
+            int len = snprintf(str, sizeof(str), "^W%c%02x%02x%02x\n", op, color[0], color[1], color[2]);
+            if (len < 0 || len >= sizeof(str)) {
+              return;
+            }
+
+            id(uart_main).write_str(str);
+    - action: command
+      variables:
+        command: string
+      then:
+        - lambda: |-
+            id(uart_main).write_byte('^');
+            id(uart_main).write_str(command.c_str());
+            id(uart_main).write_byte('\n');
+
+script:
+  - id: send_notify
+    parameters:
+      duration: int
+      display: string
+      dots: string
+      color: int[]
+      animations: bool
+    then:
+      - lambda: |-
+          if (color.size() != 3) {
+            return;
+          }
+
+          const int dots_len = dots.length();
+          const int text_len = display.length();
+          if (dots_len > 3) {
+            return;
+          }
+          if (text_len > 9) {
+            return;
+          }
+          const char* dots_c = dots.c_str();
+          const char* text_c = display.c_str();
+
+          char str[64];
+          int len = snprintf(str, sizeof(str), "^F%08d            %02x%02x%02x\n", duration, color[0], color[1], color[2]);
+          if (len < 0 || len >= sizeof(str)) {
+            return;
+          }
+
+          int i;
+          // Begins at [8 + 2] = [10,11,12]
+          for (i = 1; i <= dots_len; i++) {
+            str[13 - i] = dots_c[dots_len - i];
+          }
+
+          // Begins at [13] = [13,14,15,16,17,18,19,20,21]
+          for (i = 1; i <= text_len; i++) {
+            str[22 - i] = text_c[text_len - i];
+          }
+
+          id(uart_main).write_str(str);
+
+  # Shows a reading on the clock if it is above the given threshold
+  - id: check_reading
+    parameters:
+      value: float
+      threshold: float
+      desc: string
+      color: int[]
+    then:
+      - if:
+          condition:
+            lambda: return value > threshold;
+          then:
+            - script.execute:
+                id: send_notify
+                duration: 3000
+                display: !lambda |-
+                  char str[16];
+                  snprintf(str, sizeof(str), "%4ld  %s", lroundf(value), desc.c_str());
+                  return std::string(str);
+                dots: ""
+                color: !lambda return color;
+                animations: true
+
+interval:
+  - interval: 60s
+    then:
+      - script.execute:
+          id: check_reading
+          value: !lambda return id(office_co2).state;
+          threshold: 1700
+          desc: "02P"
+          color: !lambda return std::vector<int32_t>{68, 0, 0};
+      - delay: 15s
+      - script.execute:
+          id: check_reading
+          value: !lambda return id(office_pm1_0).state;
+          threshold: 5
+          desc: " 1u"
+          color: !lambda return std::vector<int32_t>{68, 34, 0};
+      - delay: 15s
+      - script.execute:
+          id: check_reading
+          value: !lambda return id(office_pm2_5).state;
+          threshold: 5
+          desc: " 2u"
+          color: !lambda return std::vector<int32_t>{68, 34, 0};
+      - delay: 15s
+      - script.execute:
+          id: check_reading
+          value: !lambda return id(office_pm10_0).state;
+          threshold: 5
+          desc: "10u"
+          color: !lambda return std::vector<int32_t>{68, 34, 0};

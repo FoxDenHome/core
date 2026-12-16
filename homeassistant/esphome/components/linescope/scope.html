@@ -1,0 +1,571 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Line Scope</title>
+<style>
+:root{
+  --bg:#0b0d0c; --panel:#121513; --panel2:#171b18; --line:#252b27; --grid:#1d2420; --grid2:#2c3630;
+  --text:#d7ddd8; --dim:#7d8a81; --faint:#4d5751;
+  --l1:#ffc53d; --l2:#4cc9f0; --ab:#f15bb5; --ok:#5fd38d; --bad:#ff6b6b;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font-family:var(--sans);font-size:14px}
+header{display:flex;align-items:center;gap:12px;padding:10px 16px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+header h1{font-size:15px;font-weight:600;margin:0;letter-spacing:.02em}
+header .name{color:var(--dim);font-family:var(--mono);font-size:12px}
+.pill{font-family:var(--mono);font-size:11px;padding:3px 8px;border-radius:999px;border:1px solid var(--line);color:var(--dim)}
+.pill.ok{color:var(--ok);border-color:#24533a}
+.pill.bad{color:var(--bad);border-color:#5a2a2a}
+.spacer{flex:1}
+main{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:12px;padding:12px 16px;max-width:1500px;margin:0 auto}
+@media (max-width:980px){main{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;align-self:start;overflow:hidden}
+.card h2{margin:0;padding:8px 12px;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:var(--dim);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px}
+.scopewrap{position:relative;width:100%;aspect-ratio:10/6;min-height:240px}
+.scopewrap canvas{position:absolute;inset:0;width:100%;height:100%}
+.readout{position:absolute;left:8px;top:6px;padding:3px 6px;border-radius:4px;background:rgba(11,13,12,.72);font-family:var(--mono);font-size:11px;color:var(--dim);pointer-events:none;line-height:1.5}
+.cursor:empty{display:none}
+.cursor{position:absolute;right:8px;top:6px;padding:3px 6px;border-radius:4px;background:rgba(11,13,12,.72);font-family:var(--mono);font-size:11px;text-align:right;pointer-events:none;line-height:1.5}
+.controls{display:flex;flex-wrap:wrap;gap:6px 14px;padding:10px 12px;border-top:1px solid var(--line);align-items:center}
+.group{display:flex;align-items:center;gap:4px}
+.group .lbl{font-size:11px;color:var(--dim);margin-right:4px;text-transform:uppercase;letter-spacing:.06em}
+button,select{font:inherit;font-family:var(--mono);font-size:12px;background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:5px;padding:4px 9px;cursor:pointer}
+button:hover,select:hover{border-color:var(--grid2)}
+button.on{border-color:currentColor}
+button.ch1.on{color:var(--l1)} button.ch2.on{color:var(--l2)} button.chab.on{color:var(--ab)}
+button.ch1,button.ch2,button.chab{color:var(--faint)}
+button.run{min-width:62px}
+button.run.stopped{color:var(--bad);border-color:#5a2a2a}
+.side{display:flex;flex-direction:column;gap:12px}
+.big{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line)}
+.big div{background:var(--panel);padding:10px 12px}
+.big .k{font-size:11px;color:var(--dim);text-transform:uppercase;letter-spacing:.06em}
+.big .v{font-family:var(--mono);font-size:22px;margin-top:2px;font-variant-numeric:tabular-nums}
+.big .v small{font-size:12px;color:var(--dim);margin-left:3px}
+.big .s{font-family:var(--mono);font-size:11px;color:var(--dim);margin-top:2px}
+table{width:100%;border-collapse:collapse;font-family:var(--mono);font-size:12px;font-variant-numeric:tabular-nums}
+th,td{padding:5px 12px;text-align:right;border-bottom:1px solid var(--grid)}
+th{font-family:var(--sans);font-weight:500;color:var(--dim);font-size:11px}
+td:first-child,th:first-child{text-align:left;color:var(--dim);font-family:var(--sans)}
+tr:last-child td{border-bottom:none}
+.c1{color:var(--l1)} .c2{color:var(--l2)} .cab{color:var(--ab)}
+.chart{position:relative;width:100%;height:180px}
+.chart canvas{position:absolute;inset:0;width:100%;height:100%}
+.full{grid-column:1/-1}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media (max-width:980px){.row2{grid-template-columns:1fr}}
+footer{font-family:var(--mono);font-size:11px;color:var(--faint);padding:4px 16px 16px;max-width:1500px;margin:0 auto;display:flex;gap:16px;flex-wrap:wrap}
+footer a{color:var(--dim)}
+.legend{margin-left:auto;display:flex;gap:10px;font-family:var(--mono);text-transform:none;letter-spacing:0}
+</style>
+</head>
+<body>
+<header>
+  <h1>Line Scope</h1><span class="name" id="devname"></span>
+  <span class="pill" id="lock">—</span>
+  <span class="spacer"></span>
+  <span class="pill" id="age">—</span>
+</header>
+
+<main>
+  <section class="card">
+    <div class="scopewrap" id="scopewrap">
+      <canvas id="grid"></canvas>
+      <canvas id="trace"></canvas>
+      <div class="readout" id="scale"></div>
+      <div class="cursor" id="cursor"></div>
+    </div>
+    <div class="controls">
+      <div class="group"><span class="lbl">Ch</span>
+        <button class="ch1 on" data-ch="a">L1</button>
+        <button class="ch2 on" data-ch="b">L2</button>
+        <button class="chab" data-ch="ab">L1−L2</button>
+      </div>
+      <div class="group"><span class="lbl">Time</span>
+        <select id="cycles">
+          <option value="0.5">½ cycle</option><option value="1">1 cycle</option><option value="2" selected>2 cycles</option>
+          <option value="3">3 cycles</option><option value="5">5 cycles</option><option value="10">10 cycles</option>
+          <option value="20">20 cycles</option><option value="60">1 s</option><option value="300">5 s</option>
+        </select>
+      </div>
+      <div class="group"><span class="lbl">V/div</span>
+        <select id="vdiv">
+          <option value="0" selected>auto</option><option value="5">5</option><option value="10">10</option><option value="20">20</option>
+          <option value="50">50</option><option value="100">100</option><option value="200">200</option>
+        </select>
+      </div>
+      <div class="group"><span class="lbl">Persist</span>
+        <select id="persist"><option value="0" selected>off</option><option value="0.35">short</option><option value="0.12">long</option><option value="0.03">very long</option></select>
+      </div>
+      <div class="group"><span class="lbl">Mode</span>
+        <select id="mode"><option value="trig" selected>trigger</option><option value="roll">roll</option></select>
+      </div>
+      <div class="group"><span class="lbl">Stream</span>
+        <select id="srate"><option value="6000">6 kHz</option><option value="12000">12 kHz</option><option value="24000" selected>24 kHz</option><option value="48000">48 kHz</option></select>
+      </div>
+      <div class="group" style="margin-left:auto">
+        <button class="run" id="run">Run</button>
+        <button id="single">Single</button>
+        <button id="csv">CSV</button>
+      </div>
+    </div>
+  </section>
+
+  <aside class="side">
+    <section class="card">
+      <h2>Live</h2>
+      <div class="big">
+        <div><div class="k">Frequency</div><div class="v" id="freq">—<small>Hz</small></div><div class="s" id="frange">&nbsp;</div></div>
+        <div><div class="k">Phase L1→L2</div><div class="v" id="phase">—<small>°</small></div><div class="s" id="cycles_n">&nbsp;</div></div>
+        <div><div class="k c1">L1 RMS</div><div class="v" id="rms_a">—<small>V</small></div><div class="s" id="rng_a">&nbsp;</div></div>
+        <div><div class="k c2">L2 RMS</div><div class="v" id="rms_b">—<small>V</small></div><div class="s" id="rng_b">&nbsp;</div></div>
+        <div style="grid-column:1/-1"><div class="k cab">L1−L2 RMS</div><div class="v" id="rms_ab">—<small>V</small></div><div class="s" id="imb">&nbsp;</div></div>
+      </div>
+    </section>
+    <section class="card">
+      <h2>Per leg <span class="legend"><span>interval stats</span></span></h2>
+      <table>
+        <thead><tr><th></th><th class="c1">L1</th><th class="c2">L2</th><th class="cab">L1−L2</th></tr></thead>
+        <tbody id="legtable"></tbody>
+      </table>
+    </section>
+  </aside>
+
+  <div class="row2 full">
+    <section class="card">
+      <h2>Harmonics <span class="legend"><span class="c1">■ L1</span><span class="c2">■ L2</span><select id="hscale" style="padding:1px 6px;font-size:11px"><option value="lin">% linear</option><option value="log">% log</option></select></span></h2>
+      <div class="chart"><canvas id="harm"></canvas></div>
+    </section>
+    <section class="card">
+      <h2>Trend <span class="legend"><span>per cycle</span><span class="c1">— L1</span><span class="c2">— L2</span><span style="color:var(--ok)">— Hz</span></span></h2>
+      <div class="chart"><canvas id="trend"></canvas></div>
+    </section>
+  </div>
+</main>
+<footer><span id="sdiag"></span><span id="diag"></span><a href="/">ESPHome</a><a href="/scope/metrics">metrics.json</a></footer>
+
+<script>
+(() => {
+"use strict";
+const $ = id => document.getElementById(id);
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const C = {l1:css("--l1"), l2:css("--l2"), ab:css("--ab"), grid:css("--grid"), grid2:css("--grid2"), dim:css("--dim"), faint:css("--faint"), ok:css("--ok")};
+const show = {a:true, b:true, ab:false};
+let running = true, single = false, frame = null, metrics = null, lastOk = 0;
+const HDIV = 10, VDIV = 8;
+
+function fit(cv) {
+  const r = cv.getBoundingClientRect(), d = window.devicePixelRatio || 1;
+  const w = Math.max(1, Math.round(r.width * d)), h = Math.max(1, Math.round(r.height * d));
+  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; return true; }
+  return false;
+}
+const fmt = (v, d = 2) => (v === null || v === undefined || !isFinite(v)) ? "—" : v.toFixed(d);
+
+// ---------- scope ----------
+const gridCv = $("grid"), traceCv = $("trace");
+function drawGrid() {
+  fit(gridCv);
+  const g = gridCv.getContext("2d"), w = gridCv.width, h = gridCv.height, d = devicePixelRatio || 1;
+  g.clearRect(0, 0, w, h);
+  g.lineWidth = 1;
+  for (let i = 0; i <= HDIV; i++) {
+    const x = Math.round(i * (w - 1) / HDIV) + .5;
+    g.strokeStyle = (i === 0 || i === HDIV) ? C.grid2 : C.grid; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke();
+  }
+  for (let i = 0; i <= VDIV; i++) {
+    const y = Math.round(i * (h - 1) / VDIV) + .5;
+    g.strokeStyle = (i === VDIV / 2 || i === 0 || i === VDIV) ? C.grid2 : C.grid; g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke();
+  }
+  // minor ticks on center lines
+  g.strokeStyle = C.grid2;
+  const cy = Math.round(h / 2) + .5, cx = Math.round(w / 2) + .5;
+  for (let i = 0; i <= HDIV * 5; i++) { const x = Math.round(i * (w - 1) / (HDIV * 5)) + .5; g.beginPath(); g.moveTo(x, cy - 3 * d); g.lineTo(x, cy + 3 * d); g.stroke(); }
+  for (let i = 0; i <= VDIV * 5; i++) { const y = Math.round(i * (h - 1) / (VDIV * 5)) + .5; g.beginPath(); g.moveTo(cx - 3 * d, y); g.lineTo(cx + 3 * d, y); g.stroke(); }
+}
+
+function series() {
+  if (!frame) return [];
+  const out = [];
+  if (show.a) out.push({k:"a", c:C.l1, y:frame.a});
+  if (show.b) out.push({k:"b", c:C.l2, y:frame.b});
+  if (show.ab) { const ab = new Float32Array(frame.n); for (let i = 0; i < frame.n; i++) ab[i] = frame.a[i] - frame.b[i]; out.push({k:"ab", c:C.ab, y:ab}); }
+  return out;
+}
+
+function voltsPerDiv(ser) {
+  const fixed = +$("vdiv").value;
+  if (fixed) return fixed;
+  let m = 1;
+  for (const s of ser) for (let i = 0; i < s.y.length; i++) { const v = Math.abs(s.y[i]); if (v > m) m = v; }
+  for (const st of [5, 10, 20, 50, 100, 200, 500]) if (m <= st * (VDIV / 2) * 0.95) return st;
+  return 500;
+}
+
+let view = {vdiv: 50, span: 0}, lastDraw = 0;
+function drawTrace() {
+  const resized = fit(traceCv);
+  const g = traceCv.getContext("2d"), w = traceCv.width, h = traceCv.height, d = devicePixelRatio || 1;
+  // persistence values are per 200 ms; scale the fade to the actual frame interval
+  const now = performance.now(), el = Math.min(1000, now - (lastDraw || now - 200)); lastDraw = now;
+  const persist = +$("persist").value ? 1 - Math.pow(1 - +$("persist").value, el / 200) : 0;
+  if (persist > 0 && !resized) {
+    g.globalCompositeOperation = "destination-out"; g.fillStyle = `rgba(0,0,0,${persist})`; g.fillRect(0, 0, w, h);
+    g.globalCompositeOperation = "source-over";
+  } else g.clearRect(0, 0, w, h);
+  if (!frame || !frame.n) return;
+  const ser = series();
+  const vdiv = voltsPerDiv(ser);
+  const span = frame.span || frame.n * frame.dt;  // seconds shown
+  view = {vdiv, span};
+  const xs = (w - 1) / span, ys = (h - 1) / (vdiv * VDIV), y0 = h / 2;
+  g.lineWidth = 1.6 * d; g.lineJoin = "round";
+  const env = frame.n > 2 * w;  // more samples than pixels: draw a min/max envelope per column
+  for (const s of ser) {
+    g.strokeStyle = s.c; g.beginPath();
+    if (env) {
+      let col = -1, mn = 0, mx = 0;
+      const flush = () => { if (col >= 0) { g.lineTo(col, y0 - mn * ys); if (mx !== mn) g.lineTo(col, y0 - mx * ys); } };
+      for (let i = 0; i < frame.n; i++) {
+        const x = Math.round((frame.t0 + i * frame.dt) * xs), v = s.y[i];
+        if (x !== col) { flush(); if (col < 0) g.moveTo(x, y0 - v * ys); col = x; mn = mx = v; }
+        else if (v < mn) mn = v; else if (v > mx) mx = v;
+      }
+      flush();
+    } else {
+      for (let i = 0; i < frame.n; i++) {
+        const x = (frame.t0 + i * frame.dt) * xs, y = y0 - s.y[i] * ys;
+        i ? g.lineTo(x, y) : g.moveTo(x, y);
+      }
+    }
+    g.stroke();
+  }
+  if (frame.triggered) { // trigger marker
+    g.fillStyle = frame.sync_b ? C.l2 : C.l1; const ty = h / 2;
+    g.beginPath(); g.moveTo(0, ty - 5 * d); g.lineTo(7 * d, ty); g.lineTo(0, ty + 5 * d); g.fill();
+  }
+  const msdiv = span * 1000 / HDIV;
+  $("scale").innerHTML = `${vdiv} V/div &nbsp; ${msdiv >= 1 ? msdiv.toFixed(2) : (msdiv * 1000).toFixed(0) + " µ"}${msdiv >= 1 ? " ms" : "s"}/div<br>` +
+    `${frame.roll ? "ROLL" : frame.triggered ? `TRIG ${frame.sync_b ? "L2" : "L1"} ↑ 0 V` : "<span style='color:var(--bad)'>FREE RUN</span>"} &nbsp; ${frame.n} pts`;
+  drawCursor();
+}
+
+let mouse = null;
+$("scopewrap").addEventListener("mousemove", e => { const r = traceCv.getBoundingClientRect(); mouse = (e.clientX - r.left) / r.width; drawCursor(); });
+$("scopewrap").addEventListener("mouseleave", () => { mouse = null; drawCursor(); });
+function drawCursor() {
+  const el = $("cursor");
+  if (mouse === null || !frame || !frame.n) { el.innerHTML = ""; return; }
+  const t = mouse * view.span, i = Math.max(0, Math.min(frame.n - 1, Math.round((t - frame.t0) / frame.dt)));
+  let html = `t = ${(t * 1000).toFixed(3)} ms<br>`;
+  if (show.a) html += `<span class="c1">L1 ${fmt(frame.a[i], 1)} V</span><br>`;
+  if (show.b) html += `<span class="c2">L2 ${fmt(frame.b[i], 1)} V</span><br>`;
+  if (show.ab) html += `<span class="cab">L1−L2 ${fmt(frame.a[i] - frame.b[i], 1)} V</span>`;
+  el.innerHTML = html;
+}
+
+function parseWave(buf) {
+  const dv = new DataView(buf);
+  if (dv.getUint32(0, true) !== 0x3157534C) throw new Error("bad wave magic");
+  const n = dv.getUint32(8, true);
+  return {seq: dv.getUint32(4, true), n, dt: dv.getFloat32(12, true), t0: dv.getFloat32(16, true),
+          triggered: !!(dv.getUint32(20, true) & 1), sync_b: !!(dv.getUint32(20, true) & 2), fs: dv.getFloat32(24, true),
+          a: new Float32Array(buf, 32, n), b: new Float32Array(buf, 32 + 4 * n, n)};
+}
+
+// ---------- polling fallback (only while the stream is down) ----------
+async function pollWave() {
+  if (!streaming && (running || single)) {
+    try {
+      const cyc = $("cycles").value;
+      const pts = Math.min(4096, Math.max(400, Math.round(traceCv.getBoundingClientRect().width * (devicePixelRatio || 1))));
+      const r = await fetch(`/scope/wave?cycles=${cyc}&points=${pts}`, {cache: "no-store"});
+      if (r.ok) { frame = parseWave(await r.arrayBuffer()); lastOk = Date.now(); drawTrace(); }
+      if (single && frame && frame.triggered) { single = false; setRun(false); }
+    } catch (e) { /* keep polling */ }
+  }
+  setTimeout(pollWave, 200);
+}
+
+function setRun(on) {
+  running = on;
+  const b = $("run"); b.textContent = on ? "Run" : "Stop"; b.classList.toggle("stopped", !on);
+}
+$("run").onclick = () => { single = false; setRun(!running); };
+$("single").onclick = () => { setRun(false); single = true; };
+document.querySelectorAll("[data-ch]").forEach(b => b.onclick = () => { show[b.dataset.ch] = !show[b.dataset.ch]; b.classList.toggle("on", show[b.dataset.ch]); drawTrace(); });
+["vdiv", "cycles", "persist", "mode"].forEach(id => $(id).onchange = () => { const g = traceCv.getContext("2d"); g.clearRect(0, 0, traceCv.width, traceCv.height); drawTrace(); });
+$("csv").onclick = () => {
+  if (!frame) return;
+  let s = "t_s,l1_v,l2_v,l1_minus_l2_v\n";
+  for (let i = 0; i < frame.n; i++) s += `${(frame.t0 + i * frame.dt).toExponential(6)},${frame.a[i].toFixed(3)},${frame.b[i].toFixed(3)},${(frame.a[i] - frame.b[i]).toFixed(3)}\n`;
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([s], {type: "text/csv"}));
+  a.download = `linescope-${new Date().toISOString().replace(/[:.]/g, "-")}.csv`; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+
+// ---------- metrics ----------
+const ROWS = [
+  ["RMS", "rms", 2, "V"], ["Fundamental", "fund", 2, "V"], ["Peak +", "pk_pos", 1, "V"], ["Peak −", "pk_neg", 1, "V"],
+  ["Peak-peak", "vpp", 1, "V"], ["Crest factor", "crest", 3, ""], ["THD", "thd", 2, "%"],
+  ["Cycle RMS min", "cyc_min", 2, "V"], ["Cycle RMS max", "cyc_max", 2, "V"],
+];
+function renderMetrics(m) {
+  $("devname").textContent = m.name || "";
+  const lk = $("lock");
+  lk.textContent = m.locked ? `LOCKED ${m.sync || "L1"}` : "NO LOCK"; lk.className = "pill " + (m.locked ? "ok" : "bad");
+  $("freq").innerHTML = `${fmt(m.freq, 4)}<small>Hz</small>`;
+  $("frange").textContent = m.freq_min !== null ? `cycle ${fmt(m.freq_min, 3)} … ${fmt(m.freq_max, 3)}` : " ";
+  $("phase").innerHTML = `${fmt(m.phase, 2)}<small>°</small>`;
+  $("cycles_n").textContent = `${m.cycles} cycles / interval`;
+  $("rms_a").innerHTML = `${fmt(m.a.rms, 2)}<small>V</small>`;
+  $("rms_b").innerHTML = `${fmt(m.b.rms, 2)}<small>V</small>`;
+  $("rms_ab").innerHTML = `${fmt(m.ab.rms, 2)}<small>V</small>`;
+  $("rng_a").textContent = `cycle ${fmt(m.a.cyc_min, 1)} … ${fmt(m.a.cyc_max, 1)}`;
+  $("rng_b").textContent = `cycle ${fmt(m.b.cyc_min, 1)} … ${fmt(m.b.cyc_max, 1)}`;
+  const imb = (isFinite(m.a.rms) && isFinite(m.b.rms) && m.a.rms + m.b.rms > 1) ? (m.a.rms - m.b.rms) : null;
+  $("imb").textContent = imb === null ? " " : `leg imbalance L1−L2: ${imb >= 0 ? "+" : ""}${imb.toFixed(2)} V`;
+  $("legtable").innerHTML = ROWS.map(([label, k, d, u]) =>
+    `<tr><td>${label}</td><td>${fmt(m.a[k], d)}</td><td>${fmt(m.b[k], d)}</td><td>${fmt(m.ab[k], d)}</td></tr>`).join("");
+  $("diag").textContent = `fs ${fmt(m.fs, 1)} Hz · clock ${fmt(m.ppm, 2)} ppm · gain ${fmt(m.gain_a, 2)}/${fmt(m.gain_b, 2)}${m.invert_b ? " (L2 inv)" : ""} · overruns ${m.overruns} · read errors ${m.read_errors} · seq ${m.seq}`;
+  drawHarm();
+}
+async function pollMetrics() {
+  if (!streaming) try {
+    const r = await fetch("/scope/metrics", {cache: "no-store"});
+    if (r.ok) { metrics = await r.json(); renderMetrics(metrics); }
+  } catch (e) {}
+  setTimeout(pollMetrics, 1000);
+}
+
+// ---------- harmonics ----------
+function drawHarm() {
+  const cv = $("harm"); fit(cv);
+  const g = cv.getContext("2d"), w = cv.width, h = cv.height, d = devicePixelRatio || 1;
+  g.clearRect(0, 0, w, h);
+  if (!metrics) return;
+  const ha = metrics.a.h.slice(1), hb = metrics.b.h.slice(1);  // H2..
+  const n = Math.max(ha.length, 1), log = $("hscale").value === "log";
+  const padL = 34 * d, padB = 18 * d, padT = 8 * d, pw = w - padL - 6 * d, ph = h - padB - padT;
+  let mx = 0.5;
+  for (const v of ha.concat(hb)) if (isFinite(v) && v > mx) mx = v;
+  mx = log ? 100 : Math.ceil(mx * 1.15 * 2) / 2;
+  const lo = 0.01;
+  const yOf = v => {
+    if (!isFinite(v) || v <= 0) return padT + ph;
+    if (log) { const t = (Math.log10(Math.max(v, lo)) - Math.log10(lo)) / (Math.log10(mx) - Math.log10(lo)); return padT + ph * (1 - t); }
+    return padT + ph * (1 - v / mx);
+  };
+  g.font = `${10 * d}px ${css("--mono")}`; g.fillStyle = C.dim; g.strokeStyle = C.grid; g.lineWidth = 1;
+  const ticks = log ? [0.01, 0.1, 1, 10, 100] : [0, mx / 4, mx / 2, 3 * mx / 4, mx];
+  g.textAlign = "right"; g.textBaseline = "middle";
+  for (const t of ticks) { const y = Math.round(t === 0 ? padT + ph : yOf(t)) + .5; g.beginPath(); g.moveTo(padL, y); g.lineTo(w, y); g.stroke(); g.fillText(t >= 1 || t === 0 ? +t.toFixed(1) : t, padL - 4 * d, y); }
+  const bw = pw / n;
+  g.textAlign = "center"; g.textBaseline = "top";
+  for (let i = 0; i < n; i++) {
+    const x = padL + i * bw;
+    const draw = (v, off, col) => { const y = yOf(v); g.fillStyle = col; g.fillRect(x + bw * off, y, bw * 0.36, padT + ph - y); };
+    draw(ha[i], 0.12, C.l1); draw(hb[i], 0.5, C.l2);
+    if ((i + 2) % 2 === 1 || n < 14) { g.fillStyle = C.dim; g.fillText(i + 2, x + bw / 2, padT + ph + 4 * d); }
+  }
+}
+$("hscale").onchange = drawHarm;
+
+// ---------- trend ----------
+async function pollTrend() {
+  if (!streaming) try {
+    const r = await fetch("/scope/trend", {cache: "no-store"});
+    if (r.ok) {
+      const buf = await r.arrayBuffer(), dv = new DataView(buf);
+      if (dv.getUint32(0, true) === 0x3154534C) {
+        const n = dv.getUint32(4, true);
+        drawTrend(new Float32Array(buf, 8, n), new Float32Array(buf, 8 + 4 * n, n), new Float32Array(buf, 8 + 8 * n, n));
+      }
+    }
+  } catch (e) {}
+  setTimeout(pollTrend, 1000);
+}
+function range(arrs, minSpan) {
+  let lo = Infinity, hi = -Infinity;
+  for (const a of arrs) for (const v of a) if (isFinite(v) && v > 0) { if (v < lo) lo = v; if (v > hi) hi = v; }
+  if (!isFinite(lo)) return [0, 1];
+  const mid = (lo + hi) / 2, span = Math.max(hi - lo, minSpan) * 1.15;
+  return [mid - span / 2, mid + span / 2];
+}
+function drawTrend(ra, rb, fq) {
+  const cv = $("trend"); fit(cv);
+  const g = cv.getContext("2d"), w = cv.width, h = cv.height, d = devicePixelRatio || 1;
+  g.clearRect(0, 0, w, h);
+  const n = ra.length; if (n < 2) return;
+  const padL = 40 * d, padR = 52 * d, padT = 8 * d, padB = 18 * d, pw = w - padL - padR, ph = h - padT - padB;
+  const [vlo, vhi] = range([ra, rb], 2), [flo, fhi] = range([fq], 0.02);
+  const X = i => padL + pw * i / (n - 1);
+  g.font = `${10 * d}px ${css("--mono")}`; g.strokeStyle = C.grid; g.lineWidth = 1;
+  g.textBaseline = "middle";
+  for (let k = 0; k <= 4; k++) {
+    const y = Math.round(padT + ph * k / 4) + .5;
+    g.beginPath(); g.moveTo(padL, y); g.lineTo(padL + pw, y); g.stroke();
+    g.fillStyle = C.dim; g.textAlign = "right"; g.fillText((vhi - (vhi - vlo) * k / 4).toFixed(1), padL - 4 * d, y);
+    g.fillStyle = C.ok; g.textAlign = "left"; g.fillText((fhi - (fhi - flo) * k / 4).toFixed(3), padL + pw + 4 * d, y);
+  }
+  const line = (arr, lo, hi, col, lw) => {
+    g.strokeStyle = col; g.lineWidth = lw * d; g.beginPath(); let pen = false;
+    for (let i = 0; i < n; i++) {
+      const v = arr[i]; if (!isFinite(v) || v <= 0) { pen = false; continue; }
+      const y = padT + ph * (1 - (v - lo) / (hi - lo));
+      pen ? g.lineTo(X(i), y) : g.moveTo(X(i), y); pen = true;
+    }
+    g.stroke();
+  };
+  g.globalAlpha = 0.55; line(fq, flo, fhi, C.ok, 1); g.globalAlpha = 1;
+  line(ra, vlo, vhi, C.l1, 1.4); line(rb, vlo, vhi, C.l2, 1.4);
+  const secs = metrics && metrics.freq ? n / metrics.freq : n / 60;
+  g.fillStyle = C.dim; g.textAlign = "left"; g.textBaseline = "top";
+  g.fillText(`−${secs.toFixed(0)} s`, padL, padT + ph + 4 * d);
+  g.textAlign = "right"; g.fillText("now", padL + pw, padT + ph + 4 * d);
+}
+
+// ---------- live stream ----------
+// GET /scope/stream is one long chunked response of `u32 magic | u32 len | payload` messages (see linescope.cpp).
+// Samples go into a client-side ring; every animation frame we trigger on L1 (L2 if L1 is absent) and cut a
+// fresh frame out of it.
+const BUF = 1 << 18, M = BUF - 1;  // ~5.4 s at 48 kHz
+const ra_ = new Float32Array(BUF), rb_ = new Float32Array(BUF);
+let total = 0, validFrom = 0, srate = 0, streaming = false, streamGen = 0, streamAbort = null;
+let gaps = 0, bytesIn = 0, kbps = 0, kbpsAt = performance.now(), drawnTotal = -1;
+let tA = new Float32Array(1200), tB = new Float32Array(1200), tF = new Float32Array(1200), tHead = 0, tCount = 0, trendDirty = false;
+
+function onMsg(magic, p) {
+  const dv = new DataView(p.buffer, p.byteOffset, p.byteLength);
+  lastOk = Date.now();
+  if (magic === 0x3148534C) {          // LSH1 hello
+    srate = dv.getFloat32(8, true);
+    const cap = Math.max(60, dv.getUint32(12, true));
+    tA = new Float32Array(cap); tB = new Float32Array(cap); tF = new Float32Array(cap); tHead = tCount = 0;
+    total = validFrom = 0; drawnTotal = -1; streaming = true;
+  } else if (magic === 0x3153534C) {   // LSS1 samples
+    const flags = dv.getUint32(0, true), scale = dv.getFloat32(8, true), n = dv.getUint32(12, true);
+    srate = dv.getFloat32(4, true);
+    if (flags & 1) { gaps++; validFrom = total; }
+    for (let i = 0, o = 16; i < n; i++, o += 4) {
+      const k = (total + i) & M;
+      ra_[k] = dv.getInt16(o, true) * scale; rb_[k] = dv.getInt16(o + 2, true) * scale;
+    }
+    total += n;
+  } else if (magic === 0x3254534C) {   // LST2 trend entries
+    const n = dv.getUint32(0, true), cap = tA.length;
+    for (let i = 0, o = 4; i < n; i++, o += 12) {
+      tA[tHead] = dv.getFloat32(o, true); tB[tHead] = dv.getFloat32(o + 4, true); tF[tHead] = dv.getFloat32(o + 8, true);
+      tHead = (tHead + 1) % cap; if (tCount < cap) tCount++;
+    }
+    trendDirty = true;
+  } else if (magic === 0x314D534C) {   // LSM1 metrics JSON
+    metrics = JSON.parse(new TextDecoder().decode(p)); renderMetrics(metrics);
+  }
+}
+
+async function stream() {
+  const gen = ++streamGen;
+  if (streamAbort) streamAbort.abort();
+  const ctl = streamAbort = new AbortController();
+  try {
+    const r = await fetch(`/scope/stream?rate=${$("srate").value}`, {cache: "no-store", signal: ctl.signal});
+    if (!r.ok || !r.body) throw new Error(`HTTP ${r.status}`);
+    const reader = r.body.getReader();
+    let pend = new Uint8Array(0);
+    for (;;) {
+      const {value, done} = await reader.read();
+      if (done) break;
+      bytesIn += value.length;
+      if (pend.length) { const m = new Uint8Array(pend.length + value.length); m.set(pend); m.set(value, pend.length); pend = m; }
+      else pend = value;
+      let off = 0;
+      while (pend.length - off >= 8) {
+        const dv = new DataView(pend.buffer, pend.byteOffset + off, 8), len = dv.getUint32(4, true);
+        if (pend.length - off - 8 < len) break;
+        onMsg(dv.getUint32(0, true), pend.subarray(off + 8, off + 8 + len));
+        off += 8 + len;
+      }
+      pend = pend.slice(off);
+    }
+  } catch (e) { /* fall through to retry */ }
+  if (gen !== streamGen) return;  // replaced by a newer stream()
+  streaming = false;
+  setTimeout(() => { if (gen === streamGen) stream(); }, 3000);
+}
+$("srate").onchange = stream;
+
+// Cut the newest displayable window out of the ring: in trigger mode the last rising zero crossing
+// (armed below -10 V, like the device) that still has a full window after it, otherwise the newest samples.
+// Triggers on the device's sync leg first and falls back to the other one if it has no crossing.
+function cutFrame() {
+  if (!srate || total < 2) return null;
+  const f0 = metrics && metrics.freq > 40 && metrics.freq < 70 ? metrics.freq : 60;
+  const roll = $("mode").value === "roll", span = +$("cycles").value / f0;
+  const oldest = Math.max(validFrom, total - BUF + 1);
+  const len = Math.min(Math.ceil(span * srate) + 1, total - oldest);
+  if (len < 2) return null;
+  let start = total - len, t0 = 0, triggered = false, sync_b = false;
+  if (!roll) {
+    const hi = total - len, lo = Math.max(oldest + 1, Math.floor(hi - 2.5 * srate / f0));
+    const order = metrics && metrics.sync === "L2" ? [true, false] : [false, true];
+    for (const useB of order) {
+      const r = useB ? rb_ : ra_;
+      let armed = false, found = -1;
+      for (let i = lo; i <= hi; i++) {
+        const prev = r[(i - 1) & M], cur = r[i & M];
+        if (prev < -10) armed = true;
+        if (armed && prev < 0 && cur >= 0) { found = i - 1 + prev / (prev - cur); armed = false; }
+      }
+      if (found >= 0) { start = Math.ceil(found); t0 = (start - found) / srate; triggered = true; sync_b = useB; break; }
+    }
+  }
+  const a = new Float32Array(len), b = new Float32Array(len);
+  for (let i = 0; i < len; i++) { const k = (start + i) & M; a[i] = ra_[k]; b[i] = rb_[k]; }
+  return {n: len, dt: 1 / srate, t0, span, triggered, sync_b, roll, a, b};
+}
+
+let trendDrawn = 0;
+function animate(ts) {
+  requestAnimationFrame(animate);
+  if (!streaming) return;
+  if ((running || single) && total !== drawnTotal) {
+    const f = cutFrame();
+    if (f) {
+      drawnTotal = total; frame = f; drawTrace();
+      if (single && f.triggered) { single = false; setRun(false); }
+    }
+  }
+  if (trendDirty && ts - trendDrawn > 100) {
+    trendDirty = false; trendDrawn = ts;
+    const cap = tA.length, first = (tHead - tCount + cap) % cap, a = new Float32Array(tCount), b = new Float32Array(tCount), f = new Float32Array(tCount);
+    for (let i = 0; i < tCount; i++) { const k = (first + i) % cap; a[i] = tA[k]; b[i] = tB[k]; f[i] = tF[k]; }
+    drawTrend(a, b, f);
+  }
+}
+
+// ---------- status ----------
+setInterval(() => {
+  const el = $("age");
+  if (!lastOk) { el.textContent = "connecting…"; el.className = "pill"; return; }
+  const age = (Date.now() - lastOk) / 1000;
+  el.textContent = age >= 2 ? `stale ${age.toFixed(0)} s` : streaming ? `live · ${(srate / 1000).toFixed(0)} kHz` : "polling";
+  el.className = "pill " + (age >= 2 ? "bad" : streaming ? "ok" : "");
+  const t = performance.now();
+  if (t - kbpsAt >= 1000) { kbps = bytesIn / (t - kbpsAt); bytesIn = 0; kbpsAt = t; }
+  $("sdiag").textContent = streaming ? `stream ${fmt(srate / 1000, 1)} kHz · ${kbps.toFixed(0)} kB/s · gaps ${gaps}` : "stream down, polling";
+}, 500);
+
+window.addEventListener("resize", () => { drawGrid(); drawTrace(); drawHarm(); });
+drawGrid(); setRun(true);
+stream(); requestAnimationFrame(animate);
+pollWave(); pollMetrics(); pollTrend();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,18 @@
+# One preset key on a light's page (see light.yaml); tap applies it.
+#
+# vars: key (widget id), col, row, color (background until light.yaml repaints it),
+#       data (light.turn_on data, rendered as HA templates so lists come through as lists)
+# from light.yaml: entity, icon
+
+button:
+  id: ${key}
+  x: ${col * 96}
+  y: ${row * 96}
+  bg_color: ${color}
+  bg_image_src: icon_${icon}_on
+  on_short_click:
+    - homeassistant.action:
+        action: light.turn_on
+        data:
+          entity_id: ${entity}
+        data_template: ${data}

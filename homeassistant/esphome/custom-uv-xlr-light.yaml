@@ -1,0 +1,73 @@
+external_components:
+  - source: github://andyboeh/esphome-dmx512
+
+substitutions:
+  device_name: uv-xlr-light
+  friendly_name: "UV XLR Light"
+
+packages:
+  custom: !include base/custom.yaml
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+
+uart:
+  id: uart_bus
+  baud_rate: 250000
+  tx_pin: 
+    number: GPIO25
+    allow_other_uses: true # For ESPHome >= 2023.12.0
+  stop_bits: 2
+
+dmx512:
+  id: dmx
+  uart_id: uart_bus
+  enable_pin: GPIO27
+  tx_pin: 
+    number: GPIO25
+    allow_other_uses: true # For ESPHome >= 2023.12.0
+  uart_num: 0
+  force_full_frames: true
+  update_interval: 100
+
+output:
+  - platform: dmx512
+    channel: 1
+    universe: dmx
+    id: dmx_1
+  - platform: dmx512
+    channel: 2
+    universe: dmx
+    id: dmx_2
+  - platform: dmx512
+    channel: 3
+    universe: dmx
+    id: dmx_3
+  - platform: dmx512
+    channel: 4
+    universe: dmx
+    id: dmx_4
+
+light:
+  - platform: monochromatic
+    name: "Test Lights"
+    output: dmx_1
+    id: light_test
+    default_transition_length: 2s
+  - platform: monochromatic
+    name: "Test Lights 2"
+    output: dmx_2
+    id: light_test_2
+    default_transition_length: 2s
+  - platform: monochromatic
+    name: "Test Lights 3"
+    output: dmx_3
+    id: light_test_3
+    default_transition_length: 2s
+  - platform: monochromatic
+    name: "Test Lights 4"
+    output: dmx_4
+    id: light_test_4
+    default_transition_length: 2s

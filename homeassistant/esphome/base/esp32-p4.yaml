@@ -1,0 +1,24 @@
+# Waveshare ESP32-P4 boards (ESP32-P4-WIFI6, ESP32-P4-WIFI6-POE-ETH): 32 MB flash,
+# 32 MB PSRAM, a CH343 USB-UART on the Type-C port.
+# Devices still set esp32: engineering_sample: themselves, since it depends on the chip
+# revision the board shipped with, not on the board. They also repeat variant: esp32p4,
+# since the Device Builder's USB flash chip check only reads the device file itself.
+esp32:
+  variant: esp32p4
+  # 400MHz is still flagged experimental on the P4
+  cpu_frequency: 360MHz
+  # The boards have 32 MB, but ESPHome only allows OTA above 16 MB with experimental IDF
+  # features on, and 16 MB is plenty
+  flash_size: 16MB
+  framework:
+    type: esp-idf
+
+psram:
+  speed: 200MHz
+
+# Keeps the IDF console (boot log, panic dumps) on UART0, the CH343 on the Type-C port.
+# The P4 default is USB Serial/JTAG, which isn't on that port, and with the base
+# package's baud_rate 0 nothing comes out of UART0 at all.
+logger:
+  hardware_uart: UART0
+  baud_rate: 115200

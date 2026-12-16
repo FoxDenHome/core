@@ -44,6 +44,8 @@ on:
       - 'foxrun/web/src/**'
       - 'foxrun/web/tsconfig.json'
       - 'gitbackup/gitbackup/**'
+      # Home Assistant's YAML and ESPHome configs, copied into /var/lib/hass on islandfox
+      - 'homeassistant/**'
       - 'gitbackup/pyproject.toml'
       - 'gitbackup/uv.lock'
       - 'netcmdr/Cargo.lock'

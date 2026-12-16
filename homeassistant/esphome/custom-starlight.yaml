@@ -1,0 +1,64 @@
+substitutions:
+  friendly_name: "Starlight"
+  device_name: "starlight"
+
+packages:
+  custom: !include base/custom.yaml
+  esp32: !include base/esp32.yaml
+
+esp32:
+  board: wemos_d1_mini32
+  framework:
+    type: esp-idf
+
+api:
+  reboot_timeout: 0s
+
+wifi:
+  ap:
+    ssid: Starlight_A4C138D5FDE8_Hotspot
+    password: !secret starlight_password
+
+captive_portal:
+
+web_server:
+  auth:
+    type: digest
+    username: starlight
+    password: !secret starlight_password
+  local: true
+  version: 3
+  include_internal: false
+  # Keep the plaintext /update endpoint to the captive portal (fallback AP
+  # recovery) so normal OTA has to go through the encrypted esphome platform.
+  ota: false
+
+esp32_ble_tracker:
+
+ble_client:
+  - mac_address: a4:c1:38:d5:fd:e8
+    id: telink_ble
+
+telink:
+  ble_client_id: telink_ble
+  mesh_name: "telink_mesh0"
+
+binary_sensor:
+  - platform: telink
+    name: "BLE Connected"
+
+light:
+  - platform: telink
+    type: rgb
+    name: "Nebula"
+  - platform: telink
+    type: laser
+    name: "Stars"
+
+fan:
+  - platform: telink
+    name: "Motor"
+
+switch:
+  - platform: telink
+    name: "Breathe"

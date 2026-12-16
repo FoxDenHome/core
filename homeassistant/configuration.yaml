@@ -1,0 +1,178 @@
+# HA runs natively on islandfox (FoxDen/core, foxDen.services.homeassistant)
+# with this repo as its config dir, which is also its working directory: the
+# relative paths below are relative to it.
+homeassistant:
+  packages:
+    # Written by nix: the trusted reverse proxy (nginx) and the sidebar panels
+    # (hass_ingress) for ESPHome, Z-Wave JS UI, Matter Server, Vacuula and
+    # the code-server, which replaced the add-ons
+    foxden: !include /etc/home-assistant/foxden.yaml
+
+# Configure a default setup of Home Assistant (frontend, api, etc)
+default_config:
+
+automation: !include automations.yaml
+scene: !include scenes.yaml
+script: !include scripts.yaml
+group: !include groups.yaml
+
+frontend:
+  themes: !include_dir_merge_named themes
+
+# Text to speech
+tts:
+  - platform: google_translate
+
+prometheus:
+
+recorder:
+  auto_purge: true
+  purge_keep_days: 7
+  exclude:
+    entity_globs:
+      - sensor.*_wifi_signal
+      - sensor.delta_pro_301319_*
+    entities:
+      - device_tracker.thotmobile_location_tracker
+
+template:
+  - sensor:
+      - name: "Total Home Power"
+        unique_id: total_home_power
+        state: "{{ (states('sensor.hot_phase_left_power')|float + states('sensor.hot_phase_right_power')|float) }}"
+        unit_of_measurement: "W"
+        state_class: measurement
+
+      - name: "Total Home Consumption"
+        unique_id: total_home_consumption
+        state: "{{ (states('sensor.hot_phase_left_consumption')|float + states('sensor.hot_phase_right_consumption')|float + states('sensor.tesla_wall_connector_energy')|float) }}"
+        unit_of_measurement: "Wh"
+        state_class: total_increasing
+
+      - name: "AMS 1 Absolute Humidity"
+        unique_id: ams_1_absolute_humidity
+        state: >-
+          {% set h, t = states('sensor.ams_1_humidity') | float, states('sensor.ams_1_temperature') %}
+          {% if not h or t == 'unknown' -%}
+            'unknown'
+          {%- else %}
+            {% set t = t | float %}
+            {{ (h*6.112*2.1674*e**((t*17.67)/(t+243.5))/(t+273.15))|round(2) }}
+          {% endif %}
+        unit_of_measurement: "g/m³"
+
+  # PC power state: booting / shutting_down while the matching script in
+  # scripts.yaml runs (it times out on its own), otherwise ping decides.
+  - sensor:
+      - name: "Dori PC Power State"
+        unique_id: dori_pc_power_state
+        icon: >-
+          {{ 'mdi:timer-sand' if this.state in ['booting', 'shutting_down']
+             else 'mdi:desktop-tower' }}
+        state: >-
+          {% if is_state('script.dori_pc_shutdown', 'on') %}shutting_down
+          {%- elif is_state('script.dori_pc_power_on', 'on') %}booting
+          {%- elif is_state('binary_sensor.dori_pc_ping', 'on') %}on
+          {%- else %}off{% endif %}
+
+      - name: "Wizzy PC Power State"
+        unique_id: wizzy_pc_power_state
+        icon: >-
+          {{ 'mdi:timer-sand' if this.state in ['booting', 'shutting_down']
+             else 'mdi:desktop-tower' }}
+        state: >-
+          {% if is_state('script.wizzy_pc_shutdown', 'on') %}shutting_down
+          {%- elif is_state('script.wizzy_pc_power_on', 'on') %}booting
+          {%- elif is_state('binary_sensor.wizzy_pc_ping', 'on') %}on
+          {%- else %}off{% endif %}
+
+  # Virtual PC power switches: on powers up the PC's relay (which boots it),
+  # off asks shutdownd for a clean shutdown and cuts the relay once the PC
+  # is down to standby power. "On" means booting or answering ping.
+  - switch:
+      - name: "Dori PC Switch"
+        unique_id: dori_pc_switch
+        state: "{{ states('sensor.dori_pc_power_state') in ['on', 'booting'] }}"
+        icon: "{{ states.sensor.dori_pc_power_state.attributes.icon | default('mdi:desktop-tower') }}"
+        availability: "{{ has_value('switch.third_reality_inc_3rsp02028bz_switch') }}"
+        turn_on:
+          - action: script.turn_on
+            target:
+              entity_id: script.dori_pc_power_on
+        turn_off:
+          - action: script.turn_on
+            target:
+              entity_id: script.dori_pc_shutdown
+
+      - name: "Wizzy PC Switch"
+        unique_id: wizzy_pc_switch
+        state: "{{ states('sensor.wizzy_pc_power_state') in ['on', 'booting'] }}"
+        icon: "{{ states.sensor.wizzy_pc_power_state.attributes.icon | default('mdi:desktop-tower') }}"
+        availability: "{{ has_value('switch.third_reality_inc_3rsp02028bz_switch_2') }}"
+        turn_on:
+          - action: script.turn_on
+            target:
+              entity_id: script.wizzy_pc_power_on
+        turn_off:
+          - action: script.turn_on
+            target:
+              entity_id: script.wizzy_pc_shutdown
+
+# rest_command can't present a client certificate, so shutdownd (mTLS) goes
+# through curl. Templated commands are split with shlex and run without a shell.
+# The server certificate isn't verified (same as the old Node-RED TLS config).
+shell_command:
+  shutdownd: >-
+    curl -sS --fail --max-time 10 --insecure
+    --cert shutdownd/client.crt --key shutdownd/client.key
+    -X POST https://{{ host }}:6666/shutdown
+  # Templated commands run without a shell, hence the helper script.
+  linescope_save_capture: >-
+    scripts/linescope-save-capture.sh {{ url }} {{ name }}
+  # Prints JSON (image path, caption, events) and writes <file>.png beside it
+  linescope_report: >-
+    python3 scripts/linescope-report.py {{ file }}
+
+# Ping for the PC power state sensors. The Ping integration is UI-only, so
+# this keeps the hosts in the repo. Short interval so "booting" ends promptly.
+command_line:
+  - binary_sensor:
+      name: "Dori PC Ping"
+      unique_id: dori_pc_ping
+      device_class: connectivity
+      command: "ping -c 1 -W 1 fennec.foxden.network >/dev/null 2>&1 && echo on || echo off"
+      payload_on: "on"
+      payload_off: "off"
+      scan_interval: 10
+  - binary_sensor:
+      name: "Wizzy PC Ping"
+      unique_id: wizzy_pc_ping
+      device_class: connectivity
+      command: "ping -c 1 -W 1 wizzy-desktop.foxden.network >/dev/null 2>&1 && echo on || echo off"
+      payload_on: "on"
+      payload_off: "off"
+      scan_interval: 10
+
+zha:
+  device_config:
+    f4:b3:b1:ff:fe:f2:22:b6-1:
+      type: "switch"
+    f4:b3:b1:ff:fe:f2:1a:5f-1:
+      type: "switch"
+  zigpy_config:
+    network:
+      channel: 15
+      channels: [15]
+
+auth_oidc:
+  client_id: "homeassistant"
+  discovery_url: "https://auth.foxden.network/oauth2/openid/homeassistant/.well-known/openid-configuration"
+  features:
+    automatic_person_creation: true
+    automatic_user_linking: true
+    default_redirect: true
+    force_https: true
+  id_token_signing_alg: "ES256"
+  roles:
+    admin: "superadmins@auth.foxden.network"
+    user: "idm_all_persons@auth.foxden.network"
