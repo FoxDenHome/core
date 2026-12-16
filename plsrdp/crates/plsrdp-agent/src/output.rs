@@ -441,6 +441,15 @@ impl Resizer {
         rx.recv_timeout(timeout)
             .map_err(|_| anyhow::anyhow!("resizing to {w}x{h} timed out"))?
     }
+
+    /// Queue a resize without waiting for it. Requests apply in order; the output thread
+    /// logs how each went.
+    pub fn request(&self, w: u32, h: u32, scale: Option<f64>) -> anyhow::Result<()> {
+        let (tx, _) = mpsc::channel();
+        self.tx
+            .send(((w, h, scale), tx))
+            .map_err(|_| anyhow::anyhow!("output thread is gone"))
+    }
 }
 
 /// Connect to KWin and start the output thread. `on_resized` runs after each successful

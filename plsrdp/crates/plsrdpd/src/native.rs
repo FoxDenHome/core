@@ -285,6 +285,7 @@ where
             ),
             None => None,
         };
+        let received_at = input.as_ref().and(framed.last_read_at());
         let input = input.as_deref().unwrap_or(&[]);
         if waiting_for_core {
             size = client_size(input);
@@ -293,7 +294,9 @@ where
             credentials = Some(client_credentials(input)?);
         }
         buf.clear();
-        let written = acceptor.step(input, &mut buf).context("RDP handshake")?;
+        let written = acceptor
+            .step(input, received_at, &mut buf)
+            .context("RDP handshake")?;
         if let Some(n) = written.size() {
             framed
                 .write_all(&buf[..n])
@@ -507,6 +510,7 @@ mod tests {
             nego_data: Some(nego::NegoRequestData::cookie("alice".into())),
             flags: nego::RequestFlags::empty(),
             protocol: nego::SecurityProtocol::SSL,
+            correlation_info: None,
         };
         assert!(routing_token(&first).is_none());
     }

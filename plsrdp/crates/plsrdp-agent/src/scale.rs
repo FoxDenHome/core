@@ -1,20 +1,27 @@
-//! The client's desktop scale factor from its GCC Client Core Data.
+//! The client's desktop scale factor from its GCC Client Core Data, and the password
+//! cookie from its Client Info PDU.
 //!
 //! ironrdp-server reads the MCS Connect Initial but hands the display handler only the
 //! desktop size, so this watches the connection's first (plaintext: plsrdpd terminated
 //! TLS) TPKT frames go by and picks the scale out of the Connect Initial.
+//!
+//! A client redirected by plsrdpd (FreeRDP) sends the redirection's password back as it
+//! got it, NUL-terminated UTF-16. ironrdp-pdu takes a password field ending in its own NUL
+//! for an opaque password cookie and hands the credential validator an empty password, so
+//! the cookie is picked out of the Client Info PDU here for the validator.
 
 use std::{
     pin::Pin,
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicU32, Ordering},
     },
     task::{Context, Poll},
 };
 
-use ironrdp_pdu::{mcs, x224::X224};
+use ironrdp_pdu::{mcs, rdp::ClientInfoPdu, x224::X224};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+use zeroize::Zeroizing;
 
 /// The desktop scale factor (percent) the client wants: from its Core Data, then from its
 /// latest display-control layout. 0 until (unless) it sent one.
@@ -31,8 +38,12 @@ impl ClientScale {
     }
 }
 
-/// Give up after this many frames or bytes: the Connect Initial is the second frame.
-const MAX_FRAMES: usize = 4;
+/// The password cookie of one connection's Client Info PDU, if it sent one.
+pub type PasswordCookie = Arc<Mutex<Option<Zeroizing<Vec<u8>>>>>;
+
+/// Give up after this many frames or bytes: the Connect Initial is the second frame, the
+/// Client Info PDU follows the MCS Erect Domain, Attach User and one Channel Join per channel.
+const MAX_FRAMES: usize = 64;
 const MAX_BYTES: usize = 64 * 1024;
 
 /// A stream that passes everything through and notes the client's scale on the way.
@@ -42,16 +53,20 @@ pub struct Sniff<S> {
     frames: usize,
     done: bool,
     scale: ClientScale,
+    scale_seen: bool,
+    cookie: PasswordCookie,
 }
 
 impl<S> Sniff<S> {
-    pub fn new(inner: S, scale: ClientScale) -> Self {
+    pub fn new(inner: S, scale: ClientScale, cookie: PasswordCookie) -> Self {
         Sniff {
             inner,
             buf: Vec::new(),
             frames: 0,
             done: false,
             scale,
+            scale_seen: false,
+            cookie,
         }
     }
 
@@ -70,10 +85,15 @@ impl<S> Sniff<S> {
                 break;
             }
             self.frames += 1;
-            if let Some(percent) = connect_initial_scale(&self.buf[..len]) {
-                if let Some(p) = percent {
-                    self.scale.set(p);
+            if !self.scale_seen {
+                if let Some(percent) = connect_initial_scale(&self.buf[..len]) {
+                    if let Some(p) = percent {
+                        self.scale.set(p);
+                    }
+                    self.scale_seen = true;
                 }
+            } else if let Some(cookie) = client_info_cookie(&self.buf[..len]) {
+                *self.cookie.lock().unwrap() = cookie;
                 self.finish();
                 return;
             }
@@ -86,8 +106,17 @@ impl<S> Sniff<S> {
 
     fn finish(&mut self) {
         self.done = true;
-        self.buf = Vec::new();
+        // The buffer may hold the Client Info PDU, password and all.
+        zeroize::Zeroize::zeroize(&mut self.buf);
     }
+}
+
+/// `Some(cookie)` if `frame` is the Client Info PDU, where `cookie` is its password cookie
+/// if the password field holds one.
+fn client_info_cookie(frame: &[u8]) -> Option<Option<Zeroizing<Vec<u8>>>> {
+    let data: X224<mcs::SendDataRequest<'_>> = ironrdp_core::decode(frame).ok()?;
+    let info: ClientInfoPdu = ironrdp_core::decode(data.0.user_data.as_ref()).ok()?;
+    Some(info.client_info.password_cookie.map(|c| Zeroizing::new(c.0)))
 }
 
 /// `Some(scale)` if `frame` is the MCS Connect Initial, where `scale` is the desktop scale
@@ -162,7 +191,7 @@ mod tests {
             keyboard_layout: 0,
             client_build: 0,
             client_name: "test".into(),
-            keyboard_type: KeyboardType::IbmEnhanced,
+            keyboard_type: KeyboardType::IBM_ENHANCED,
             keyboard_subtype: 0,
             keyboard_functional_keys_count: 12,
             ime_file_name: String::new(),
@@ -210,7 +239,10 @@ mod tests {
             tokio::io::AsyncWriteExt::write_all(&mut tx, &wire).await.unwrap();
         });
         let mut out = Vec::new();
-        Sniff::new(rx, scale.clone()).read_to_end(&mut out).await.unwrap();
+        Sniff::new(rx, scale.clone(), PasswordCookie::default())
+            .read_to_end(&mut out)
+            .await
+            .unwrap();
         writer.await.unwrap();
         (out, scale.percent())
     }

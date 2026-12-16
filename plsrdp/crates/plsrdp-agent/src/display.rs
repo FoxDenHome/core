@@ -6,7 +6,10 @@ use std::{
 };
 
 use ironrdp_displaycontrol::pdu::DisplayControlMonitorLayout;
-use ironrdp_server::{BitmapUpdate, DesktopSize, DisplayUpdate, RdpServerDisplay, RdpServerDisplayUpdates};
+use ironrdp_server::{
+    BitmapUpdate, DesktopSize, DisplayContext, DisplayUpdate, RdpServerDisplay, RdpServerDisplayUpdates,
+    ServerResult,
+};
 use tokio::time::Instant;
 
 use crate::{
@@ -111,7 +114,8 @@ impl RdpServerDisplay for Display {
         self.size().await
     }
 
-    /// Display-control layout from the client (window resized). Runs on a blocking thread.
+    /// Display-control layout from the client (window resized). Runs on the connection's
+    /// task, so it only queues the resize.
     fn request_layout(&mut self, layout: DisplayControlMonitorLayout) {
         let monitors = layout.monitors();
         let Some(m) = monitors.iter().find(|m| m.is_primary()).or(monitors.first()) else {
@@ -120,8 +124,7 @@ impl RdpServerDisplay for Display {
         let (w, h) = m.dimensions();
         let (w, h) = sanitize(w, h);
         // A layout without a scale keeps the current one. One with a scale is what the
-        // client wants from now on: the reactivation after the resize asks for the initial
-        // size again, which must not fall back to the scale the client connected with.
+        // client wants from now on, also for its next connection to this session.
         let scale = scale_from_percent(m.desktop_scale_factor());
         if scale.is_some()
             && let Some(p) = m.desktop_scale_factor()
@@ -131,7 +134,7 @@ impl RdpServerDisplay for Display {
         match &self.resizer {
             Some(r) => {
                 tracing::info!(w, h, ?scale, "client asked for a new size");
-                if let Err(e) = r.resize(w, h, scale, RESIZE_TIMEOUT) {
+                if let Err(e) = r.request(w, h, scale) {
                     tracing::warn!("{e:#}");
                 }
             }
@@ -139,18 +142,24 @@ impl RdpServerDisplay for Display {
         }
     }
 
-    async fn updates(&mut self) -> anyhow::Result<Box<dyn RdpServerDisplayUpdates>> {
+    async fn updates(&mut self, _ctx: DisplayContext) -> ServerResult<Box<dyn RdpServerDisplayUpdates>> {
+        Ok(self.stream().await)
+    }
+}
+
+impl Display {
+    async fn stream(&self) -> Box<dyn RdpServerDisplayUpdates> {
         let mut rx = self.frames.clone();
         // Make the newest frame count as unseen so a new client gets a full picture at once.
         rx.mark_changed();
         let size = current(&mut rx.clone()).await.map(|f| size_of(&f)).ok();
-        Ok(Box::new(Updates {
+        Box::new(Updates {
             rx,
             h264: self.h264.clone(),
             size,
             pending: None,
             next_send: Instant::now(),
-        }))
+        })
     }
 }
 
@@ -179,7 +188,7 @@ fn bitmap(f: &Frame) -> Option<DisplayUpdate> {
 impl RdpServerDisplayUpdates for Updates {
     // Cancel safety: the only awaits are the sleep and `changed()`, both cancel-safe; the
     // frame is taken with `borrow_and_update` only after them, in the same poll.
-    async fn next_update(&mut self) -> anyhow::Result<Option<DisplayUpdate>> {
+    async fn next_update(&mut self) -> ServerResult<Option<DisplayUpdate>> {
         if let Some(f) = self.pending.take() {
             return Ok(bitmap(&f));
         }
@@ -252,9 +261,8 @@ mod tests {
     async fn new_client_gets_current_frame_immediately() {
         let (_tx, rx) = watch::channel(frame(64, 32, 7));
         let mut u = Display::new(rx, None, Active::default(), ClientScale::default())
-            .updates()
-            .await
-            .unwrap();
+            .stream()
+            .await;
         match next(&mut u).await {
             DisplayUpdate::Bitmap(b) => {
                 assert_eq!((b.x, b.y, b.width.get(), b.height.get()), (0, 0, 64, 32));
@@ -269,9 +277,8 @@ mod tests {
     async fn resize_is_announced_before_the_bitmap() {
         let (tx, rx) = watch::channel(frame(64, 32, 1));
         let mut u = Display::new(rx, None, Active::default(), ClientScale::default())
-            .updates()
-            .await
-            .unwrap();
+            .stream()
+            .await;
         assert!(matches!(next(&mut u).await, DisplayUpdate::Bitmap(_)));
         tx.send_replace(frame(128, 64, 2));
         match next(&mut u).await {
@@ -289,9 +296,8 @@ mod tests {
         let (tx, rx) = watch::channel(frame(64, 32, 1));
         let h264 = Active::default();
         let mut u = Display::new(rx, None, h264.clone(), ClientScale::default())
-            .updates()
-            .await
-            .unwrap();
+            .stream()
+            .await;
         assert!(matches!(next(&mut u).await, DisplayUpdate::Bitmap(_)));
         h264.store(true, Ordering::Release);
         tx.send_replace(frame(128, 64, 2));
@@ -308,9 +314,8 @@ mod tests {
     async fn ends_when_capture_ends() {
         let (tx, rx) = watch::channel(frame(8, 8, 0));
         let mut u = Display::new(rx, None, Active::default(), ClientScale::default())
-            .updates()
-            .await
-            .unwrap();
+            .stream()
+            .await;
         next(&mut u).await;
         drop(tx);
         let r = tokio::time::timeout(Duration::from_secs(5), u.next_update())

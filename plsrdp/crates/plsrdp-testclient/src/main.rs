@@ -199,12 +199,10 @@ impl ironrdp::rdpsnd::client::RdpsndClientHandler for AudioBackend {
         &self.formats
     }
 
-    fn wave(&mut self, format_no: usize, _ts: u32, data: std::borrow::Cow<'_, [u8]>) {
+    fn wave(&mut self, f: &ironrdp::rdpsnd::pdu::AudioFormat, _ts: u32, data: std::borrow::Cow<'_, [u8]>) {
         let mut s = self.shared.lock().unwrap();
-        if let Some(f) = self.formats.get(format_no) {
-            s.rate = f.n_samples_per_sec;
-            s.channels = f.n_channels;
-        }
+        s.rate = f.n_samples_per_sec;
+        s.channels = f.n_channels;
         s.waves += 1;
         s.bytes += data.len();
         let (samples, _) = data.as_chunks::<2>();
@@ -385,7 +383,7 @@ fn config(
         // PROTOCOL_SSL without CredSSP: what the web client negotiates (enableCredssp(false)).
         enable_tls: true,
         enable_credssp: false,
-        keyboard_type: KeyboardType::IbmEnhanced,
+        keyboard_type: KeyboardType::IBM_ENHANCED,
         keyboard_subtype: 0,
         keyboard_layout: 0,
         keyboard_functional_keys_count: 12,
@@ -400,6 +398,7 @@ fn config(
             lossy_compression: true,
             color_depth: 32,
             codecs: client_codecs_capabilities(&[]).map_err(anyhow::Error::msg)?,
+            drawing_orders: false,
         }),
         client_build: 0,
         client_name: "plsrdp-testclient".to_owned(),
@@ -409,7 +408,15 @@ fn config(
         request_data: routing_token
             .map(|t| ironrdp::pdu::nego::NegoRequestData::routing_token(t.to_string())),
         autologon: false,
+        // Deprecated, but the struct has no Default; audio_playback_mode decides.
+        #[expect(deprecated, reason = "Config has no Default, so every field must be named")]
         enable_audio_playback: a.audio,
+        audio_playback_mode: Some(if a.audio {
+            connector::AudioPlaybackMode::Client
+        } else {
+            connector::AudioPlaybackMode::Disabled
+        }),
+        enable_audio_capture: false,
         compression_type: None,
         pointer_software_rendering: true,
         multitransport_flags: None,
@@ -420,6 +427,18 @@ fn config(
         timezone_info: TimezoneInfo::default(),
         alternate_shell: String::new(),
         work_dir: String::new(),
+        monitor_layout: None,
+        desktop_physical_size: None,
+        desktop_orientation: None,
+        device_scale_factor: None,
+        monitor_extended_layout: None,
+        relative_mouse_input: false,
+        enable_standard_rdp_security: false,
+        connection_type: ironrdp::pdu::gcc::ConnectionType::Lan,
+        remote_application_mode: false,
+        rail_support_level: ironrdp::pdu::rdp::capability_sets::RailSupportLevel::empty(),
+        support_dyn_vc_gfx_protocol: false,
+        rdp_version: ironrdp::pdu::gcc::RdpVersion::V5_PLUS,
     })
 }
 
@@ -850,7 +869,9 @@ async fn connect_gateway(
         other => bail!("unexpected RDCleanPath reply: {other:?}"),
     };
     buf.clear();
-    connector.step(&confirm, &mut buf).context("X.224 confirm")?;
+    connector
+        .step(&confirm, None, &mut buf)
+        .context("X.224 confirm")?;
     if !connector.should_perform_security_upgrade() {
         bail!("server did not select TLS security");
     }
@@ -894,6 +915,8 @@ async fn connect_gateway(
         None,
     )
     .await
+    .context("finalizing connection")?
+    .into_connected()
     .context("finalizing connection")?;
     Ok((result, framed, writer))
 }
@@ -1010,7 +1033,13 @@ async fn native_login(host: &str, a: &SessionArgs) -> anyhow::Result<Redirect> {
     let _upgraded = ironrdp_tokio::mark_as_upgraded(should_upgrade, &mut connector);
     let mut framed = TokioFramed::new(tls);
     let mut buf = WriteBuf::new();
-    while !matches!(connector.state, ClientConnectorState::CapabilitiesExchange { .. }) {
+    // Stop before the connector reads the server's verdict: it would take a Set Error Info
+    // for a failed activation.
+    while !matches!(
+        connector.state,
+        ClientConnectorState::MultitransportBootstrapping { .. }
+            | ClientConnectorState::CapabilitiesExchange { .. }
+    ) {
         ironrdp_tokio::single_sequence_step(&mut framed, &mut connector, &mut buf)
             .await
             .context("connecting")?;
@@ -1070,6 +1099,8 @@ async fn connect_native(
         None,
     )
     .await
+    .context("finalizing connection")?
+    .into_connected()
     .context("finalizing connection")?;
     Ok((result, framed, pump))
 }
@@ -1121,6 +1152,7 @@ async fn reactivate(
             share_id,
             enable_server_pointer,
             pointer_software_rendering,
+            ..
         } = seq.connection_activation_state()
         {
             tracing::info!(?desktop_size, "reactivated");
@@ -1131,7 +1163,6 @@ async fn reactivate(
                     share_id,
                     enable_server_pointer,
                     pointer_software_rendering,
-                    bulk_decompressor: None,
                 }
                 .build(),
             );
@@ -1190,7 +1221,7 @@ async fn run_session(
             r = framed.read_pdu() => {
                 let (action, payload) = r.context("reading PDU")?;
                 pdus += 1;
-                let outs = stage.process(&mut image, action, &payload)?;
+                let outs = stage.process(&mut image, action, &payload, framed.last_read_at())?;
                 let flow = write_outputs(&mut framed, outs, &mut updates).await?;
                 serve_clip(&mut framed, &mut stage, &clip).await?;
                 flow

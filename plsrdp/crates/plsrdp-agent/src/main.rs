@@ -4,7 +4,6 @@
 
 use std::{
     cell::{Cell, RefCell},
-    io::Write,
     os::{fd::OwnedFd, unix::fs::MetadataExt},
     path::{Path, PathBuf},
     rc::Rc,
@@ -15,9 +14,8 @@ use std::{
 use anyhow::{Context, bail};
 use clap::Parser;
 use ironrdp_server::{
-    CredentialDecision, CredentialValidationError, CredentialValidator, Credentials, RdpServer, ServerEvent,
-    TransportTls,
-    tokio_rustls::{TlsAcceptor, rustls},
+    CredentialDecision, CredentialValidationError, CredentialValidator, Credentials, DesktopSize, ErrorInfo,
+    RdpServer, ServerEvent, TransportTls,
 };
 use plsrdp_ipc::{
     agent::{AgentToDaemon, DaemonToAgent, MAX_PACKET, PROTOCOL_VERSION, Secret},
@@ -32,6 +30,7 @@ use tokio::{
         mpsc::{UnboundedSender, unbounded_channel},
     },
 };
+use tokio_rustls::TlsAcceptor;
 
 mod audio;
 mod capture;
@@ -83,13 +82,38 @@ struct Args {
 struct TokenValidator {
     user: String,
     token: Secret,
+    /// What a redirected client sent back instead of a password; see `scale`.
+    cookie: scale::PasswordCookie,
+}
+
+impl TokenValidator {
+    /// The token as a redirection carried it and a redirected client echoes it: NUL-terminated
+    /// UTF-16LE, like plsrdpd's `redirection_pdu`.
+    fn cookie_ok(&self) -> bool {
+        let Some(cookie) = self.cookie.lock().unwrap().clone() else {
+            return false;
+        };
+        let want = zeroize::Zeroizing::new(
+            self.token
+                .0
+                .encode_utf16()
+                .chain([0])
+                .flat_map(u16::to_le_bytes)
+                .collect::<Vec<u8>>(),
+        );
+        bool::from(cookie.as_slice().ct_eq(want.as_slice()))
+    }
 }
 
 #[async_trait::async_trait]
 impl CredentialValidator for TokenValidator {
     async fn validate(&self, c: &Credentials) -> Result<CredentialDecision, CredentialValidationError> {
         let user_ok = c.username == self.user;
-        let token_ok = bool::from(c.password.as_bytes().ct_eq(self.token.0.as_bytes()));
+        let token_ok = if c.password.is_empty() {
+            self.cookie_ok()
+        } else {
+            bool::from(c.password.as_bytes().ct_eq(self.token.0.as_bytes()))
+        };
         Ok(if user_ok && token_ok {
             CredentialDecision::Accept
         } else {
@@ -154,14 +178,17 @@ impl Goodbye {
 struct Current {
     id: u64,
     events: UnboundedSender<ServerEvent>,
-    /// Set when we end it ourselves; the client is then told why.
-    kicked: Rc<Cell<Option<Goodbye>>>,
 }
 
 impl Current {
     fn kick(&self, why: Goodbye) {
-        self.kicked.set(Some(why));
-        let _ = self.events.send(ServerEvent::Quit(format!("{why:?}")));
+        // Set Error Info with the reason, then the Disconnect Provider Ultimatum, so the
+        // client reports why rather than a lost connection.
+        let _ = self
+            .events
+            .send(ServerEvent::Disconnect(ErrorInfo::ProtocolIndependentCode(
+                why.code(),
+            )));
     }
 }
 
@@ -183,62 +210,6 @@ struct Ctx {
     idle: Notify,
     /// Since when no client has been connected (`None` while one is).
     unattended_since: Cell<Option<tokio::time::Instant>>,
-}
-
-/// MCS channel IDs ironrdp-acceptor 0.10 always assigns (its private `IO_CHANNEL_ID` and
-/// `USER_CHANNEL_ID`); the share ID is always 0. vm-logout and vm-reconnect check that the
-/// client accepts what we send.
-const IO_CHANNEL_ID: u16 = 1003;
-const USER_CHANNEL_ID: u16 = 1002;
-
-/// The server side of a graceful disconnect (MS-RDPBCGR 1.3.1.4.2): Set Error Info with the
-/// reason, then an MCS Disconnect Provider Ultimatum.
-fn goodbye_bytes(why: Goodbye) -> anyhow::Result<Vec<u8>> {
-    use ironrdp_pdu::{
-        mcs::{DisconnectProviderUltimatum, DisconnectReason, SendDataIndication},
-        rdp::{
-            client_info::CompressionType,
-            headers::{
-                CompressionFlags, ShareControlHeader, ShareControlPdu, ShareDataHeader, ShareDataPdu,
-                StreamPriority,
-            },
-            server_error_info::{ErrorInfo, ServerSetErrorInfoPdu},
-        },
-        x224::X224,
-    };
-    let info = ShareControlHeader {
-        share_id: 0,
-        pdu_source: IO_CHANNEL_ID,
-        share_control_pdu: ShareControlPdu::Data(ShareDataHeader {
-            share_data_pdu: ShareDataPdu::ServerSetErrorInfo(ServerSetErrorInfoPdu(
-                ErrorInfo::ProtocolIndependentCode(why.code()),
-            )),
-            stream_priority: StreamPriority::Undefined,
-            compression_flags: CompressionFlags::empty(),
-            compression_type: CompressionType::K8,
-        }),
-    };
-    let mut out = ironrdp_pdu::encode_vec(&X224(SendDataIndication {
-        initiator_id: USER_CHANNEL_ID,
-        channel_id: IO_CHANNEL_ID,
-        user_data: ironrdp_pdu::encode_vec(&info)?.into(),
-    }))?;
-    out.extend(ironrdp_pdu::encode_vec(&X224(
-        DisconnectProviderUltimatum::from_reason(DisconnectReason::ProviderInitiated),
-    ))?);
-    Ok(out)
-}
-
-/// ironrdp-server just drops the stream on `ServerEvent::Quit`. Tell the client why, so it
-/// reports a disconnect rather than an I/O error.
-fn say_goodbye(wire: OwnedFd, why: Goodbye) {
-    match goodbye_bytes(why) {
-        // A few bytes into an idle socket; if even that does not fit, the client is gone.
-        Ok(bytes) => {
-            let _ = std::os::unix::net::UnixStream::from(wire).write_all(&bytes);
-        }
-        Err(e) => tracing::warn!("encoding the disconnect PDUs: {e:#}"),
-    }
 }
 
 /// Stopped with the graphical session (logout), or on its own (restart by an admin)?
@@ -289,43 +260,6 @@ fn classify_stop(jobs: &str) -> Goodbye {
     }
 }
 
-/// ironrdp-server shuts the stream down when a connection ends, which would also stop us
-/// writing the goodbye through our duplicate fd. Here shutdown only flushes; the socket
-/// closes once every handle to it is dropped.
-struct KeepOpen<S>(S);
-
-impl<S: tokio::io::AsyncRead + Unpin> tokio::io::AsyncRead for KeepOpen<S> {
-    fn poll_read(
-        mut self: std::pin::Pin<&mut Self>,
-        cx: &mut std::task::Context<'_>,
-        buf: &mut tokio::io::ReadBuf<'_>,
-    ) -> std::task::Poll<std::io::Result<()>> {
-        std::pin::Pin::new(&mut self.0).poll_read(cx, buf)
-    }
-}
-
-impl<S: tokio::io::AsyncWrite + Unpin> tokio::io::AsyncWrite for KeepOpen<S> {
-    fn poll_write(
-        mut self: std::pin::Pin<&mut Self>,
-        cx: &mut std::task::Context<'_>,
-        buf: &[u8],
-    ) -> std::task::Poll<std::io::Result<usize>> {
-        std::pin::Pin::new(&mut self.0).poll_write(cx, buf)
-    }
-    fn poll_flush(
-        mut self: std::pin::Pin<&mut Self>,
-        cx: &mut std::task::Context<'_>,
-    ) -> std::task::Poll<std::io::Result<()>> {
-        std::pin::Pin::new(&mut self.0).poll_flush(cx)
-    }
-    fn poll_shutdown(
-        mut self: std::pin::Pin<&mut Self>,
-        cx: &mut std::task::Context<'_>,
-    ) -> std::task::Poll<std::io::Result<()>> {
-        std::pin::Pin::new(&mut self.0).poll_flush(cx)
-    }
-}
-
 /// End the current connection (if any) cleanly and wait, briefly, until it is gone.
 async fn kick_current(ctx: &Ctx, why: Goodbye) {
     let gone = ctx.idle.notified();
@@ -339,13 +273,12 @@ async fn kick_current(ctx: &Ctx, why: Goodbye) {
 }
 
 async fn serve(ctx: Rc<Ctx>, fd: OwnedFd, token: Secret, client: String) -> anyhow::Result<()> {
-    // Our own handle on the socket, to say goodbye after ironrdp-server let go of it.
-    let wire = fd.try_clone().context("dup connection fd")?;
     let std = std::os::unix::net::UnixStream::from(fd);
     std.set_nonblocking(true)?;
     let stream = UnixStream::from_std(std)?;
     let h264 = gfx::Active::default();
     let client_scale = scale::ClientScale::default();
+    let cookie = scale::PasswordCookie::default();
     let id = ctx.next_id.get();
     ctx.next_id.set(id + 1);
     let mut server =
@@ -360,7 +293,10 @@ async fn serve(ctx: Rc<Ctx>, fd: OwnedFd, token: Secret, client: String) -> anyh
                 client_scale.clone(),
             ))
             // A (re)connecting client gets the session resized to its window.
-            .with_honor_client_desktop_size(true)
+            .with_honor_client_desktop_size(Some(DesktopSize {
+                width: output::MAX_SIZE as u16,
+                height: output::MAX_SIZE as u16,
+            }))
             .with_cliprdr_factory(ctx.clipboard.clone().map(|c| {
                 Box::new(clipboard::Factory::new(c)) as Box<dyn ironrdp_server::CliprdrServerFactory>
             }))
@@ -380,14 +316,13 @@ async fn serve(ctx: Rc<Ctx>, fd: OwnedFd, token: Secret, client: String) -> anyh
             .with_credential_validator(Some(Arc::new(TokenValidator {
                 user: ctx.user.clone(),
                 token,
+                cookie: cookie.clone(),
             })))
             .build();
     // One viewer at a time: the newest connection wins.
-    let kicked = Rc::new(Cell::new(None));
     let me = Current {
         id,
         events: server.event_sender().clone(),
-        kicked: kicked.clone(),
     };
     ctx.unattended_since.set(None);
     if let Some(old) = ctx.current.replace(Some(me)) {
@@ -397,21 +332,17 @@ async fn serve(ctx: Rc<Ctx>, fd: OwnedFd, token: Secret, client: String) -> anyh
     tracing::info!(%client, "RDP connection from plsrdpd");
     let r = server
         .run_connection_with(
-            KeepOpen(scale::Sniff::new(stream, client_scale)),
+            scale::Sniff::new(stream, client_scale, cookie),
             TransportTls::AlreadyDone,
         )
         .await;
     drop(server);
-    match kicked.get() {
-        Some(why) => say_goodbye(wire, why),
-        None => drop(wire),
-    }
     if ctx.current.borrow().as_ref().is_some_and(|c| c.id == id) {
         ctx.current.replace(None);
         ctx.unattended_since.set(Some(tokio::time::Instant::now()));
     }
     ctx.idle.notify_waiters();
-    r
+    Ok(r?)
 }
 
 /// Only the owner of the registry's directory can have created the socket; insist that
@@ -661,57 +592,43 @@ mod tests {
         assert!(matches!(classify_stop(""), Goodbye::Logoff));
     }
 
-    #[test]
-    fn goodbye_is_error_info_then_ultimatum() {
-        use ironrdp_pdu::{
-            mcs::{DisconnectReason, McsMessage},
-            rdp::{
-                headers::{IoChannelPdu, ShareDataPdu, decode_io_channel},
-                server_error_info::{ErrorInfo, ProtocolIndependentCode, ServerSetErrorInfoPdu},
-            },
-        };
-        use std::io::Read;
-        let (a, mut b) = std::os::unix::net::UnixStream::pair().unwrap();
-        say_goodbye(OwnedFd::from(a), Goodbye::Logoff);
-        let mut bytes = Vec::new();
-        b.read_to_end(&mut bytes).unwrap(); // EOF: say_goodbye closed its end
-
-        // Two TPKT frames; the length is in bytes 2..4.
-        let first = usize::from(u16::from_be_bytes([bytes[2], bytes[3]]));
-        let (info, ultimatum) = bytes.split_at(first);
-        let ctx = ironrdp_pdu::mcs::decode_send_data_indication(info).unwrap();
-        assert_eq!(
-            (ctx.initiator_id, ctx.channel_id),
-            (USER_CHANNEL_ID, IO_CHANNEL_ID)
-        );
-        match decode_io_channel(ctx).unwrap() {
-            IoChannelPdu::Data(d) => assert!(matches!(
-                d.pdu,
-                ShareDataPdu::ServerSetErrorInfo(ServerSetErrorInfoPdu(ErrorInfo::ProtocolIndependentCode(
-                    ProtocolIndependentCode::LogoffByUser
-                )))
-            )),
-            _ => panic!("not a Share Data PDU"),
-        }
-        let pdu: ironrdp_pdu::x224::X224<McsMessage<'_>> = ironrdp_pdu::decode(ultimatum).unwrap();
-        match pdu.0 {
-            McsMessage::DisconnectProviderUltimatum(u) => {
-                assert_eq!(u.reason, DisconnectReason::ProviderInitiated)
-            }
-            other => panic!("unexpected {other:?}"),
-        }
-    }
-
     #[tokio::test]
     async fn validator_needs_user_and_token() {
         let v = TokenValidator {
             user: "alice".into(),
             token: Secret("tok123".into()),
+            cookie: scale::PasswordCookie::default(),
         };
         let ok = |d| matches!(d, CredentialDecision::Accept);
         assert!(ok(v.validate(&creds("alice", "tok123")).await.unwrap()));
         assert!(!ok(v.validate(&creds("bob", "tok123")).await.unwrap()));
         assert!(!ok(v.validate(&creds("alice", "tok12")).await.unwrap()));
+        assert!(!ok(v.validate(&creds("alice", "")).await.unwrap()));
+    }
+
+    #[tokio::test]
+    async fn validator_takes_the_token_echoed_as_a_cookie() {
+        let utf16z = |s: &str| {
+            s.encode_utf16()
+                .chain([0])
+                .flat_map(u16::to_le_bytes)
+                .collect::<Vec<u8>>()
+        };
+        let v = TokenValidator {
+            user: "alice".into(),
+            token: Secret("tok123".into()),
+            cookie: scale::PasswordCookie::default(),
+        };
+        let ok = |d| matches!(d, CredentialDecision::Accept);
+        let set = |b: Vec<u8>| *v.cookie.lock().unwrap() = Some(zeroize::Zeroizing::new(b));
+        set(utf16z("tok123"));
+        assert!(ok(v.validate(&creds("alice", "")).await.unwrap()));
+        assert!(!ok(v.validate(&creds("bob", "")).await.unwrap()));
+        // A typed password still has to be the token, whatever the cookie says.
+        assert!(!ok(v.validate(&creds("alice", "wrong")).await.unwrap()));
+        set(utf16z("tok12"));
+        assert!(!ok(v.validate(&creds("alice", "")).await.unwrap()));
+        set(b"tok123".to_vec());
         assert!(!ok(v.validate(&creds("alice", "")).await.unwrap()));
     }
 }

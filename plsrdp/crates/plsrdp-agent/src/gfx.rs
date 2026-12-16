@@ -21,7 +21,8 @@ use ironrdp_egfx::{
     server::{GraphicsPipelineHandler, GraphicsPipelineServer},
 };
 use ironrdp_server::{
-    EgfxServerMessage, GfxDvcBridge, GfxServerFactory, GfxServerHandle, ServerEvent, ServerEventSender,
+    EgfxServerMessage, GfxContext, GfxDvcBridge, GfxServerFactory, GfxServerHandle, ServerEvent,
+    ServerEventSender,
 };
 use openh264::{
     OpenH264API,
@@ -164,19 +165,20 @@ impl ServerEventSender for Factory {
 }
 
 impl GfxServerFactory for Factory {
-    fn build_gfx_handler(&self) -> Box<dyn GraphicsPipelineHandler> {
+    fn build_gfx_handler(&self, _ctx: GfxContext) -> Box<dyn GraphicsPipelineHandler> {
         Box::new(Handler {
             status: self.status.clone(),
         })
     }
 
-    fn build_server_with_handle(&self) -> Option<(GfxDvcBridge, GfxServerHandle)> {
+    fn build_server_with_handle(&self, ctx: GfxContext) -> Option<(GfxDvcBridge, GfxServerHandle)> {
         let Some(events) = self.events.clone() else {
             tracing::warn!("no server event channel; H.264 is off for this connection");
             return None;
         };
-        let server: GfxServerHandle =
-            Arc::new(Mutex::new(GraphicsPipelineServer::new(self.build_gfx_handler())));
+        let server: GfxServerHandle = Arc::new(Mutex::new(GraphicsPipelineServer::new(
+            self.build_gfx_handler(ctx),
+        )));
         let encoder = Encoding {
             server: server.clone(),
             frames: self.frames.clone(),

@@ -6,7 +6,7 @@
 use std::{collections::HashSet, sync::mpsc, thread};
 
 use anyhow::Context;
-use ironrdp_server::{KeyboardEvent, MouseEvent, RdpServerInputHandler};
+use ironrdp_server::{KeyboardEvent, MouseButton, MouseEvent, RdpServerInputHandler};
 use wayland_client::{
     Connection, Dispatch, QueueHandle,
     globals::{GlobalListContents, registry_queue_init},
@@ -22,6 +22,7 @@ const BTN_RIGHT: u32 = 0x111;
 const BTN_MIDDLE: u32 = 0x112;
 const BTN_SIDE: u32 = 0x113;
 const BTN_EXTRA: u32 = 0x114;
+const KEY_PAUSE: u32 = 119;
 // wl_pointer.axis
 const AXIS_VERTICAL: u32 = 0;
 const AXIS_HORIZONTAL: u32 = 1;
@@ -101,41 +102,78 @@ pub fn evdev_key(code: u8, extended: bool) -> Option<u32> {
     Some(k)
 }
 
-/// Translate one RDP mouse event.
-pub fn mouse_cmd(e: &MouseEvent) -> Option<Cmd> {
-    let button = |code, pressed| Some(Cmd::Button { code, pressed });
+fn evdev_button(b: MouseButton) -> Option<u32> {
+    Some(match b {
+        MouseButton::Left => BTN_LEFT,
+        MouseButton::Right => BTN_RIGHT,
+        MouseButton::Middle => BTN_MIDDLE,
+        MouseButton::X1 => BTN_SIDE,
+        MouseButton::X2 => BTN_EXTRA,
+        _ => return None,
+    })
+}
+
+/// Translate one RDP mouse event. A button event carries where it happened, so the
+/// pointer moves there first.
+pub fn mouse_cmds(e: &MouseEvent) -> Vec<Cmd> {
     match *e {
-        MouseEvent::Move { x, y } => Some(Cmd::MoveAbs {
+        MouseEvent::Move { x, y } => vec![Cmd::MoveAbs {
             x: f64::from(x),
             y: f64::from(y),
-        }),
-        MouseEvent::RelMove { x, y } => Some(Cmd::MoveRel {
+        }],
+        MouseEvent::RelMove { x, y } => vec![Cmd::MoveRel {
             dx: f64::from(x),
             dy: f64::from(y),
+        }],
+        MouseEvent::Button {
+            x,
+            y,
+            button,
+            pressed,
+        } => evdev_button(button).map_or_else(Vec::new, |code| {
+            vec![
+                Cmd::MoveAbs {
+                    x: f64::from(x),
+                    y: f64::from(y),
+                },
+                Cmd::Button { code, pressed },
+            ]
         }),
-        MouseEvent::LeftPressed => button(BTN_LEFT, true),
-        MouseEvent::LeftReleased => button(BTN_LEFT, false),
-        MouseEvent::RightPressed => button(BTN_RIGHT, true),
-        MouseEvent::RightReleased => button(BTN_RIGHT, false),
-        MouseEvent::MiddlePressed => button(BTN_MIDDLE, true),
-        MouseEvent::MiddleReleased => button(BTN_MIDDLE, false),
-        MouseEvent::Button4Pressed => button(BTN_SIDE, true),
-        MouseEvent::Button4Released => button(BTN_SIDE, false),
-        MouseEvent::Button5Pressed => button(BTN_EXTRA, true),
-        MouseEvent::Button5Released => button(BTN_EXTRA, false),
+        MouseEvent::ButtonRel {
+            x,
+            y,
+            button,
+            pressed,
+        } => evdev_button(button).map_or_else(Vec::new, |code| {
+            let mut v = Vec::with_capacity(2);
+            if x != 0 || y != 0 {
+                v.push(Cmd::MoveRel {
+                    dx: f64::from(x),
+                    dy: f64::from(y),
+                });
+            }
+            v.push(Cmd::Button { code, pressed });
+            v
+        }),
         // RDP: positive is away from the user (up); Wayland: positive scrolls down.
-        MouseEvent::VerticalScroll { value } => Some(Cmd::Axis {
+        MouseEvent::VerticalScroll { value } => vec![Cmd::Axis {
             axis: AXIS_VERTICAL,
             value: -f64::from(value) / WHEEL_UNITS_PER_AXIS_UNIT,
-        }),
-        MouseEvent::Scroll { y, .. } if y != 0 => Some(Cmd::Axis {
+        }],
+        // RDP and Wayland: positive is to the right.
+        MouseEvent::HorizontalScroll { value } => vec![Cmd::Axis {
+            axis: AXIS_HORIZONTAL,
+            value: f64::from(value) / WHEEL_UNITS_PER_AXIS_UNIT,
+        }],
+        MouseEvent::Scroll { y, .. } if y != 0 => vec![Cmd::Axis {
             axis: AXIS_VERTICAL,
             value: -f64::from(y) / WHEEL_UNITS_PER_AXIS_UNIT,
-        }),
-        MouseEvent::Scroll { x, .. } => Some(Cmd::Axis {
+        }],
+        MouseEvent::Scroll { x, .. } => vec![Cmd::Axis {
             axis: AXIS_HORIZONTAL,
             value: f64::from(x) / WHEEL_UNITS_PER_AXIS_UNIT,
-        }),
+        }],
+        _ => Vec::new(),
     }
 }
 
@@ -145,6 +183,9 @@ pub struct Forwarder {
     tx: mpsc::Sender<Cmd>,
     held_keys: HashSet<u32>,
     held_buttons: HashSet<u32>,
+    /// Pause arrives as an extended1 0x1D followed by a plain 0x45 (Num Lock's code):
+    /// the press or release state whose 0x45 is part of a Pause.
+    pause_tail: Option<bool>,
 }
 
 impl Forwarder {
@@ -153,6 +194,7 @@ impl Forwarder {
             tx,
             held_keys: HashSet::new(),
             held_buttons: HashSet::new(),
+            pause_tail: None,
         }
     }
 
@@ -187,9 +229,17 @@ impl Drop for Forwarder {
 
 impl RdpServerInputHandler for Forwarder {
     fn keyboard(&mut self, event: KeyboardEvent) {
-        let (code, extended, pressed) = match event {
-            KeyboardEvent::Pressed { code, extended } => (code, extended, true),
-            KeyboardEvent::Released { code, extended } => (code, extended, false),
+        let (code, extended, extended1, pressed) = match event {
+            KeyboardEvent::Pressed {
+                code,
+                extended,
+                extended1,
+            } => (code, extended, extended1, true),
+            KeyboardEvent::Released {
+                code,
+                extended,
+                extended1,
+            } => (code, extended, extended1, false),
             // The web client sends scan codes; Unicode input would need a keymap of our own.
             KeyboardEvent::UnicodePressed(_) | KeyboardEvent::UnicodeReleased(_) => {
                 tracing::debug!(?event, "ignoring Unicode key event");
@@ -198,6 +248,22 @@ impl RdpServerInputHandler for Forwarder {
             // Lock-key state sync: we cannot read KWin's lock state through fake_input.
             KeyboardEvent::Synchronize(_) => return,
         };
+        if extended1 {
+            match code {
+                0x1d => {
+                    self.pause_tail = Some(pressed);
+                    self.send(Cmd::Key {
+                        code: KEY_PAUSE,
+                        pressed,
+                    });
+                }
+                _ => tracing::debug!(code, "unmapped extended1 scan code"),
+            }
+            return;
+        }
+        if code == 0x45 && !extended && self.pause_tail.take() == Some(pressed) {
+            return;
+        }
         match evdev_key(code, extended) {
             Some(code) => self.send(Cmd::Key { code, pressed }),
             None => tracing::debug!(code, extended, "unmapped scan code"),
@@ -205,7 +271,7 @@ impl RdpServerInputHandler for Forwarder {
     }
 
     fn mouse(&mut self, event: MouseEvent) {
-        if let Some(c) = mouse_cmd(&event) {
+        for c in mouse_cmds(&event) {
             self.send(c);
         }
     }
@@ -337,15 +403,114 @@ mod tests {
     fn wheel_direction_and_scale() {
         // One notch up in RDP is one click of upward (negative) Wayland scroll.
         assert_eq!(
-            mouse_cmd(&MouseEvent::VerticalScroll { value: 120 }),
-            Some(Cmd::Axis {
+            mouse_cmds(&MouseEvent::VerticalScroll { value: 120 }),
+            [Cmd::Axis {
                 axis: AXIS_VERTICAL,
                 value: -15.0
-            })
+            }]
         );
         assert_eq!(
-            mouse_cmd(&MouseEvent::Move { x: 10, y: 20 }),
-            Some(Cmd::MoveAbs { x: 10.0, y: 20.0 })
+            mouse_cmds(&MouseEvent::HorizontalScroll { value: -120 }),
+            [Cmd::Axis {
+                axis: AXIS_HORIZONTAL,
+                value: -15.0
+            }]
+        );
+        assert_eq!(
+            mouse_cmds(&MouseEvent::Move { x: 10, y: 20 }),
+            [Cmd::MoveAbs { x: 10.0, y: 20.0 }]
+        );
+    }
+
+    #[test]
+    fn clicks_land_where_the_client_sent_them() {
+        assert_eq!(
+            mouse_cmds(&MouseEvent::Button {
+                x: 5,
+                y: 6,
+                button: MouseButton::Right,
+                pressed: true
+            }),
+            [
+                Cmd::MoveAbs { x: 5.0, y: 6.0 },
+                Cmd::Button {
+                    code: BTN_RIGHT,
+                    pressed: true
+                }
+            ]
+        );
+        assert_eq!(
+            mouse_cmds(&MouseEvent::ButtonRel {
+                x: 0,
+                y: 0,
+                button: MouseButton::X1,
+                pressed: false
+            }),
+            [Cmd::Button {
+                code: BTN_SIDE,
+                pressed: false
+            }]
+        );
+    }
+
+    #[test]
+    fn pause_is_one_key() {
+        let (tx, rx) = mpsc::channel();
+        let mut f = Forwarder::new(tx);
+        for pressed in [true, false] {
+            let (a, b) = if pressed {
+                (
+                    KeyboardEvent::Pressed {
+                        code: 0x1d,
+                        extended: false,
+                        extended1: true,
+                    },
+                    KeyboardEvent::Pressed {
+                        code: 0x45,
+                        extended: false,
+                        extended1: false,
+                    },
+                )
+            } else {
+                (
+                    KeyboardEvent::Released {
+                        code: 0x1d,
+                        extended: false,
+                        extended1: true,
+                    },
+                    KeyboardEvent::Released {
+                        code: 0x45,
+                        extended: false,
+                        extended1: false,
+                    },
+                )
+            };
+            f.keyboard(a);
+            f.keyboard(b);
+        }
+        // A Num Lock on its own still gets through.
+        f.keyboard(KeyboardEvent::Pressed {
+            code: 0x45,
+            extended: false,
+            extended1: false,
+        });
+        let cmds: Vec<_> = rx.try_iter().collect();
+        assert_eq!(
+            cmds,
+            [
+                Cmd::Key {
+                    code: KEY_PAUSE,
+                    pressed: true
+                },
+                Cmd::Key {
+                    code: KEY_PAUSE,
+                    pressed: false
+                },
+                Cmd::Key {
+                    code: 69,
+                    pressed: true
+                },
+            ]
         );
     }
 
@@ -377,28 +542,36 @@ mod tests {
         f.keyboard(KeyboardEvent::Pressed {
             code: 0x38,
             extended: false,
+            extended1: false,
         });
         f.keyboard(KeyboardEvent::Pressed {
             code: 0x1e,
             extended: false,
+            extended1: false,
         });
         f.keyboard(KeyboardEvent::Released {
             code: 0x1e,
             extended: false,
+            extended1: false,
         });
-        f.mouse(MouseEvent::LeftPressed);
+        f.mouse(MouseEvent::Button {
+            x: 1,
+            y: 2,
+            button: MouseButton::Left,
+            pressed: true,
+        });
         drop(f);
         let cmds: Vec<_> = rx.try_iter().collect();
-        assert_eq!(cmds.len(), 6, "{cmds:?}");
+        assert_eq!(cmds.len(), 7, "{cmds:?}");
         assert_eq!(
-            cmds[4],
+            cmds[5],
             Cmd::Key {
                 code: 56,
                 pressed: false
             }
         );
         assert_eq!(
-            cmds[5],
+            cmds[6],
             Cmd::Button {
                 code: BTN_LEFT,
                 pressed: false
