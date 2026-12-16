@@ -1,0 +1,243 @@
+menu "tinytime"
+
+    menu "Ethernet"
+        # Defaults match ESP-IDF's ESP32-P4 EMAC defaults (ESP32-P4-Function-EV-Board
+        # and boards that copy its IP101 wiring). The RMII data pins are fixed to
+        # those defaults in eth.c.
+
+        config TT_ETH_MDC_GPIO
+            int "SMI MDC GPIO"
+            default 31
+
+        config TT_ETH_MDIO_GPIO
+            int "SMI MDIO GPIO"
+            default 52
+
+        config TT_ETH_PHY_RST_GPIO
+            int "PHY reset GPIO (-1 for none)"
+            range -1 54
+            default 51
+
+        config TT_ETH_PHY_ADDR
+            int "PHY address (-1 to auto-detect)"
+            range -1 31
+            default 1
+
+        config TT_ETH_RMII_CLK_GPIO
+            int "RMII reference clock input GPIO"
+            default 50
+
+        config TT_HOSTNAME
+            string "Hostname"
+            default "tinytime"
+
+        comment "Untagged network (NTP, metrics)"
+
+        config TT_STATIC_IP
+            bool "Use a static IPv4 address instead of DHCP"
+            default y
+
+        if TT_STATIC_IP
+            config TT_STATIC_IP_ADDR
+                string "IPv4 address"
+                default "10.1.0.123"
+            config TT_STATIC_IP_NETMASK
+                string "Netmask"
+                default "255.255.0.0"
+            config TT_STATIC_IP_GW
+                string "Gateway"
+                default "10.1.0.1"
+            config TT_STATIC_IP_DNS
+                string "DNS server"
+                default "10.1.0.1"
+        endif
+
+        config TT_STATIC_IP6
+            string "Extra static IPv6 address (empty for none)"
+            default "fd2c:f4cb:63be:1::7b"
+            help
+                Added next to the SLAAC and link-local addresses.
+
+        config TT_STATIC_IP6_GW
+            string "IPv6 gateway (empty: routers from RAs only)"
+            default "fd2c:f4cb:63be:1::1"
+            help
+                An address on the untagged link, global or link-local. It
+                takes precedence over routers learned from Router
+                Advertisements, so off-link IPv6 clients get replies even
+                before the first RA arrives (which can take minutes after
+                boot if the router solicitations are lost).
+
+        comment "Tagged VLAN (PTP, NTP, metrics)"
+
+        config TT_VLAN_ID
+            int "802.1Q VLAN ID for PTP (0: no VLAN, PTP runs untagged)"
+            range 0 4094
+            default 2
+            help
+                With a VLAN ID set, tinytime runs a second IP interface on that
+                tagged VLAN, next to the untagged one, like eth0.2 on Linux.
+                PTP runs only on the VLAN. NTP and metrics answer on both.
+                Frames tagged with any other VLAN are dropped.
+
+        if TT_VLAN_ID != 0
+            config TT_VLAN_PCP
+                int "802.1Q priority (PCP) for frames sent on the VLAN"
+                range 0 7
+                default 0
+
+            config TT_VLAN_STATIC_IP
+                bool "Use a static IPv4 address on the VLAN instead of DHCP"
+                default y
+
+            if TT_VLAN_STATIC_IP
+                config TT_VLAN_IP_ADDR
+                    string "VLAN IPv4 address"
+                    default "10.2.0.123"
+                config TT_VLAN_IP_NETMASK
+                    string "VLAN netmask"
+                    default "255.255.0.0"
+                config TT_VLAN_IP_GW
+                    string "VLAN gateway (empty for none)"
+                    default "10.2.0.1"
+                    help
+                        Replies from the VLAN address leave through the VLAN
+                        (source routing), so off-subnet clients of that
+                        address need this gateway. The default route stays on
+                        the untagged interface.
+            endif
+
+            config TT_VLAN_STATIC_IP6
+                string "Extra static IPv6 address on the VLAN (empty for none)"
+                default "fd2c:f4cb:63be:2::7b"
+
+            config TT_VLAN_IP6_GW
+                string "VLAN IPv6 gateway (empty: routers from RAs only)"
+                default "fd2c:f4cb:63be:2::1"
+                help
+                    As for IPv4, replies from a VLAN address to off-link
+                    clients leave through the VLAN (source routing) and use
+                    this gateway. Takes precedence over routers from RAs.
+        endif
+    endmenu
+
+    menu "GPS"
+        # The u-blox receiver is read over its I2C (DDC) port. On the Waveshare
+        # ESP32-P4-WIFI6-POE-ETH the Pi header's UART pins (8/10) are GPIO37/38,
+        # which are hardwired to the CH343 console, so a HAT's UART is unusable.
+        # The Pi header's I2C pins (3/5) are GPIO7/8, shared with the ES8311
+        # codec at 0x18.
+
+        config TT_GPS_I2C_PORT
+            int "I2C port"
+            range 0 1
+            default 0
+
+        config TT_GPS_I2C_SDA_GPIO
+            int "I2C SDA GPIO"
+            default 7
+
+        config TT_GPS_I2C_SCL_GPIO
+            int "I2C SCL GPIO"
+            default 8
+
+        config TT_GPS_I2C_ADDR
+            hex "Receiver I2C address"
+            default 0x42
+
+        config TT_GPS_I2C_HZ
+            int "I2C clock (Hz)"
+            default 400000
+
+        config TT_GPS_DISABLE_UART
+            bool "Turn off the receiver's UART1 (in and out) at startup"
+            default y
+            help
+                Sends UBX-CFG-PRT (RAM only, not saved) so the receiver ignores
+                whatever the host drives onto its RX pin and stops driving its TX
+                pin. Needed when the receiver's UART shares lines with the console,
+                as on the Waveshare ESP32-P4-WIFI6-POE-ETH Pi header.
+
+        config TT_GPS_PPS_GPIO
+            int "PPS input GPIO"
+            default 22
+
+        config TT_PHC_PPS_GPIO
+            int "PTP clock PPS loopback GPIO"
+            default 23
+            help
+                The EMAC drives its own PPS output (the PTP clock's second
+                rollover) on this pin, and the capture timer reads it back to
+                compare it with the GPS PPS. Must be a free pin with nothing
+                driving it. It is also a test point for a scope.
+    endmenu
+
+    menu "Timing"
+        config TT_UTC_TAI_OFFSET
+            int "TAI - UTC offset in seconds"
+            default 37
+            help
+                The PTP clock runs on TAI. This offset converts between TAI and UTC
+                for NTP and for PTP announce messages. 37 has been correct since
+                2017-01-01. Leap second handling is not implemented yet.
+
+        config TT_PPS_EDGE_OFFSET_NS
+            int "PPS edge correction (ns)"
+            default 0
+            help
+                Added to every captured PPS timestamp to compensate for cable and
+                receiver delay. Positive if the edge arrives late.
+
+        config TT_PPS_QERR_SIGN
+            int "Sign of the qErr sawtooth correction (-1, 0 off, 1)"
+            range -1 1
+            default -1
+            help
+                The receiver's UBX-TIM-TP qErr, scaled to ns and multiplied by
+                this, is added to each PPS offset. -1 treats qErr as the edge's
+                lateness against the ideal second. u-blox doesn't document the
+                sign clearly: compare the PPS and PPS_raw sources on /status
+                (or tinytime_offset_stddev_seconds and
+                tinytime_offset_raw_stddev_seconds); the correction should make
+                PPS the steadier one.
+
+        config TT_STEP_THRESHOLD_NS
+            int "Step the clock if the offset is larger than this (ns)"
+            default 1000000
+
+        config TT_LOCK_THRESHOLD_NS
+            int "Report locked when the offset stays within this (ns)"
+            default 1000
+
+        config TT_LOCK_COUNT
+            int "Consecutive in-threshold samples needed to report locked"
+            default 8
+
+        config TT_SERVO_KP_MILLI
+            int "PI servo proportional gain, x1000"
+            default 700
+
+        config TT_SERVO_KI_MILLI
+            int "PI servo integral gain, x1000"
+            default 300
+
+        config TT_SERVO_MAX_PPB
+            int "Largest frequency correction (ppb)"
+            default 500000
+    endmenu
+
+    menu "Services"
+        config TT_NTP_ENABLE
+            bool "NTP server"
+            default y
+
+        config TT_PTP_ENABLE
+            bool "PTP grandmaster (ptpd, Layer 2 transport)"
+            default y
+
+        config TT_METRICS_PORT
+            int "HTTP port for Prometheus /metrics"
+            default 80
+    endmenu
+
+endmenu

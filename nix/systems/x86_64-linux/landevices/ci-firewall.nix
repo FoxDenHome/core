@@ -29,7 +29,7 @@ let
       ];
       ports = [ 80 ];
     }
-    # The deploy job of FoxDen/tinytime pushes firmware over HTTP (tools/ota.py)
+    # The deploy job of tinytime.yml pushes firmware over HTTP (tinytime/tools/ota.py)
     {
       name = "tinytime";
       comment = "ci-deploy-tinytime";

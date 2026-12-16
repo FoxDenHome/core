@@ -162,7 +162,7 @@ in
       # Default interface options
       #
       clock_type              OC
-      # tinytime's grandmaster (FoxDen/tinytime) only speaks Layer 2, on VLAN 2
+      # tinytime's grandmaster (tinytime/) only speaks Layer 2, on VLAN 2
       network_transport       L2
       delay_mechanism         E2E
       time_stamping           hardware

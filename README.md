@@ -49,7 +49,7 @@ The gateway, a UniFi Dream Machine Pro Max (`unifi`), is configured from nix by 
 
 ## Continuous deployment
 
-Merging to `main` deploys. Two workflows do it:
+Merging to `main` deploys. Three workflows do it:
 
 - `deploy.yml`: NixOS hosts, on changes to `nix/` or the sources nix builds (`vpn/`, `packetfox/`, `foxingress/`, `foxmail/`, `foxrun/`, `netplay/`, `tapemgr/`, `backupmgr/`, `uds-proxy/`, `gitbackup/`, `nvfw-mirror/`, `oauth-jit-radius/`, `superfan/`, `fadumper/`, `e621dumper/`). Each host pulls `main` and runs `nixos-rebuild switch`.
 - `apply.yml`: public DNS, the CDN and the UniFi gateway, on changes to `nix/`, `dns/`, `cdn/`, `unifi/` or the apps the console runs (`foxingress/`, `foxmail/`, `dashboard/`, `ntpd/`) (and by hand from the Actions tab). It runs these in order and stops at the first failure:
@@ -58,6 +58,7 @@ Merging to `main` deploys. Two workflows do it:
   3. `unifi/unifi.py apply --yes`.
 
   Both reconcilers run on every push the workflow matches. They're idempotent, so this is a no-op where nothing changed. Runs are queued and never cancelled.
+- `tinytime.yml`: tinytime's firmware, on changes to `tinytime/`. It builds the image with `TT_OTA_PASSWORD` and flashes it over OTA.
 
 ### Setup
 
@@ -72,6 +73,7 @@ Repository secrets (Settings → Actions → Secrets). Workflows on any branch p
 | `UNIFI_USERNAME`, `UNIFI_PASSWORD` | unifi | a local admin of the console (not a UI.com account) |
 | `SOPS_AGE_KEY` | unifi | age identity (`AGE-SECRET-KEY-…`) that decrypts `unifi/secrets/` (the `ci_foxden_core_apply` recipient in `.sops.yaml`) |
 | `UNIFI_SSH_KEY` | unifi | private SSH key for root on the console (the `apps` section) |
+| `TT_OTA_PASSWORD` | tinytime | the password tinytime's firmware takes OTA updates with (`tinytime/README.md`). Compiled into the image `tinytime.yml` flashes on `main`, so changing it here changes the device's password at the next deploy. |
 
 `OVH_ENDPOINT` is a variable rather than a secret and defaults to `ovh-us`.
 

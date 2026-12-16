@@ -1,0 +1,20 @@
+# PlatformIO / ESP-IDF build output
+.pio/
+build/
+managed_components/
+dependencies.lock
+
+# Generated per-env configs; sdkconfig.defaults* are the source of truth
+sdkconfig
+sdkconfig.*
+!sdkconfig.defaults
+!sdkconfig.defaults.*
+
+# Editor and tooling
+.vscode/
+.idea/
+.cache/
+.clangd
+compile_commands.json
+*.swp
+*~

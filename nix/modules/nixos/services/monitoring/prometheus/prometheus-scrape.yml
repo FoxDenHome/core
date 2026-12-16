@@ -3,7 +3,7 @@ scrape_configs:
     static_configs:
       - targets: ['bengalfox.foxden.network:9100', 'islandfox.foxden.network:9100', 'icefox.foxden.network:9100']
 
-  # GPS time server, ESP32 firmware (FoxDen/tinytime) with its own /metrics
+  # GPS time server, ESP32 firmware (tinytime/) with its own /metrics
   - job_name: tinytime
     static_configs:
       - targets: ['tinytime.foxden.network:80']

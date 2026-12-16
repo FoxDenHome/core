@@ -1,0 +1,93 @@
+# Builds tinytime/ (ESP32-P4 firmware) and, on main, flashes it over OTA.
+name: tinytime
+
+on:
+  pull_request:
+    paths:
+      - '.forgejo/workflows/tinytime.yml'
+      - 'tinytime/**'
+      - '!tinytime/README.md'
+  push:
+    branches:
+      - main
+    paths:
+      - '.forgejo/workflows/tinytime.yml'
+      - 'tinytime/**'
+      - '!tinytime/README.md'
+  workflow_dispatch:
+
+concurrency:
+  cancel-in-progress: true
+  group: tinytime-${{ github.ref }}
+
+env:
+  # tinytime's VLAN 2 address. ci-firewall.nix (landevices) lets the runners
+  # reach its port 80.
+  TARGET: 10.2.0.123
+  PLATFORMIO_VERSION: 6.2.0
+  # Its packages, platforms and download cache are cached between runs. penv
+  # (PlatformIO's and ESP-IDF's Python venvs) is not: venvs point at the
+  # interpreter uvx installed outside the cache, and a restored ESP-IDF venv
+  # failed with "No module named idf_component_manager.prepare_components".
+  PLATFORMIO_CORE_DIR: /home/runner/cache/platformio
+
+jobs:
+  build:
+    runs-on: ubuntu-26.04
+    strategy:
+      fail-fast: false
+      matrix:
+        env: [p4]
+    defaults:
+      run:
+        working-directory: tinytime
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@v7
+      - id: cache
+        uses: https://data.forgejo.org/actions/cache/restore@v6
+        with:
+          path: |
+            /home/runner/cache/platformio/packages
+            /home/runner/cache/platformio/platforms
+            /home/runner/cache/platformio/.cache
+          key: platformio-v2-${{ matrix.env }}-${{ hashFiles('tinytime/platformio.ini') }}
+      - name: Build
+        # uv comes pre-installed in the runner image
+        run: uvx --from "platformio==$PLATFORMIO_VERSION" pio run -e ${{ matrix.env }}
+      - uses: https://data.forgejo.org/actions/cache/save@v6
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            /home/runner/cache/platformio/packages
+            /home/runner/cache/platformio/platforms
+            /home/runner/cache/platformio/.cache
+          key: platformio-v2-${{ matrix.env }}-${{ hashFiles('tinytime/platformio.ini') }}
+
+  deploy:
+    needs: build
+    if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-26.04
+    defaults:
+      run:
+        working-directory: tinytime
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@v7
+      - uses: https://data.forgejo.org/actions/cache/restore@v6
+        with:
+          path: |
+            /home/runner/cache/platformio/packages
+            /home/runner/cache/platformio/platforms
+            /home/runner/cache/platformio/.cache
+          key: platformio-v2-p4-${{ hashFiles('tinytime/platformio.ini') }}
+      # Built again rather than passed from the build job, so the image with
+      # the OTA password baked in never leaves this job
+      - name: Build with the OTA password
+        env:
+          TT_OTA_PASSWORD: ${{ secrets.TT_OTA_PASSWORD }}
+        run: uvx --from "platformio==$PLATFORMIO_VERSION" pio run -e p4
+      - name: Flash over OTA
+        env:
+          TT_OTA_PASSWORD: ${{ secrets.TT_OTA_PASSWORD }}
+        # Waits until /metrics reports the new version. A new image that dies
+        # before it is marked valid rolls back, which fails this step.
+        run: python3 tools/ota.py "$TARGET" .pio/build/p4/firmware.bin --timeout 300

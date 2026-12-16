@@ -26,6 +26,7 @@ Monorepo controlling the FoxDen homelab. Four independent subprojects, all drive
 - `fadumper/`, `e621dumper/` — the archivers (TypeScript) behind bengalfox's furchival (`bengalfox/furchival.nix`): each fetches new posts into OpenSearch, downloads the files and serves an API. Packaged into nix as `nix/packages/fadumper` and `nix/packages/e621dumper` with `buildNpmPackage`, its dependencies straight from `package-lock.json`.
 - `dotfiles/` — doridian's dotfiles (fish config and functions, git, ssh, tmux, screen, wezterm, terraform). Packaged as `nix/packages/foxden-dotfiles` and linked into `/home/doridian` by home-manager on every host (`nix/modules/nixos/users/doridian.nix`); workstations get the endpoint gitconfig (`foxDen.dotfiles.endpoint`). On servers doridian comes from Kanidm, so the module declares a disabled `users.users.doridian` that only feeds home-manager the uid and home.
 - `packetfox/` — PacketFox (`pfox`, https://pfox.foxden.network): captures on UniFi APs and NixOS hosts (`pfox-agent`) at once and follows packets across them, in a Wireshark-like UI backed by `sharkd` (its RouterOS source captured on the MikroTik routers, which are gone). See `packetfox/README.md`. Packaged into nix as `nix/packages/packetfox`.
+- `tinytime/` — tinytime (C, ESP-IDF via PlatformIO), the firmware of the GPS-disciplined NTP server and PTP grandmaster (ESP32-P4, `tinytime.foxden.network`, 10.2.0.123) that the LAN's clocks and `ntpd/` follow. Not built by nix: `.forgejo/workflows/tinytime.yml` builds it and, on `main`, flashes it over OTA (`tinytime/tools/ota.py`, secret `TT_OTA_PASSWORD`; the runners reach it through `ci-deploy-tinytime` in `landevices/ci-firewall.nix`), so **merging a change to `tinytime/` reflashes the device**. See `tinytime/README.md`.
 
 ## Commands
 
@@ -80,6 +81,9 @@ npm ci && npm run lint && npm run build
 
 # PacketFox (run from packetfox/)
 make test       # go vet + go test; SHARKD=<path> adds the sharkd end-to-end test
+
+# tinytime (run from tinytime/; uvx comes with uv)
+uvx --from platformio pio run -e p4               # build; TT_OTA_PASSWORD=... tools/ota.py 10.2.0.123 flashes it
 
 ./update-all.sh   # flake update + factorio mod list
 ```

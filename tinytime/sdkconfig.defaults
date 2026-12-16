@@ -1,0 +1,59 @@
+CONFIG_IDF_TARGET="esp32p4"
+
+# 32 MB on the Waveshare board; 16 MB avoids 4-byte addressing and is plenty
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+
+# Two OTA slots, rollback if a new image dies before it is marked valid
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+
+CONFIG_FREERTOS_HZ=1000
+
+# -O2, and the Ethernet driver and lwIP in IRAM: shorter, steadier NTP receive
+# path (no flash cache misses on the way to the NTP task)
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
+CONFIG_ETH_IRAM_OPTIMIZATION=y
+CONFIG_LWIP_IRAM_OPTIMIZATION=y
+CONFIG_LWIP_EXTRA_IRAM_OPTIMIZATION=y
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=6144
+
+# Ethernet: internal EMAC, raw L2 frames for ptpd
+CONFIG_ETH_USE_ESP32_EMAC=y
+CONFIG_ESP_NETIF_L2_TAP=y
+CONFIG_LWIP_IPV6=y
+CONFIG_LWIP_IPV6_AUTOCONFIG=y
+# Static IPv6 gateway per interface and source routing, both in eth.c
+CONFIG_LWIP_HOOK_ND6_GET_GW_CUSTOM=y
+CONFIG_LWIP_HOOK_IP6_ROUTE_CUSTOM=y
+# Socket budget. The board runs nothing but tinytime and the ESP32-P4 has 768 KiB
+# of internal SRAM, so size lwIP for the worst case instead of IDF's defaults:
+#   NTP   up to 10 UDP: a wildcard per family plus one per address, 1 IPv4 and
+#         LWIP_IPV6_NUM_ADDRESSES (3) IPv6 on each of the 2 interfaces (ntp_server.c)
+#   PTP   3 (ptpd: tx, event, info)
+#   HTTP  3 internal (listener, control) + max_open_sockets (metrics.c, 24)
+# = 40. When this ran out, NTP held its sockets and the HTTP server's accept()
+# failed: its backlog filled and new connections timed out.
+# lwIP's fds are the top LWIP_MAX_SOCKETS of FD_SETSIZE (64). The 16 below them
+# are for every other VFS fd: stdio, and ptpd's L2 TAP, AF_PACKET and clock fds.
+# IDF refuses to build with fewer than 6.
+CONFIG_LWIP_MAX_SOCKETS=48
+CONFIG_LWIP_MAX_UDP_PCBS=32
+CONFIG_LWIP_MAX_ACTIVE_TCP=64
+CONFIG_LWIP_TCP_ACCEPTMBOX_SIZE=16
+
+# ptpd: announce as a GPS-locked grandmaster.
+# clockClass 6 = locked to a primary reference, accuracy 35 = within 1 us,
+# timeSource 32 = GPS. priority1 128 is lower priority than ntpi (120).
+CONFIG_NETUTILS_PTPD=y
+CONFIG_NETUTILS_PTPD_DOMAIN=0
+CONFIG_NETUTILS_PTPD_PRIORITY1=128
+CONFIG_NETUTILS_PTPD_PRIORITY2=128
+CONFIG_NETUTILS_PTPD_CLASS=6
+CONFIG_NETUTILS_PTPD_ACCURACY=35
+CONFIG_NETUTILS_PTPD_CLOCKSOURCE=32
+CONFIG_NETUTILS_PTPD_SYNC_INTERVAL_MSEC=1000
+CONFIG_NETUTILS_PTPD_ANNOUNCE_INTERVAL_MSEC=2000
+CONFIG_NETUTILS_PTPD_DELAYRESP_INTERVAL=0
+
+CONFIG_HTTPD_MAX_REQ_HDR_LEN=1024
