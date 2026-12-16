@@ -45,6 +45,9 @@ in
             Group = "spaceage-api";
 
             EnvironmentFile = config.lib.foxDen.sops.mkIfAvailable config.sops.secrets.spaceage-api.path;
+            # Rendered TTS MP3s (espeak and lame come with the package)
+            CacheDirectory = "spaceage-api";
+            Environment = [ "TTS_DIR=%C/spaceage-api" ];
 
             Type = "exec";
             ExecStartPre = "${pkgs.space_age_api}/bin/space_age_api migrate";

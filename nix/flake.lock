@@ -519,7 +519,6 @@
         "sops-nix": "sops-nix",
         "spaceage-api": "spaceage-api",
         "spaceage-starlord": "spaceage-starlord",
-        "spaceage-tts": "spaceage-tts",
         "spaceage-website": "spaceage-website",
         "systems": "systems",
         "uv2nix": "uv2nix"
@@ -601,17 +600,17 @@
         ]
       },
       "locked": {
-        "lastModified": 1797294740,
-        "narHash": "sha256-/MTIyHRd96HNDTpP4Z2+Ds7CzgPwCtfbkOw6MobU5ew=",
+        "lastModified": 1797402389,
+        "narHash": "sha256-B1LyagrolkTWPZ79ZBvFy0QV3trp7KektEFyEAwhWe8=",
         "ref": "refs/heads/main",
-        "rev": "e7ecd03a0dd6d681a066f11c566747974cb35043",
-        "revCount": 483,
+        "rev": "bbfbbfb461de22c8c11b26c50c670b5f72c52749",
+        "revCount": 484,
         "type": "git",
-        "url": "https://git.foxden.network/SpaceAge/space_age_api"
+        "url": "https://git.foxden.network/SpaceAge/API"
       },
       "original": {
         "type": "git",
-        "url": "https://git.foxden.network/SpaceAge/space_age_api"
+        "url": "https://git.foxden.network/SpaceAge/API"
       }
     },
     "spaceage-starlord": {
@@ -644,29 +643,6 @@
       "original": {
         "type": "git",
         "url": "https://git.foxden.network/SpaceAge/StarLord"
-      }
-    },
-    "spaceage-tts": {
-      "inputs": {
-        "flake-utils": [
-          "flake-utils"
-        ],
-        "nixpkgs": [
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1797294698,
-        "narHash": "sha256-M1coLNqoVLxeMZY5Icr4GKMtM5a++0oquTBfgkqmQ6E=",
-        "ref": "refs/heads/main",
-        "rev": "cbc9108cd6e6e6490df6eeb1643f42e8532961b4",
-        "revCount": 483,
-        "type": "git",
-        "url": "https://git.foxden.network/SpaceAge/TTS"
-      },
-      "original": {
-        "type": "git",
-        "url": "https://git.foxden.network/SpaceAge/TTS"
       }
     },
     "spaceage-website": {

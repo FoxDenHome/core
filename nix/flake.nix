@@ -99,7 +99,7 @@
     };
 
     spaceage-api = {
-      url = "git+https://git.foxden.network/SpaceAge/space_age_api";
+      url = "git+https://git.foxden.network/SpaceAge/API";
       inputs = {
         nixpkgs.follows = "nixpkgs";
         flake-utils.follows = "flake-utils";
@@ -113,13 +113,6 @@
         pyproject-nix.follows = "pyproject-nix";
         uv2nix.follows = "uv2nix";
         pyproject-build-systems.follows = "pyproject-build-systems";
-      };
-    };
-    spaceage-tts = {
-      url = "git+https://git.foxden.network/SpaceAge/TTS";
-      inputs = {
-        nixpkgs.follows = "nixpkgs";
-        flake-utils.follows = "flake-utils";
       };
     };
     spaceage-website = {

@@ -34,14 +34,6 @@ in
         hsts = "preload";
       };
     };
-    spaceage-tts = {
-      enable = true;
-      host = "spaceage-tts";
-      tls = {
-        enable = true;
-        hsts = "preload";
-      };
-    };
     spaceage-gmod = {
       enable = true;
       host = "spaceage-gmod";
@@ -111,19 +103,6 @@ in
       addresses = [
         "10.2.11.33/16"
         "fd2c:f4cb:63be:2::b21/64"
-      ];
-    };
-    spaceage-tts = mkVlanHost 2 {
-      dns = {
-        fqdns = [
-          "spaceage-tts.doridian.net"
-        ];
-        dynDns = true;
-      };
-      webservice.enable = true;
-      addresses = [
-        "10.2.11.34/16"
-        "fd2c:f4cb:63be:2::b22/64"
       ];
     };
     spaceage-website = mkVlanHost 2 {
