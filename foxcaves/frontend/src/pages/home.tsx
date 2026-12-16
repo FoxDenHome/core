@@ -66,19 +66,18 @@ export const HomePage: React.FC = () => {
             <p>foxCaves is a platform to upload your files and share them with friends as well create links.</p>
             <h2>Useful links</h2>
             <p>
-                Pre-made ShareX configurations:{' '}
-                <a href="https://git.foxden.network/foxCaves/sharex" rel="noreferrer" target="_blank">
-                    https://git.foxden.network/foxCaves/sharex
-                </a>
-                <br />
                 API documentation in OpenAPI format:{' '}
                 <a href={`${config.urls.app}/api/v1/openapi.json`} rel="noreferrer" target="_blank">
                     {config.urls.app}/api/v1/openapi.json
                 </a>
                 <br />
                 Source code:{' '}
-                <a href="https://git.foxden.network/foxCaves/foxCaves" rel="noreferrer" target="_blank">
-                    https://git.foxden.network/foxCaves/foxCaves
+                <a
+                    href="https://git.foxden.network/FoxDen/core/src/branch/main/foxcaves"
+                    rel="noreferrer"
+                    target="_blank"
+                >
+                    https://git.foxden.network/FoxDen/core/src/branch/main/foxcaves
                 </a>
             </p>
             <h2>Legal</h2>
