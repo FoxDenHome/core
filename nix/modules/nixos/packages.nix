@@ -70,6 +70,15 @@ let
             "test_search_added_in_last_month_timezone_behind"
           ];
         });
+        # Qt 6.12's QList::append has more overloads, so `{ ..., {} }` (the {} could
+        # be a QString or a QList) no longer picks one. Name the type instead.
+        openterface-qt = prev.openterface-qt.overrideAttrs (old: {
+          postPatch = (old.postPatch or "") + ''
+            substituteInPlace video/firmware/FirmwareNetworkClient.cpp \
+              --replace-fail 'candidates.append({ QStringLiteral("0"), parts[0], {} });' \
+                'candidates.append(Candidate{ QStringLiteral("0"), parts[0], QString() });'
+          '';
+        });
         pythonPackagesExtensions = prev.pythonPackagesExtensions ++ [
           (pyFinal: pyPrev: {
             # Only the TypeError wording differs ("Expected str, got int" vs "must be str")

@@ -15,12 +15,37 @@ let
   gcRootsDir = "/nix/var/nix/gcroots/nix-cache";
   harmoniaBind = "127.0.0.1:5000";
 
+  # Where the builder records how each revision went, served at /build-status/
+  # for nix-cache.yml: <rev>/<target>.status (building, ok or failed) and
+  # <rev>/<target>.log (the nix build output, then the full log of every
+  # derivation whose builder failed).
+  statusDir = "/var/lib/nix-cache-build/status";
+
   # Builds every host's toplevel at the newest commit of the flake, so the
   # store (and with it harmonia) holds their closures. Loops until the
   # commit it built is still the newest one, since a start while it runs is
   # a no-op and would otherwise miss a commit.
   buildScript = ''
     set -uo pipefail
+    umask 022
+
+    # Writes the file whole, so a reader never sees half of it
+    put() {
+      cat > "$1.tmp" && mv -f "$1.tmp" "$1"
+    }
+
+    # The derivations whose own builder failed (not those that only had a
+    # failed dependency), from nix build's output
+    failedDrvs() {
+      sed 's/\x1b\[[0-9;]*[A-Za-z]//g' "$1" \
+        | grep -A1 -E "Cannot build '/nix/store/[^']+\.drv'" \
+        | grep -B1 'Reason: builder failed' \
+        | sed -nE "s|.*Cannot build '(/nix/store/[^']+\.drv)'.*|\1|p"
+      sed -nE "s|.*builder for '(/nix/store/[^']+\.drv)' failed.*|\1|p" "$1"
+    }
+
+    # Old revisions' status is of no use to anyone
+    find ${statusDir} -mindepth 1 -maxdepth 1 -mtime +14 -exec rm -rf {} +
 
     built=""
     failed=0
@@ -35,13 +60,27 @@ let
       fi
 
       echo "Building revision $rev"
+      revDir="${statusDir}/$rev"
+      mkdir -p "$revDir"
       failed=0
       for target in ${lib.escapeShellArgs svcConfig.targets}; do
         echo "Building $target"
-        if ! nix build --keep-going --out-link "${gcRootsDir}/$target" \
-          ${lib.escapeShellArg svcConfig.flake}"&rev=$rev#nixosConfigurations.$target.config.system.build.toplevel"; then
+        log="$revDir/$target.log"
+        echo building | put "$revDir/$target.status"
+        if nix build --keep-going --out-link "${gcRootsDir}/$target" \
+          ${lib.escapeShellArg svcConfig.flake}"&rev=$rev#nixosConfigurations.$target.config.system.build.toplevel" \
+          2>&1 | tee "$log.tmp"; then
+          mv -f "$log.tmp" "$log"
+          echo ok | put "$revDir/$target.status"
+        else
           echo "Building $target failed" >&2
           failed=1
+          for drv in $(failedDrvs "$log.tmp" | sort -u); do
+            printf '\n===== Log of %s (last 500 lines) =====\n' "$drv" >> "$log.tmp"
+            nix log "$drv" 2>&1 | sed 's/\x1b\[[0-9;]*[A-Za-z]//g' | tail -n 500 >> "$log.tmp"
+          done
+          mv -f "$log.tmp" "$log"
+          echo failed | put "$revDir/$target.status"
         fi
       done
       built="$rev"
@@ -111,6 +150,16 @@ in
         (services.http.make {
           inherit svcConfig pkgs config;
           name = "http-nix-cache";
+          extraConfig =
+            { ... }:
+            ''
+              location /build-status/ {
+                alias /build-status/;
+                default_type text/plain;
+                types { }
+                charset utf-8;
+              }
+            '';
           target = "proxy_pass http://${harmoniaBind};";
         }).config
         (services.make {
@@ -199,6 +248,11 @@ in
 
           systemd.tmpfiles.rules = [
             "d ${gcRootsDir} 0755 nix-cache-build nix-cache-build"
+            "d ${statusDir} 0755 nix-cache-build nix-cache-build"
+          ];
+
+          systemd.services.http-nix-cache.serviceConfig.BindReadOnlyPaths = [
+            "${statusDir}:/build-status"
           ];
 
           systemd.services.nix-cache-build = {
@@ -220,6 +274,7 @@ in
               User = "nix-cache-build";
               Group = "nix-cache-build";
               CacheDirectory = "nix-cache-build";
+              StateDirectory = "nix-cache-build";
               Environment = [ "HOME=%C/nix-cache-build" ];
               Nice = 10;
               # Oneshot; the timer and the next deploy retry it

@@ -5,7 +5,10 @@
 # only watches, it triggers nothing.
 #
 # A toplevel is built last, so once its narinfo is served its whole closure
-# is in the cache. If the cache fails to build a host, this times out.
+# is in the cache. If the cache fails to build a host, it says so under
+# /build-status/<rev>/ and this fails, printing the build's log (with the full
+# log of each derivation that failed). If the cache never gets to this commit
+# (a newer one came first), this times out.
 name: Nix cache
 
 on:
@@ -141,14 +144,44 @@ jobs:
           ' > targets.txt
           cat targets.txt
       - name: Wait for the cache to serve them
+        shell: bash
         run: |
           url="$(sed -n 's/^url=//p' targets.txt)"
-          grep -v '^url=' targets.txt | while IFS='=' read -r target path; do
-            hash="$(basename "$path" | cut -c1-32)"
-            echo "Waiting for $target ($path)"
-            # Errors count as "not yet": the cache may be busy or not reachable yet
-            until curl -fsS --max-time 10 -o /dev/null "$url/$hash.narinfo" 2>/dev/null; do
-              sleep 30
+          rev='${{ github.sha }}'
+          mapfile -t pending < <(grep -v '^url=' targets.txt)
+          failed=()
+          while [ "${#pending[@]}" -gt 0 ]; do
+            waiting=()
+            for entry in "${pending[@]}"; do
+              target="${entry%%=*}"
+              path="${entry#*=}"
+              hash="$(basename "$path" | cut -c1-32)"
+              # Errors count as "not yet": the cache may be busy or not reachable yet
+              if curl -fsS --max-time 10 -o /dev/null "$url/$hash.narinfo" 2>/dev/null; then
+                echo "$target is cached"
+                continue
+              fi
+              status="$(curl -fsS --max-time 10 "$url/build-status/$rev/$target.status" 2>/dev/null || true)"
+              if [ "$status" = failed ]; then
+                echo "::error::The cache failed to build $target ($path)"
+                curl -fsS --max-time 60 -o "$target.log" "$url/build-status/$rev/$target.log" \
+                  || echo "(could not fetch the log)" > "$target.log"
+                echo "::group::Build log of $target"
+                cat "$target.log"
+                echo "::endgroup::"
+                # The derivations whose own build failed, outside the group so they show without unfolding it
+                sed -n 's/^===== Log of \(.*\) (last [0-9]* lines) =====$/::error::Failed: \1/p' "$target.log"
+                failed+=("$target")
+                continue
+              fi
+              waiting+=("$entry")
             done
-            echo "$target is cached"
+            pending=("${waiting[@]}")
+            if [ "${#pending[@]}" -gt 0 ]; then
+              sleep 30
+            fi
           done
+          if [ "${#failed[@]}" -gt 0 ]; then
+            echo "::error::The cache failed to build: ${failed[*]}"
+            exit 1
+          fi
