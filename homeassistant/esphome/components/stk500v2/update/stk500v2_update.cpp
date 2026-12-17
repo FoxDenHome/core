@@ -82,13 +82,17 @@ void Stk500v2Update::dump_config() {
 }
 
 void Stk500v2Update::loop() {
-  const uint32_t now = millis();
   uint8_t c;
 
+  // millis() only after reading: handling a reply sends the next request,
+  // which sets sent_at_, and with an older now the unsigned now - sent_at_
+  // wraps around and times the request out at once (a page frame keeps the
+  // UART busy for milliseconds, so that hit nearly every page)
   if (!this->is_flashing()) {
     while (this->available() && this->read_byte(&c)) {
       this->read_line_byte_(c);
     }
+    const uint32_t now = millis();
     if (this->phase_ == Phase::QUERY && now - this->phase_start_ > QUERY_TIMEOUT_MS) {
       this->query_timeout_();
     }
@@ -101,6 +105,7 @@ void Stk500v2Update::loop() {
       return;
     }
   }
+  const uint32_t now = millis();
 
   switch (this->phase_) {
     case Phase::ENTER:
@@ -117,6 +122,10 @@ void Stk500v2Update::loop() {
       if (now - this->phase_start_ > SYNC_TIMEOUT_MS) {
         this->fail_attempt_("the bootloader didn't answer");
       } else if (!this->waiting_ || now - this->sent_at_ >= SYNC_INTERVAL_MS) {
+        // Always as sequence 1: the Mega's bootloader takes only 1 or the
+        // number after its last reply, so a repeat with 2, 3, ... after a
+        // sign-on it missed while starting would be ignored
+        this->seq_ = 0;
         const uint8_t sign_on[] = {CMD_SIGN_ON};
         this->send_(sign_on, sizeof(sign_on));
       }
