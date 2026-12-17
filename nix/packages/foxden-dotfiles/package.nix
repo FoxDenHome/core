@@ -11,7 +11,6 @@ pkgs.stdenvNoCC.mkDerivation {
       ../../../dotfiles/config.fish
       ../../../dotfiles/fish.conf.d
       ../../../dotfiles/bin
-      ../../../dotfiles/aux
       ../../../dotfiles/user
     ];
   };
