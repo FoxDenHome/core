@@ -1,0 +1,27 @@
+# PlatformIO / ESP-IDF build output
+.pio/
+build/
+managed_components/
+dependencies.lock
+
+# Written into the project by the USB host component at build time
+/usb_hal_isr.lf
+
+# Generated per-env configs; sdkconfig.defaults* are the source of truth
+sdkconfig
+sdkconfig.*
+!sdkconfig.defaults
+!sdkconfig.defaults.*
+
+# Editor and tooling
+.vscode/
+.idea/
+.cache/
+.clangd
+compile_commands.json
+*.swp
+*~
+
+# Linux tool builds (cmake -B build)
+/build*/
+result

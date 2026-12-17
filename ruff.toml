@@ -1,0 +1,2 @@
+# wolfSSL's and wolfSSH's scripts (tinyden's submodules) aren't ours to lint
+extend-exclude = ["tinyden/components/wolfssl/wolfssl", "tinyden/components/wolfssh/wolfssh"]

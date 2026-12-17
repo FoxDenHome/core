@@ -1,0 +1,67 @@
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "denfs.h"
+#include "esp_err.h"
+#include "esp_http_server.h"
+
+/*
+ * Counters for /metrics. Each is written by one task; word-sized, so a scrape
+ * can read them without locking.
+ */
+typedef struct {
+    /* storage.c */
+    uint32_t sticks_attached;
+    uint32_t stick_io_errors;
+    uint32_t mounts;
+    /* kanidm.c */
+    uint32_t kanidm_requests;
+    uint32_t kanidm_errors;
+    /* sftp.c */
+    uint32_t sftp_sessions_active;
+    uint32_t sftp_sessions_total;
+    uint32_t sftp_sessions_refused;
+    uint32_t keys_rejected; /* key offers refused (a client may offer several) */
+} td_status_t;
+
+extern td_status_t g_td;
+
+/* eth.c */
+esp_err_t td_eth_start(void);
+esp_err_t td_eth_wait_link(uint32_t timeout_ms);
+
+/* clock.c */
+void td_clock_start(void);
+bool td_clock_synced(void);
+
+/* storage.c: owns the USB sticks and the mounted filesystem. */
+void td_storage_start(void);
+/* Locks the filesystem and returns it, or NULL if nothing is mounted. Either
+ * way, call td_storage_unlock() afterwards. mount_id (may be NULL) changes
+ * with every mount. */
+denfs *td_storage_lock(uint32_t *mount_id);
+void td_storage_unlock(void);
+
+/* kanidm.c */
+void td_kanidm_init(void);
+/* May `user` log in with this SSH public key (wire-format blob)? */
+bool td_kanidm_authorize(const char *user, const uint8_t *key, size_t key_len);
+
+/* sftp.c */
+void td_sftp_start(void);
+const char *td_sftp_host_key_fingerprint(void);
+
+/* metrics.c */
+void td_metrics_start(void);
+
+/* ota.c */
+void td_ota_init(void);
+void td_ota_register(httpd_handle_t server);
+void td_ota_mark_valid(void);
+
+/* secrets.c: build-time secrets, remembered in NVS (see secrets.c) */
+/* Returns the secret or "" if none was ever set. */
+const char *td_secret(const char *nvs_key, const char *build_value);

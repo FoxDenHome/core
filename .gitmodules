@@ -1,0 +1,6 @@
+[submodule "tinyden/components/wolfssl/wolfssl"]
+	path = tinyden/components/wolfssl/wolfssl
+	url = https://github.com/wolfSSL/wolfssl.git
+[submodule "tinyden/components/wolfssh/wolfssh"]
+	path = tinyden/components/wolfssh/wolfssh
+	url = https://github.com/wolfSSL/wolfssh.git

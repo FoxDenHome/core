@@ -1,0 +1,150 @@
+menu "tinyden"
+
+    menu "Ethernet"
+        # Defaults match ESP-IDF's ESP32-P4 EMAC defaults, which the Waveshare
+        # ESP32-P4-Module-DEV-KIT follows (IP101 PHY). The RMII data pins are
+        # fixed to those defaults in eth.c.
+
+        config TD_ETH_MDC_GPIO
+            int "SMI MDC GPIO"
+            default 31
+
+        config TD_ETH_MDIO_GPIO
+            int "SMI MDIO GPIO"
+            default 52
+
+        config TD_ETH_PHY_RST_GPIO
+            int "PHY reset GPIO (-1 for none)"
+            range -1 54
+            default 51
+
+        config TD_ETH_PHY_ADDR
+            int "PHY address (-1 to auto-detect)"
+            range -1 31
+            default 1
+
+        config TD_ETH_RMII_CLK_GPIO
+            int "RMII reference clock input GPIO"
+            default 50
+
+        config TD_HOSTNAME
+            string "Hostname"
+            default "tinyden"
+
+        config TD_STATIC_IP
+            bool "Use a static IPv4 address instead of DHCP"
+            default n
+
+        if TD_STATIC_IP
+            config TD_STATIC_IP_ADDR
+                string "IPv4 address"
+                default "10.1.0.124"
+            config TD_STATIC_IP_NETMASK
+                string "Netmask"
+                default "255.255.0.0"
+            config TD_STATIC_IP_GW
+                string "Gateway"
+                default "10.1.0.1"
+            config TD_STATIC_IP_DNS
+                string "DNS server"
+                default "10.1.0.1"
+        endif
+
+        config TD_STATIC_IP6
+            string "Extra static IPv6 address (empty for none)"
+            default ""
+            help
+                Added next to the SLAAC and link-local addresses.
+
+        config TD_NTP_SERVER
+            string "NTP server"
+            default "10.1.0.123"
+            help
+                File timestamps and Kanidm's TLS certificate check need the
+                time. The default is tinytime.
+    endmenu
+
+    menu "Storage"
+        config TD_MOUNT_WAIT_S
+            int "Seconds to wait for every mirror member at boot"
+            default 60
+            help
+                If a member is still missing after this long, the
+                filesystem is mounted from the sticks that are there:
+                read-only, unless degraded writes are allowed.
+
+        config TD_ALLOW_DEGRADED
+            bool "Allow writes while a mirror member is missing"
+            default n
+            help
+                Off: with a member missing, the files can be read but not
+                changed, so the two halves of the mirror can never be
+                written separately. Replace the stick (denfs replace, on
+                Linux) to make the vault writable again.
+
+        config TD_COMMIT_INTERVAL_S
+            int "Commit buffered writes after this many seconds"
+            default 5
+
+        config TD_SCRUB_INTERVAL_H
+            int "Hours between scrubs (0: only to resilver)"
+            default 168
+            help
+                A scrub reads every block on every stick, checks it, and
+                rewrites bad copies from a good one. It also runs at the
+                first mount after boot and whenever a stick that was away
+                comes back.
+    endmenu
+
+    menu "SFTP"
+        config TD_SFTP_PORT
+            int "Port"
+            default 22
+
+        config TD_SFTP_MAX_SESSIONS
+            int "Maximum concurrent connections"
+            range 1 8
+            default 4
+
+        config TD_SFTP_IDLE_TIMEOUT_S
+            int "Close idle connections after this many seconds (0: never)"
+            default 900
+
+        config TD_SFTP_HOME_DIRS
+            bool "Give each user their own directory"
+            default y
+            help
+                On: a user sees only /<user> (created at first login).
+                Off: every user shares the whole vault.
+
+        config TD_SFTP_TASK_STACK
+            int "Stack size of a connection task"
+            default 24576
+    endmenu
+
+    menu "Kanidm"
+        config TD_KANIDM_URL
+            string "Kanidm URL"
+            default "https://auth.foxden.network"
+
+        config TD_KANIDM_GROUP
+            string "Group allowed to log in (empty: any person with SSH keys)"
+            default "tinyden_users"
+            help
+                Matched against the person's memberof attribute, which
+                includes nested groups.
+
+        config TD_KANIDM_CACHE_S
+            int "Seconds to reuse a person's keys and groups"
+            default 60
+            help
+                A login asks for the keys more than once (one query per
+                offered key, then the signed request). Revoking a key or
+                group membership takes effect after this long.
+    endmenu
+
+    config TD_METRICS_PORT
+        int "HTTP port for /metrics and OTA"
+        default 80
+
+endmenu

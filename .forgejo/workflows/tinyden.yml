@@ -1,0 +1,99 @@
+# Builds tinyden/ (ESP32-P4 firmware) and tests its filesystem and SFTP server
+# on Linux. It doesn't deploy yet.
+name: tinyden
+
+on:
+  pull_request:
+    paths:
+      - '.forgejo/workflows/tinyden.yml'
+      - 'tinyden/**'
+      - '!tinyden/README.md'
+  push:
+    branches:
+      - main
+    paths:
+      - '.forgejo/workflows/tinyden.yml'
+      - 'tinyden/**'
+      - '!tinyden/README.md'
+  workflow_dispatch:
+
+concurrency:
+  cancel-in-progress: true
+  group: tinyden-${{ github.ref }}
+
+env:
+  PLATFORMIO_VERSION: 6.2.0
+  # Its packages, platforms and download cache are cached between runs (see
+  # tinytime.yml for why penv is not).
+  PLATFORMIO_CORE_DIR: /home/runner/cache/platformio
+
+jobs:
+  build:
+    runs-on: ubuntu-26.04
+    strategy:
+      fail-fast: false
+      matrix:
+        env: [p4]
+    defaults:
+      run:
+        working-directory: tinyden
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@v7
+        with:
+          # wolfSSL and wolfSSH
+          submodules: true
+      - id: cache
+        uses: https://data.forgejo.org/actions/cache/restore@v6
+        with:
+          path: |
+            /home/runner/cache/platformio/packages
+            /home/runner/cache/platformio/platforms
+            /home/runner/cache/platformio/.cache
+          key: platformio-tinyden-v1-${{ matrix.env }}-${{ hashFiles('tinyden/platformio.ini') }}
+      - name: Build
+        # uv comes pre-installed in the runner image
+        run: uvx --from "platformio==$PLATFORMIO_VERSION" pio run -e ${{ matrix.env }}
+      - uses: https://data.forgejo.org/actions/cache/save@v6
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            /home/runner/cache/platformio/packages
+            /home/runner/cache/platformio/platforms
+            /home/runner/cache/platformio/.cache
+          key: platformio-tinyden-v1-${{ matrix.env }}-${{ hashFiles('tinyden/platformio.ini') }}
+
+  linux:
+    runs-on: ubuntu-26.04
+    defaults:
+      run:
+        working-directory: tinyden
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@v7
+        with:
+          submodules: true
+      - name: Build with sanitizers
+        run: |
+          cmake -S tools/denfs -B build -DDENFS_SANITIZE=ON -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          cmake --build build -j"$(nproc)"
+      - name: Filesystem tests
+        run: |
+          build/denfs-test
+          for seed in 1 2 3 4 5 6 7 8; do build/denfs-test "$seed" 10 > /dev/null; done
+      - name: SFTP end to end
+        run: |
+          command -v sftp || (sudo apt-get update && sudo apt-get install -y openssh-client)
+          bin="$PWD/build"
+          cd "$(mktemp -d)"
+          truncate -s 256M a.img b.img
+          "$bin/denfs" mkfs a.img b.img
+          ssh-keygen -q -t ed25519 -N "" -f id
+          "$bin/denfs-sftpd" -p 2222 -k id.pub a.img b.img &
+          sleep 2
+          head -c 20000000 /dev/urandom > up.bin
+          printf 'put up.bin\nget up.bin down.bin\n' > batch
+          sftp -q -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o IdentitiesOnly=yes \
+            -i id -P 2222 -b batch ci@127.0.0.1
+          cmp up.bin down.bin
+          kill %1
+          wait || true
+          "$bin/denfs" fsck a.img b.img

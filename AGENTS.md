@@ -35,6 +35,7 @@ Monorepo controlling the FoxDen homelab. Four independent subprojects, all drive
 - `packetfox/` — PacketFox (`pfox`, https://pfox.foxden.network): captures on UniFi APs and NixOS hosts (`pfox-agent`) at once and follows packets across them, in a Wireshark-like UI backed by `sharkd` (its RouterOS source captured on the MikroTik routers, which are gone). See `packetfox/README.md`. Packaged into nix as `nix/packages/packetfox`.
 - `nixieclock/` — the nixie clock's ATmega2560 firmware (Arduino core, C++), on a Mega2560+WiFi R3 board whose ESP8266 runs ESPHome (`homeassistant/esphome/custom-clock-nixie-dori.yaml`). Packaged into nix as `nix/packages/nixieclock` (avr-gcc, no PlatformIO); islandfox puts its `.hex` into the ESPHome config dir, the ESP8266's firmware carries it, and the ESP8266 flashes it into the ATmega over the bootloader (`homeassistant/esphome/components/stk500v2`). So **merging a change to `nixieclock/` updates the clock**, once the ESP8266 is recompiled and flashed from the ESPHome dashboard. See `nixieclock/README.md`.
 - `tinytime/` — tinytime (C, ESP-IDF via PlatformIO), the firmware of the GPS-disciplined NTP server and PTP grandmaster (ESP32-P4, `tinytime.foxden.network`, 10.2.0.123) that the LAN's clocks and `ntpd/` follow. Not built by nix: `.forgejo/workflows/tinytime.yml` builds it and, on `main`, flashes it over OTA (`tinytime/tools/ota.py`, secret `TT_OTA_PASSWORD`; the runners reach it through `ci-deploy-tinytime` in `landevices/ci-firewall.nix`), so **merging a change to `tinytime/` reflashes the device**. See `tinytime/README.md`.
+- `tinyden/` — tinyden (C, ESP-IDF via PlatformIO), a small file vault on an ESP32-P4: two to four USB sticks as a checksummed mirror (denfs, `components/denfs`, also used by the Linux tool `tools/denfs`), served over SFTP (wolfSSH) with logins from people's SSH keys in Kanidm. wolfSSL and wolfSSH are git submodules (`git submodule update --init`; Renovate bumps them). Not built by nix: `.forgejo/workflows/tinyden.yml` builds the firmware and runs the filesystem and SFTP tests on Linux. It doesn't deploy yet. See `tinyden/README.md`.
 
 ## Commands
 
@@ -110,6 +111,10 @@ nix build ./nix#nixieclock                       # from the repo root: result/ni
 
 # tinytime (run from tinytime/; uvx comes with uv)
 uvx --from platformio pio run -e p4               # build; TT_OTA_PASSWORD=... tools/ota.py 10.2.0.123 flashes it
+
+# tinyden (run from tinyden/, after git submodule update --init)
+uvx --from platformio pio run -e p4               # firmware
+nix shell nixpkgs#cmake nixpkgs#pkg-config nixpkgs#fuse3 -c sh -c 'cmake -S tools/denfs -B build -DDENFS_SANITIZE=ON && cmake --build build -j && build/denfs-test'
 
 ./update-all.sh   # flake update + factorio mod list
 ```

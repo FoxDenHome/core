@@ -1,0 +1,6 @@
+dependencies:
+  idf: ">=6.0.4"
+  # USB host stack (with hub support) and mass storage class driver.
+  # The MSC block-device API needs ESP-IDF 6.0.4 or later.
+  espressif/usb: "^1.6.1"
+  espressif/usb_host_msc: "^1.3.1"
