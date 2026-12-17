@@ -41,7 +41,7 @@ static const uint32_t SYNC_INTERVAL_MS = 100;
 static const uint32_t SYNC_TIMEOUT_MS = 3000;
 // A page write takes ~5 ms, a page read ~25 ms at 115200 baud
 static const uint32_t REPLY_TIMEOUT_MS = 1000;
-static const uint8_t MAX_ATTEMPTS = 3;
+static const uint8_t MAX_ATTEMPTS = 5;
 // Between attempts. Short: the bootloader leaves for the application after a
 // few seconds without a message, and an interrupted flash has none to run.
 static const uint32_t RETRY_WAIT_MS = 200;
@@ -256,9 +256,9 @@ void Stk500v2Update::begin_attempt_() {
   this->phase_start_ = millis();
 }
 
-void Stk500v2Update::fail_attempt_(const char *reason) {
+void Stk500v2Update::fail_attempt_(const char *reason, bool final) {
   ESP_LOGW(TAG, "Attempt %u failed: %s", this->attempt_, reason);
-  if (this->attempt_ < MAX_ATTEMPTS && this->phase_ != Phase::SIGNATURE) {
+  if (this->attempt_ < MAX_ATTEMPTS && !final) {
     // Not IDLE, so check() and perform() keep out meanwhile
     this->phase_ = Phase::RETRY;
     this->waiting_ = false;
@@ -437,8 +437,8 @@ void Stk500v2Update::handle_reply_(const uint8_t *body, size_t len) {
       if (this->read_signature_ != this->signature_) {
         ESP_LOGE(TAG, "Signature is 0x%06" PRIX32 ", expected 0x%06" PRIX32, this->read_signature_,
                  this->signature_);
-        // Not the AVR this image is for: no retries (see fail_attempt_())
-        this->fail_attempt_("wrong device signature");
+        // Not the AVR this image is for: no retries
+        this->fail_attempt_("wrong device signature", true);
         return;
       }
       this->phase_ = Phase::PROGMODE;

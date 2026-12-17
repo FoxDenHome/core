@@ -41,6 +41,10 @@ time:
     on_time_sync:
       then:
         - lambda: |-
+            // Mid-flash, this would land inside the bootloader's frames
+            if (id(atmega_update).is_flashing()) {
+              return;
+            }
             char str[64];
             tm now_tm;
             time_t now = id(time_source).now().timestamp;
@@ -60,6 +64,10 @@ sensor:
     on_value:
       then:
         - lambda: |-
+            // Mid-flash, this would land inside the bootloader's frames
+            if (id(atmega_update).is_flashing()) {
+              return;
+            }
             char str[64];
             int len = snprintf(str, sizeof(str), "^S%.4f\n", x);
             if (len < 0 || len >= sizeof(str)) {
@@ -108,6 +116,10 @@ api:
         operation: string
       then:
         - lambda: |-
+            // Mid-flash, this would land inside the bootloader's frames
+            if (id(atmega_update).is_flashing()) {
+              return;
+            }
             if (color.size() != 3) {
               return;
             }
@@ -132,6 +144,10 @@ api:
         operation: string
       then:
         - lambda: |-
+            // Mid-flash, this would land inside the bootloader's frames
+            if (id(atmega_update).is_flashing()) {
+              return;
+            }
             if (color.size() != 3) {
               return;
             }
@@ -155,6 +171,10 @@ api:
         command: string
       then:
         - lambda: |-
+            // Mid-flash, this would land inside the bootloader's frames
+            if (id(atmega_update).is_flashing()) {
+              return;
+            }
             id(uart_main).write_byte('^');
             id(uart_main).write_str(command.c_str());
             id(uart_main).write_byte('\n');
@@ -169,6 +189,10 @@ script:
       animations: bool
     then:
       - lambda: |-
+          // Mid-flash, this would land inside the bootloader's frames
+          if (id(atmega_update).is_flashing()) {
+            return;
+          }
           if (color.size() != 3) {
             return;
           }

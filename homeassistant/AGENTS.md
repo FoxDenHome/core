@@ -138,7 +138,9 @@ Current components:
   ATmega2560 beside it on `nixieclock/` (its `.hex` is built into the
   ESP8266's firmware: `firmware/` here is filled by nix on the box, see
   `nixieclock/README.md`). The component owns the UART's receive side and
-  logs the ATmega's lines.
+  logs the ATmega's lines. Anything else that writes to that UART
+  (the clock's lambdas) must skip it while `is_flashing()`: a byte landing
+  inside a page write leaves the ATmega with half an application.
 - `snmp_trap`: SNMPv1/v2c trap receiver (ESP32) with an `on_trap` trigger.
   The line scope uses it to start a capture when the UPSes or the ATS report a
   power event.

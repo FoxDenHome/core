@@ -37,8 +37,9 @@ class Stk500v2Update : public update::UpdateEntity, public Component, public uar
   void set_page_size(uint16_t page_size) { this->page_size_ = page_size; }
   void set_auto_update(bool auto_update) { this->auto_update_ = auto_update; }
 
-  // True while the UART belongs to the bootloader: anything else written to
-  // it then is only noise to the bootloader (it skips it), but gets nowhere
+  // True while the UART belongs to the bootloader. Don't write anything else
+  // to it then: bytes landing inside a frame break it, and a page write cut
+  // off halfway leaves the AVR with half an application
   bool is_flashing() const { return this->phase_ >= Phase::RETRY; }
 
  protected:
@@ -66,7 +67,7 @@ class Stk500v2Update : public update::UpdateEntity, public Component, public uar
 
   void start_flash_();
   void begin_attempt_();
-  void fail_attempt_(const char *reason);
+  void fail_attempt_(const char *reason, bool final = false);
   void finish_flash_();
 
   void read_frame_byte_(uint8_t c);
