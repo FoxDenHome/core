@@ -59,6 +59,7 @@ let
       };
     };
 
+  # renovate: datasource=docker depName=ghcr.io/vacuula/vacuula
   vacuulaVersion = "1.1.1";
   vacuulaData = "/var/lib/foxden-oci/vacuula/data";
 

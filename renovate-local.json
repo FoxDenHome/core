@@ -3,12 +3,20 @@
   "customManagers": [
     {
       "customType": "regex",
-      "description": "Nix packages whose version line follows a '# renovate: datasource=… depName=…' comment",
-      "managerFilePatterns": ["/^nix/packages/.+\\.nix$/"],
+      "description": "Nix version lines (version = or fooVersion =) that follow a '# renovate: datasource=… depName=…' comment",
+      "managerFilePatterns": ["/^nix/packages/.+\\.nix$/", "/^nix/modules/.+\\.nix$/"],
       "matchStrings": [
-        "# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>\\S+)(?: versioning=(?<versioning>[a-z-]+))?\\s+version\\s*=\\s*\"(?<currentValue>[^\"]+)\";"
+        "# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>\\S+)(?: versioning=(?<versioning>[a-z0-9-]+))?\\s+[A-Za-z]*[Vv]ersion\\s*=\\s*\"(?<currentValue>[^\"]+)\";"
       ],
       "extractVersionTemplate": "^v?(?<version>.+)$"
+    },
+    {
+      "customType": "regex",
+      "description": "Nix fetchers pinned to a commit of a branch: a rev line that follows a '# renovate: datasource=git-refs depName=… packageName=<git url> branch=…' comment",
+      "managerFilePatterns": ["/^nix/packages/.+\\.nix$/"],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>git-refs) depName=(?<depName>\\S+) packageName=(?<packageName>\\S+) branch=(?<currentValue>\\S+)\\s+rev\\s*=\\s*\"(?<currentDigest>[0-9a-f]{40})\";"
+      ]
     }
   ],
   "packageRules": [
@@ -51,6 +59,17 @@
           "/repo/tools/auto-nix-hash nix/packages/keystone/src-hash.txt ./nix#nixosConfigurations.islandfox.pkgs.keystone.src"
         ],
         "executionMode": "branch"
+      }
+    },
+    {
+      "description": "Home Assistant custom components and their Python deps (nix/packages/foxden-hass-components): a version or rev bump changes the source, so regenerate its hash, which lives in hashes/<sanitized depName>.txt and builds as srcs.<sanitized depName>",
+      "matchManagers": ["custom.regex"],
+      "matchFileNames": ["nix/packages/foxden-hass-components/**"],
+      "postUpgradeTasks": {
+        "commands": [
+          "/repo/tools/auto-nix-hash nix/packages/foxden-hass-components/hashes/{{{depNameSanitized}}}.txt ./nix#nixosConfigurations.islandfox.pkgs.foxden-hass-components.srcs.{{{depNameSanitized}}}"
+        ],
+        "executionMode": "update"
       }
     },
     {
