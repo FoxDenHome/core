@@ -78,6 +78,11 @@ let
             tag = "v${version}";
             hash = hashOf "mbillow-localthings";
           };
+          # Reconnect before probing /hood/control/vs/0, which a fresh
+          # max_fragment_length entry otherwise never asks, leaving the
+          # microwave's vent fan, light and front vent read-only. Drop once
+          # upstream has it.
+          patches = (old.patches or [ ]) ++ [ ./patches/localthings-hood-probe-reconnect.patch ];
           # Its tests trip HA 2026.12's DeviceInfo deprecation check, which only
           # warns at runtime
           doInstallCheck = false;

@@ -1,0 +1,53 @@
+From f728e0c544df94881e949bfda18f9ab1299f7c15 Mon Sep 17 00:00:00 2001
+From: Doridian <git@doridian.net>
+Date: Wed, 16 Dec 2026 20:40:58 -0800
+Subject: [PATCH] Reconnect before probing the hood's write-only href (#433)
+
+On an OT80H30 set up with max_fragment_length, first discovery's subdevice
+enumeration times out on /device/1, which marks the session lost to the
+fragment length. The PROBE_HREFS pass after it then closes the session, so
+_probe_write_only_blocking found no session and returned without asking.
+/hood/control/vs/0 was never probed, and the fan, light and front vent
+controls stayed away on a freshly added microwave.
+
+The probe now opens a new session when the one it was handed is gone or
+lost to the fragment length, the way subdevice enumeration already does.
+A reconnect that fails still leaves the hood read-only.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01DMCZKTPmK2yowPoEgEPWRR
+---
+ custom_components/localthings/coordinator.py | 15 ++++++++++++++-
+ 1 file changed, 14 insertions(+), 1 deletion(-)
+
+diff --git a/custom_components/localthings/coordinator.py b/custom_components/localthings/coordinator.py
+index b079042..886fb6e 100644
+--- a/custom_components/localthings/coordinator.py
++++ b/custom_components/localthings/coordinator.py
+@@ -2299,9 +2299,22 @@ class LocalThingsCoordinator(DataUpdateCoordinator[dict[str, Any]]):
+ 
+     def _probe_write_only_blocking(self, hrefs: list[str]) -> tuple[set[str], set[str]]:
+         """GET each href: those that answered 4.05, and those that answered
+-        4.04. Blocking; the caller holds the session lock."""
++        4.04. Blocking; the caller holds the session lock.
++
++        Reconnects first if the reads before it lost the session: on a
++        max_fragment_length board, first discovery's subdevice enumeration
++        can time out on /device/1 and the probe pass after it then closes
++        the session, which left this with nothing to ask (an OT80H30)."""
+         found: set[str] = set()
+         absent: set[str] = set()
++        if self._session is not None and _fragment_lost(self._session):
++            self._close_session()
++        if self._session is None:
++            try:
++                self._connect_session()
++            except Exception as e:
++                self._log.debug("write-only probe: reconnect failed: %s", e)
++                return found, absent
+         session = self._session
+         if session is None:
+             return found, absent
+-- 
+2.56.1
+
