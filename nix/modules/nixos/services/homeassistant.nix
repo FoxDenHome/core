@@ -16,7 +16,8 @@
 #
 # The add-on services that keep state stay down until it has been restored
 # (Condition*): an un-onboarded HA would let anyone onboard it, and a fresh
-# Z-Wave JS or Matter server would start a network of its own.
+# Z-Wave JS or Matter server would start a network of its own (and a fresh
+# Vacuula a certificate of its own).
 {
   foxDenLib,
   pkgs,
@@ -59,9 +60,9 @@ let
       };
     };
 
-  # renovate: datasource=docker depName=ghcr.io/vacuula/vacuula
-  vacuulaVersion = "1.1.1";
-  vacuulaData = "/var/lib/foxden-oci/vacuula/data";
+  # Vacuula's package (nix/packages/vacuula) is where Renovate bumps it
+  vacuulaData = "/var/lib/vacuula";
+  vacuulaOciData = "/var/lib/foxden-oci/vacuula/data";
 
   ingressPath = name: "/api/ingress/${name}";
 
@@ -260,25 +261,72 @@ in
           proxy_send_timeout 1h;
         '';
       }).config
-      # Vacuula, the server the Neato robots were set up to reach on this IP
-      # (ports 335 and 3443; its web app and API on 8050)
-      (services.oci.make {
-        inherit svcConfig pkgs config;
-        name = "vacuula";
-        oci = {
-          image = "ghcr.io/vacuula/vacuula:${vacuulaVersion}";
-          volumes = [ "${vacuulaData}:/server/data" ];
-          environment = {
-            GEN3_PORT = "335";
-            GEN4_PORT = "3443";
-            VACUULA_PORT = toString ports.vacuula;
-            GEN3_ENABLED = "True";
-            GEN4_ENABLED = "True";
-            MDNS_ENABLED = "True";
-          };
-        };
-        systemd.unitConfig.ConditionPathExists = vacuulaData;
-      }).config
+      {
+        # Vacuula, the server the Neato robots were set up to reach on this IP
+        # (ports 335 and 3443; its web app and API on 8050)
+        systemd.services.vacuula = lib.mkMerge [
+          inHost
+          {
+            description = "Vacuula";
+            wantedBy = [ "multi-user.target" ];
+            environment = {
+              VACUULA_DATA_DIR = vacuulaData;
+              GEN3_PORT = "335";
+              GEN4_PORT = "3443";
+              VACUULA_PORT = toString ports.vacuula;
+              GEN3_ENABLED = "True";
+              GEN4_ENABLED = "True";
+              MDNS_ENABLED = "True";
+            };
+            # A fresh one would make a certificate the robots don't trust.
+            # Its data comes from the container's (the second one can go once
+            # it has been moved). DynamicUser: /var/lib/vacuula is a link into
+            # /var/lib/private, which is what's persisted.
+            unitConfig.ConditionPathExists = [
+              "|/var/lib/private/vacuula/vacuula.db"
+              "|${vacuulaOciData}/vacuula.db"
+            ];
+            serviceConfig = {
+              ExecStartPre = [
+                "+${pkgs.writeShellScript "vacuula-from-oci" ''
+                  set -eu
+                  if [ ! -e ${vacuulaData}/vacuula.db ] && [ -e ${vacuulaOciData}/vacuula.db ]; then
+                    cp -a ${vacuulaOciData}/. ${vacuulaData}/
+                    chown -R "$(stat -c %u:%g ${vacuulaData})" ${vacuulaData}
+                  fi
+                ''}"
+                (lib.getExe' pkgs.vacuula "vacuula-migrate")
+              ];
+              ExecStart = lib.getExe pkgs.vacuula;
+              Restart = "always";
+              RestartSec = "5s";
+              DynamicUser = true;
+              StateDirectory = "vacuula";
+              StateDirectoryMode = "0700";
+              AmbientCapabilities = [ "CAP_NET_BIND_SERVICE" ];
+              CapabilityBoundingSet = [ "CAP_NET_BIND_SERVICE" ];
+              ProtectHome = true;
+              ProtectClock = true;
+              ProtectKernelLogs = true;
+              ProtectKernelModules = true;
+              ProtectKernelTunables = true;
+              ProtectControlGroups = true;
+              ProtectHostname = true;
+              PrivateDevices = true;
+              RestrictAddressFamilies = [
+                "AF_INET"
+                "AF_INET6"
+                "AF_UNIX"
+                "AF_NETLINK"
+              ];
+              RestrictNamespaces = true;
+              RestrictRealtime = true;
+              LockPersonality = true;
+              SystemCallArchitectures = "native";
+            };
+          }
+        ];
+      }
       {
         services.home-assistant = {
           enable = true;

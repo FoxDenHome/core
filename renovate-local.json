@@ -62,6 +62,18 @@
       }
     },
     {
+      "description": "A Vacuula version bump changes its source and with it the web app's pnpm-lock.yaml, so regenerate the fetchFromGitHub hash, then (from the new source) the pnpm dependencies' hash",
+      "matchManagers": ["custom.regex"],
+      "matchDepNames": ["vacuula/vacuula"],
+      "postUpgradeTasks": {
+        "commands": [
+          "/repo/tools/auto-nix-hash nix/packages/vacuula/src-hash.txt ./nix#nixosConfigurations.islandfox.pkgs.vacuula.src",
+          "/repo/tools/auto-nix-hash nix/packages/vacuula/pnpm-hash.txt ./nix#nixosConfigurations.islandfox.pkgs.vacuula.web.pnpmDeps"
+        ],
+        "executionMode": "branch"
+      }
+    },
+    {
       "description": "Home Assistant custom components and their Python deps (nix/packages/foxden-hass-components): a version or rev bump changes the source, so regenerate its hash, which lives in hashes/<sanitized depName>.txt and builds as srcs.<sanitized depName>",
       "matchManagers": ["custom.regex"],
       "matchFileNames": ["nix/packages/foxden-hass-components/**"],
