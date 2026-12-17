@@ -62,7 +62,6 @@ let
 
   # Vacuula's package (nix/packages/vacuula) is where Renovate bumps it
   vacuulaData = "/var/lib/vacuula";
-  vacuulaOciData = "/var/lib/foxden-oci/vacuula/data";
 
   ingressPath = name: "/api/ingress/${name}";
 
@@ -279,24 +278,11 @@ in
               MDNS_ENABLED = "True";
             };
             # A fresh one would make a certificate the robots don't trust.
-            # Its data comes from the container's (the second one can go once
-            # it has been moved). DynamicUser: /var/lib/vacuula is a link into
-            # /var/lib/private, which is what's persisted.
-            unitConfig.ConditionPathExists = [
-              "|/var/lib/private/vacuula/vacuula.db"
-              "|${vacuulaOciData}/vacuula.db"
-            ];
+            # DynamicUser: /var/lib/vacuula is a link into /var/lib/private,
+            # which is what's persisted.
+            unitConfig.ConditionPathExists = "/var/lib/private/vacuula/vacuula.db";
             serviceConfig = {
-              ExecStartPre = [
-                "+${pkgs.writeShellScript "vacuula-from-oci" ''
-                  set -eu
-                  if [ ! -e ${vacuulaData}/vacuula.db ] && [ -e ${vacuulaOciData}/vacuula.db ]; then
-                    cp -a ${vacuulaOciData}/. ${vacuulaData}/
-                    chown -R "$(stat -c %u:%g ${vacuulaData})" ${vacuulaData}
-                  fi
-                ''}"
-                (lib.getExe' pkgs.vacuula "vacuula-migrate")
-              ];
+              ExecStartPre = lib.getExe' pkgs.vacuula "vacuula-migrate";
               ExecStart = lib.getExe pkgs.vacuula;
               Restart = "always";
               RestartSec = "5s";
