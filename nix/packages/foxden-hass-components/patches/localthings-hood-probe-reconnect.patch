@@ -1,35 +1,88 @@
-From f728e0c544df94881e949bfda18f9ab1299f7c15 Mon Sep 17 00:00:00 2001
+From 48943ee605195b6c029176c777b9dde46b188f83 Mon Sep 17 00:00:00 2001
 From: Doridian <git@doridian.net>
 Date: Wed, 16 Dec 2026 20:40:58 -0800
-Subject: [PATCH] Reconnect before probing the hood's write-only href (#433)
+Subject: [PATCH] Probe the hood's control href with a write, after a reconnect
+ (#433)
 
-On an OT80H30 set up with max_fragment_length, first discovery's subdevice
-enumeration times out on /device/1, which marks the session lost to the
-fragment length. The PROBE_HREFS pass after it then closes the session, so
-_probe_write_only_blocking found no session and returned without asking.
-/hood/control/vs/0 was never probed, and the fan, light and front vent
-controls stayed away on a freshly added microwave.
+On an OT80H30 set up with max_fragment_length, localthings 0.42.0 never
+learns about /hood/control/vs/0, so the fan, light and front vent controls
+stay away. Two things stood in the way:
 
-The probe now opens a new session when the one it was handed is gone or
-lost to the fragment length, the way subdevice enumeration already does.
-A reconnect that fails still leaves the hood read-only.
+- First discovery's subdevice enumeration times out on /device/1, which
+  marks the session lost to the fragment length, and the PROBE_HREFS pass
+  after it closes the session. _probe_write_only_blocking then found no
+  session and returned without asking. It now opens a new one first, the
+  way subdevice enumeration already does.
+- Even on a fresh session the GET never comes back: under a negotiated
+  fragment length smartthings-local primes every read with a Block2
+  request, and the board answers neither the primer nor the GET on this
+  href, and loses the session too.
+
+So the probe writes instead. A write needs no primer, and the board drops a
+field it doesn't know: measured on the OT80H30 on a max_fragment_length
+session, {"probe": "localthings"} draws 2.04 on /hood/control/vs/0 and 4.04
+on a made-up href, and the fan, lamp and front vent stay as they were. A
+2.xx makes the href known; a 4.04 still means no controls, and anything
+else still keeps what the snapshot remembered.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01DMCZKTPmK2yowPoEgEPWRR
 ---
- custom_components/localthings/coordinator.py | 15 ++++++++++++++-
- 1 file changed, 14 insertions(+), 1 deletion(-)
+ custom_components/localthings/coordinator.py  | 42 +++++++++++++++----
+ .../registry/capabilities/range_hood.py       |  6 ++-
+ .../localthings/registry/capability.py        |  4 +-
+ 3 files changed, 41 insertions(+), 11 deletions(-)
 
 diff --git a/custom_components/localthings/coordinator.py b/custom_components/localthings/coordinator.py
-index b079042..886fb6e 100644
+index b079042..7517be4 100644
 --- a/custom_components/localthings/coordinator.py
 +++ b/custom_components/localthings/coordinator.py
-@@ -2299,9 +2299,22 @@ class LocalThingsCoordinator(DataUpdateCoordinator[dict[str, Any]]):
+@@ -283,7 +283,10 @@ def _coap_code_str(code: int) -> str:
+ 
+ _COAP_BAD_REQUEST = 0x80
+ _COAP_NOT_FOUND = 0x84
+-_COAP_METHOD_NOT_ALLOWED = 0x85
++# The write-only probe's body: a field no board knows. The OT80H30 drops an
++# unknown field and answers 2.04 on /hood/control/vs/0, and 4.04 on an href
++# it doesn't have.
++_WRITE_ONLY_PROBE_BODY = {"probe": "localthings"}
+ 
+ 
+ def _coap_accepted(code: int) -> bool:
+@@ -796,7 +799,7 @@ class LocalThingsCoordinator(DataUpdateCoordinator[dict[str, Any]]):
+         # identity read failed, since write-only hrefs are known only from it.
+         self._last_oic_res: list = []
+         self._advertised: tuple[list, frozenset[str]] | None = None
+-        # Write-only hrefs /oic/res doesn't list that answered a probe 4.05
++        # Write-only hrefs /oic/res doesn't list that accepted a probe write
+         # (_probe_write_only_blocking), kept in the snapshot like /oic/res.
+         self._write_only_hrefs: frozenset[str] = frozenset()
+         self.av = AVControl(self)
+@@ -2279,7 +2282,7 @@ class LocalThingsCoordinator(DataUpdateCoordinator[dict[str, Any]]):
+ 
+     async def _async_probe_write_only(self, resources: dict[str, dict]) -> None:
+         """Probe the write-only hrefs behind the resources this read found
+-        (by_type.WRITE_ONLY_PROBES). Only a 4.05 or a 4.04 decides; any
++        (by_type.WRITE_ONLY_PROBES). Only a 2.xx or a 4.04 decides; any
+         other answer keeps what the snapshot remembered, which on a first
+         setup is nothing, so the controls stay away rather than guess."""
+         hrefs = [href for href, behind in WRITE_ONLY_PROBES.items() if behind in resources]
+@@ -2298,21 +2301,46 @@ class LocalThingsCoordinator(DataUpdateCoordinator[dict[str, Any]]):
+         self._write_only_hrefs = frozenset((known - absent) | found)
  
      def _probe_write_only_blocking(self, hrefs: list[str]) -> tuple[set[str], set[str]]:
-         """GET each href: those that answered 4.05, and those that answered
+-        """GET each href: those that answered 4.05, and those that answered
 -        4.04. Blocking; the caller holds the session lock."""
-+        4.04. Blocking; the caller holds the session lock.
++        """Write a field no board knows to each href: those that accepted it
++        (2.xx), and those that answered 4.04. Blocking; the caller holds the
++        session lock.
++
++        A write rather than a GET: a GET answers 4.05 on these hrefs, but
++        under a negotiated max_fragment_length the library primes every read
++        with a Block2 request, and the OT80H30 then answers neither the
++        primer nor the GET, which also costs the session. A write needs no
++        primer and gets 2.04 or 4.04 either way; the board drops the unknown
++        field, so nothing changes.
 +
 +        Reconnects first if the reads before it lost the session: on a
 +        max_fragment_length board, first discovery's subdevice enumeration
@@ -48,6 +101,53 @@ index b079042..886fb6e 100644
          session = self._session
          if session is None:
              return found, absent
+         for href in hrefs:
+             try:
+                 session.pace()
+-                code, _ = session.read(href.strip("/").split("/"), timeout=self._PROBE_TIMEOUT_S)
++                code, _ = session.write(
++                    href.strip("/").split("/"),
++                    dict(_WRITE_ONLY_PROBE_BODY),
++                    timeout=self._PROBE_TIMEOUT_S,
++                )
+             except Exception as e:
+                 self._log.debug("write-only probe %s: %s", href, e)
+                 continue
+-            if code == _COAP_METHOD_NOT_ALLOWED:
++            if code >> 5 == 2:
+                 found.add(href)
+             elif code == _COAP_NOT_FOUND:
+                 absent.add(href)
+diff --git a/custom_components/localthings/registry/capabilities/range_hood.py b/custom_components/localthings/registry/capabilities/range_hood.py
+index 5697751..d55621e 100644
+--- a/custom_components/localthings/registry/capabilities/range_hood.py
++++ b/custom_components/localthings/registry/capabilities/range_hood.py
+@@ -563,8 +563,10 @@ def _hood_filter_alarm(items):
+     return False
+ 
+ 
+-# Neither /oic/res nor the batch lists it, but a GET answers 4.05 where an
+-# absent href answers 4.04, so the coordinator probes it (write_only_hrefs).
++# Neither /oic/res nor the batch lists it, but a write of an unknown field
++# answers 2.04 where an absent href answers 4.04, so the coordinator probes
++# it (write_only_hrefs). A GET answers 4.05, but not under a negotiated
++# max_fragment_length.
+ HOOD_CONTROL_HREF = "/hood/control/vs/0"
+ HOOD_CONTROL_PATH = HOOD_CONTROL_HREF.strip("/").split("/")
+ HOOD_FAN_OFF = "off"
+diff --git a/custom_components/localthings/registry/capability.py b/custom_components/localthings/registry/capability.py
+index 0ea986a..ebf49b9 100644
+--- a/custom_components/localthings/registry/capability.py
++++ b/custom_components/localthings/registry/capability.py
+@@ -41,6 +41,6 @@ class Capability:
+     expand_fn: Callable[[dict], Iterable[tuple[str, SamsungEntityDescription]]] | None = None
+     # Write-only hrefs that neither /oic/res nor a batch lists, which this
+     # resource's controls write to. Once per first discovery the coordinator
+-    # GETs each one when this href was read; a 4.05 (exists, no GET) makes
+-    # it known to has_href, for the entities' requires_href.
++    # writes a field no board knows to each one when this href was read; a
++    # 2.xx makes it known to has_href, for the entities' requires_href.
+     write_only_hrefs: tuple[str, ...] = ()
 -- 
 2.56.1
 
