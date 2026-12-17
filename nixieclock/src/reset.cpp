@@ -23,7 +23,7 @@ void forceReset() {
 // into the bootloader, with every peripheral in its reset state and MCUSR
 // clear (so it doesn't hand back), where it waits for the ESP8266.
 #define BOOTLOADER_MAGIC 0xB007F0C5UL
-static uint32_t bootloaderMagic __attribute__((section(".noinit")));
+static volatile uint32_t bootloaderMagic __attribute__((section(".noinit")));
 
 void resetToBootloader() {
 	bootloaderMagic = BOOTLOADER_MAGIC;
@@ -52,7 +52,10 @@ static void __attribute__((noreturn, noinline)) jumpToBootloader() {
 // and after a watchdog reset the bootloader jumps straight here. This magic,
 // in RAM no reset clears, marks the second start.
 #define CLEAN_START_MAGIC 0xC1EA57A7UL
-static uint32_t cleanStartMagic __attribute__((section(".noinit")));
+// volatile: nothing in the program reads a magic after the reset it's stored
+// for, so the compiler drops a plain store as dead (it did, and the firmware
+// reset forever)
+static volatile uint32_t cleanStartMagic __attribute__((section(".noinit")));
 
 // .init3 runs after the stack is set up and before .data and .bss are
 // initialised, so only the magics (.noinit) may be touched
