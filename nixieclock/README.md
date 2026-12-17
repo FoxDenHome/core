@@ -43,6 +43,17 @@ the firmware: give the update entity `reset_pin`. Put a diode in that wire,
 cathode toward the ESP8266. RESET is pulled up to 5 V, and the ESP8266's pins
 are 3.3 V.
 
+## Startup
+
+Every start of the firmware goes through one watchdog reset of its own
+(`.init3` in `src/reset.cpp`). After a power-on the bootloader runs first, and
+on UART0 it hears whatever the ESP8266 prints while it boots. The state it
+handed over then kept SPI from reaching the tubes: they stayed in their
+power-on pattern (the underlight worked) until the next restart. The
+bootloader clears MCUSR, so the firmware can't tell a power-on from any other
+start: a magic word in `.noinit` RAM marks the second start instead, after
+which the reset has put every register back to its default.
+
 ## Board setup
 
 - DIP switches 1 and 2 ON, 3 to 8 OFF: ATmega and ESP8266 connected, USB to

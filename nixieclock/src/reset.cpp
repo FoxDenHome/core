@@ -43,14 +43,31 @@ static void __attribute__((noreturn, noinline)) jumpToBootloader() {
 	while (1) {}
 }
 
+// The firmware only runs after a watchdog reset of its own. After a power-on
+// the bootloader runs first and hears whatever the ESP8266 prints while it
+// boots on the same UART; the state it hands over then left SPI unable to
+// reach the tubes (they kept their power-on pattern) until the next restart.
+// The bootloader doesn't say how it was started (it clears MCUSR), so every
+// start resets once: a reset puts every register and pin back to its default,
+// and after a watchdog reset the bootloader jumps straight here. This magic,
+// in RAM no reset clears, marks the second start.
+#define CLEAN_START_MAGIC 0xC1EA57A7UL
+static uint32_t cleanStartMagic __attribute__((section(".noinit")));
+
 // .init3 runs after the stack is set up and before .data and .bss are
-// initialised, so only bootloaderMagic (.noinit) may be touched
+// initialised, so only the magics (.noinit) may be touched
 void bootloaderJump() __attribute__((naked, used, section(".init3")));
 void bootloaderJump() {
 	if (bootloaderMagic == BOOTLOADER_MAGIC) {
 		bootloaderMagic = 0;
 		jumpToBootloader();
 	}
+	if (cleanStartMagic != CLEAN_START_MAGIC) {
+		cleanStartMagic = CLEAN_START_MAGIC;
+		wdt_enable(WDTO_15MS);
+		while (1) {}
+	}
+	cleanStartMagic = 0;
 }
 
 // End of the image (.text, then .data's initial values) as the linker lays
