@@ -44,6 +44,9 @@ class Stk500v2Update : public update::UpdateEntity, public Component, public uar
   // to it then: bytes landing inside a frame break it, and a page write cut
   // off halfway leaves the AVR with half an application
   bool is_flashing() const { return this->phase_ >= Phase::RETRY; }
+  // Restarts the AVR's application: into its bootloader (reset_pin or
+  // bootloader_command) and straight out again
+  void restart_avr();
 
  protected:
   // Logged by number when an attempt fails: keep the order
@@ -68,6 +71,7 @@ class Stk500v2Update : public update::UpdateEntity, public Component, public uar
   void handle_line_();
   void query_timeout_();
   void avr_started_();
+  void leave_bootloader_();
   void publish_versions_();
 
   void start_flash_();

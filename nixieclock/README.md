@@ -20,7 +20,11 @@ ESP8266 runs that, its `stk500v2` update entity
    length and CRC-32 (`^$VOK 31650 f90f1323`), computed over its own flash at
    startup.
    No answer counts as unknown, not out of date: nothing gets flashed, and it
-   asks again every 30 s.
+   asks again every 30 s. Each unanswered `^V` is followed by the bootloader's
+   leave message: at power-on the bootloader hears the ESP8266's boot output
+   and then waits until the line has been quiet for ~9 s, which the ESP8266's
+   queries and writes would keep it from ever being. The firmware ignores
+   the frame.
 2. If that isn't the image the ESP8266 carries, it sends `^B`. The firmware
    then resets into the Mega's stk500v2 bootloader: it sets a magic word in
    `.noinit` RAM and lets the watchdog reset the chip. The bootloader hands a

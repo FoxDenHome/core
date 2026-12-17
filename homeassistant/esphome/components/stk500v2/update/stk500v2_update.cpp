@@ -4,6 +4,9 @@
 #include <cstring>
 
 #include "esphome/core/application.h"
+#ifdef USE_CONTROLLER_REGISTRY
+#include "esphome/core/controller_registry.h"
+#endif
 #include "esphome/core/log.h"
 
 namespace esphome::stk500v2 {
@@ -175,11 +178,13 @@ void Stk500v2Update::handle_line_() {
   if (this->phase_ != Phase::QUERY) {
     return;
   }
-  const size_t prefix = strlen(this->version_reply_);
-  if (this->line_.compare(0, prefix, this->version_reply_) != 0) {
+  // Anywhere in the line: the bootloader's answer to leave_bootloader_() may
+  // lead it
+  const size_t at = this->line_.find(this->version_reply_);
+  if (at == std::string::npos) {
     return;
   }
-  this->installed_ = this->line_.substr(prefix);
+  this->installed_ = this->line_.substr(at + strlen(this->version_reply_));
   this->queried_ = true;
   this->query_tries_ = 0;
   this->phase_ = Phase::IDLE;
@@ -209,8 +214,41 @@ void Stk500v2Update::avr_started_() {
   this->check();
 }
 
+void Stk500v2Update::leave_bootloader_() {
+  // seq 1, which this bootloader takes without a sign-on. The application
+  // ignores the frame: it only reads lines that start with ^
+  static const uint8_t leave[] = {CMD_LEAVE_PROGMODE_ISP, 1, 1};
+  this->seq_ = 0;
+  this->send_(leave, sizeof(leave));
+  this->waiting_ = false;
+}
+
+void Stk500v2Update::restart_avr() {
+  if (this->phase_ != Phase::IDLE) {
+    ESP_LOGW(TAG, "Busy, not restarting the AVR");
+    return;
+  }
+  ESP_LOGI(TAG, "Restarting the AVR");
+  if (this->reset_pin_ != nullptr) {
+    this->reset_pin_->digital_write(false);
+    delay(RESET_PULSE_MS);
+    this->reset_pin_->digital_write(true);
+  } else {
+    this->write_str(this->bootloader_command_);
+    this->write_byte('\n');
+  }
+  // Out of the bootloader at once instead of after its timeout. The
+  // application announces its start with ready_line
+  this->set_timeout("restart", ENTER_WAIT_MS, [this]() { this->leave_bootloader_(); });
+}
+
 void Stk500v2Update::query_timeout_() {
   this->phase_ = Phase::IDLE;
+  // An AVR that powered on together with us may sit in its bootloader: our
+  // boot ROM's output woke it, and it waits for as long as the line isn't
+  // quiet for some seconds, which our queries and the clock's writes keep it
+  // from being. This starts the application (which then sends ready_line)
+  this->leave_bootloader_();
   if (this->query_tries_ < QUERY_TRIES) {
     this->set_timeout("check", QUERY_RETRY_MS, [this]() { this->check(); });
     return;
@@ -241,6 +279,16 @@ void Stk500v2Update::publish_versions_() {
   this->update_info_.progress = 0;
   this->update_info_.summary =
       this->failed_ ? "Flashing failed. If the AVR's firmware is broken now, flash it over USB (or set reset_pin)" : "";
+  if (this->state_ == update::UPDATE_STATE_UNKNOWN && !this->failed_) {
+    // HA reads an empty current version as out of date; only an entity
+    // without a state is unknown to it (missing_state)
+    this->set_has_state(false);
+    this->state_callback_.call();
+#ifdef USE_CONTROLLER_REGISTRY
+    ControllerRegistry::notify_update(this);
+#endif
+    return;
+  }
   this->publish_state();
 }
 

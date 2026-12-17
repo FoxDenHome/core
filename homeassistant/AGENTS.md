@@ -144,7 +144,9 @@ Current components:
   Its `on_ready` trigger fires once the ATmega answered after a restart
   (announced by `ready_line`), a flash or this ESP's boot: the clock sends the
   time and temperature again there. An ATmega that doesn't answer is
-  "unknown" and is never flashed automatically.
+  "unknown" and is never flashed automatically; it is sent the bootloader's
+  leave message, in case it sits there. `restart_avr()` (the clock's
+  "Restart clock" button) restarts the ATmega through its bootloader.
 - `snmp_trap`: SNMPv1/v2c trap receiver (ESP32) with an `on_trap` trigger.
   The line scope uses it to start a capture when the UPSes or the ATS report a
   power event.

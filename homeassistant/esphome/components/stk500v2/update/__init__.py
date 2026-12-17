@@ -6,8 +6,14 @@ starts with version_reply, followed by "<length> <crc32>", the length in
 decimal and the CRC-32 (as zlib computes it) in 8 lowercase hex digits of the
 image's bytes as they are in its flash. If that differs from the image here,
 an update is available (and installed by itself with auto_update). An AVR
-that doesn't answer is "unknown" and asked again every 30 s: only a firmware
-it reports as different gets flashed.
+that doesn't answer is "unknown" (no state in HA) and asked again every 30 s:
+only a firmware it reports as different gets flashed. After each unanswered
+query it gets the bootloader's "leave" message, which starts the application
+of an AVR that sits in its bootloader (one powered on together with this ESP
+hears its boot ROM's output, and our own queries would keep it there).
+
+restart_avr() restarts the AVR's application: into the bootloader and out
+again at once.
 
 on_ready runs when the AVR's firmware has reported its version for the first
 time after this ESP's boot, a flash, a time without answers, or a restart of

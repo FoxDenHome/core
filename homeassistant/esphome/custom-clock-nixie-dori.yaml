@@ -45,6 +45,14 @@ update:
       - script.execute: send_time
       - script.execute: send_temperature
 
+button:
+  - platform: template
+    name: "Restart clock"
+    entity_category: diagnostic
+    device_class: restart
+    on_press:
+      - lambda: id(atmega_update).restart_avr();
+
 time:
   - platform: homeassistant
     id: time_source
