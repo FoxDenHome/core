@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Link 2 Camera
+Comment=Tray icon for the Insta360 Link 2
+Exec=plscam360 gui
+Icon=camera-web
+NoDisplay=true
+X-KDE-autostart-phase=2
+X-GNOME-Autostart-enabled=true

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Link 2 Camera
+GenericName=Webcam Controls
+Comment=AI tracking, privacy, position and picture settings for the Insta360 Link 2
+Exec=plscam360 gui
+Icon=camera-web
+Categories=AudioVideo;Video;Settings;HardwareSettings;
+Keywords=Insta360;Link 2;webcam;camera;tracking;gimbal;
+StartupNotify=false

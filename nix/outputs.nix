@@ -144,13 +144,23 @@ let
     let
       pkgs = nixpkgs.legacyPackages.x86_64-linux;
     in
-    nixpkgs.lib.genAttrs [ "foxcast" "foxcaves" "netcmdr" "nixieclock" "plsrdp" "sheetfox" ] (
-      name:
-      import ./packages/${name}/package.nix {
-        inherit pkgs;
-        inherit (pkgs) lib;
-      }
-    );
+    nixpkgs.lib.genAttrs
+      [
+        "foxcast"
+        "foxcaves"
+        "netcmdr"
+        "nixieclock"
+        "plscam360"
+        "plsrdp"
+        "sheetfox"
+      ]
+      (
+        name:
+        import ./packages/${name}/package.nix {
+          inherit pkgs;
+          inherit (pkgs) lib;
+        }
+      );
 
   # Kept out of nixosConfigurations so the global config and deploys don't see it
   mkInstaller =
