@@ -1,0 +1,40 @@
+# Builds the nixie clock's ATmega firmware (nixieclock/, nix/packages/nixieclock)
+# and compiles the clock's ESPHome node, which carries it and flashes it into
+# the ATmega (homeassistant/esphome/components/stk500v2), with the ESPHome
+# islandfox runs. Neither is flashed from here: the ESPHome dashboard does that.
+name: nixieclock
+
+concurrency:
+  group: nixieclock-${{ github.ref }}
+  cancel-in-progress: true
+
+on:
+  pull_request:
+    paths:
+      - '.forgejo/workflows/nixieclock.yml'
+      - 'nix/packages/nixieclock/**'
+      - 'nixieclock/**'
+      - '!nixieclock/**.md'
+      - 'homeassistant/esphome/custom-clock-nixie-dori.yaml'
+      - 'homeassistant/esphome/base/**'
+      - 'homeassistant/esphome/components/stk500v2/**'
+
+jobs:
+  nixieclock:
+    runs-on: ${{ vars.MANAGED_RUNNER_TAG || 'ubuntu-26.04' }}
+    env:
+      # Nix and its substituters come pre-configured in the runner image
+      NIX_CONFIG: access-tokens = github.com=${{ secrets.EXT_GITHUB_TOKEN }}
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@v7
+      - name: Build the firmware
+        run: nix build ./nix#nixieclock -o result-nixieclock
+      - name: Compile the ESPHome node
+        working-directory: homeassistant/esphome
+        run: |
+          mkdir -p firmware
+          cp ../../result-nixieclock/nixieclock.hex firmware/
+          # Dummies: only the box has the real ones
+          printf 'wifi_ssid: "ci"\nwifi_password: "ci-password"\napi_encryption_key: "%s"\n' \
+            "$(head -c 32 /dev/urandom | base64)" > secrets.yaml
+          nix run ../../nix#nixosConfigurations.islandfox.pkgs.esphome -- compile custom-clock-nixie-dori.yaml

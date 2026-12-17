@@ -5,7 +5,7 @@ on:
     paths:
       - '.forgejo/workflows/deploy.yml'
       - 'nix/**'
-      # The sources nix/packages/{backupmgr,doridian-website,e621dumper,fadumper,foxcast,foxcaves,foxden-netplay,foxden-vpn,foxingress,foxmail,foxrun-relay,gitbackup,netcmdr,nvfw-mirror,oauth-jit-radius,packetfox,plsrdp,sheetfox,superfan,tapemgr,uds-proxy} build from
+      # The sources nix/packages/{backupmgr,doridian-website,e621dumper,fadumper,foxcast,foxcaves,foxden-netplay,foxden-vpn,foxingress,foxmail,foxrun-relay,gitbackup,netcmdr,nixieclock,nvfw-mirror,oauth-jit-radius,packetfox,plsrdp,sheetfox,superfan,tapemgr,uds-proxy} build from
       - 'backupmgr/cmd/**'
       - 'backupmgr/go.mod'
       - 'backupmgr/restic/**'
@@ -55,6 +55,8 @@ on:
       - 'netplay/cmd/**'
       - 'netplay/go.mod'
       - 'netplay/internal/**'
+      - 'nixieclock/include/**'
+      - 'nixieclock/src/**'
       - 'nvfw-mirror/pyproject.toml'
       - 'nvfw-mirror/src/**'
       - 'nvfw-mirror/uv.lock'

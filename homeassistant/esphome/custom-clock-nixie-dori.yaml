@@ -8,18 +8,33 @@ packages:
 esp8266:
   board: esp12e
 
+# The ESP8266 and the ATmega2560 of a Mega2560+WiFi R3 board: DIP switches 1
+# and 2 on (the rest off), and the slide switch on RXD0/TXD0, so the ESP8266
+# is on the ATmega's UART0, which its bootloader listens on (nixieclock/).
 uart:
   rx_pin: RX
   tx_pin: TX
   id: uart_main
   baud_rate: 115200
-  debug:
-    direction: BOTH
-    dummy_receiver: true
-    after:
-      delimiter: "\n"
-    sequence:
-      - lambda: UARTDebug::log_string(direction, bytes);
+  # A flash read reply from the bootloader is 265 bytes
+  rx_buffer_size: 512
+
+# The ATmega's firmware (nixieclock/ at the repo's root), which nix builds and
+# the ESPHome service puts into firmware/ beside this file. If the ATmega runs
+# anything else, this flashes it there through its bootloader: ^B makes the
+# firmware jump into the bootloader (no reset wire needed). If that can't work
+# (a firmware older than ^B, or a flash that broke off), the next power-on of
+# the clock does: the bootloader waits a moment then, and this catches it.
+# It also reads the ATmega's lines (and logs them at DEBUG).
+update:
+  - platform: stk500v2
+    id: atmega_update
+    name: "Clock firmware"
+    uart_id: uart_main
+    firmware: firmware/nixieclock.hex
+    version_command: "^V"
+    version_reply: "^$VOK "
+    bootloader_command: "^B"
 
 time:
   - platform: homeassistant

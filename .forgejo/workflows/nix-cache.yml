@@ -65,6 +65,8 @@ on:
       - 'netplay/cmd/**'
       - 'netplay/go.mod'
       - 'netplay/internal/**'
+      - 'nixieclock/include/**'
+      - 'nixieclock/src/**'
       - 'nvfw-mirror/pyproject.toml'
       - 'nvfw-mirror/src/**'
       - 'nvfw-mirror/uv.lock'

@@ -32,6 +32,7 @@ Monorepo controlling the FoxDen homelab. Four independent subprojects, all drive
 - `homeassistant/` — Home Assistant's YAML (`configuration.yaml`, automations, scripts, …) and the ESPHome device configs (`esphome/`), formerly the HomeAssistant/config repo. HA and the ESPHome dashboard run natively on islandfox (`nix/modules/nixos/services/homeassistant.nix`), which copies these into `/var/lib/hass` as writable files on every start: the UI can be used to try a change, but the next deploy or restart puts back what's here, so changes go through PRs. **Merging a change to `homeassistant/` deploys it** (restarting HA or ESPHome's dashboard). See `homeassistant/AGENTS.md`.
 - `dotfiles/` — doridian's dotfiles (fish config and functions, git, ssh, tmux, screen, wezterm, terraform). Packaged as `nix/packages/foxden-dotfiles` and linked into `/home/doridian` by home-manager on every host (`nix/modules/nixos/users/doridian.nix`); workstations get the endpoint gitconfig (`foxDen.dotfiles.endpoint`). On servers doridian comes from Kanidm, so the module declares a disabled `users.users.doridian` that only feeds home-manager the uid and home.
 - `packetfox/` — PacketFox (`pfox`, https://pfox.foxden.network): captures on UniFi APs and NixOS hosts (`pfox-agent`) at once and follows packets across them, in a Wireshark-like UI backed by `sharkd` (its RouterOS source captured on the MikroTik routers, which are gone). See `packetfox/README.md`. Packaged into nix as `nix/packages/packetfox`.
+- `nixieclock/` — the nixie clock's ATmega2560 firmware (Arduino core, C++), on a Mega2560+WiFi R3 board whose ESP8266 runs ESPHome (`homeassistant/esphome/custom-clock-nixie-dori.yaml`). Packaged into nix as `nix/packages/nixieclock` (avr-gcc, no PlatformIO); islandfox puts its `.hex` into the ESPHome config dir, the ESP8266's firmware carries it, and the ESP8266 flashes it into the ATmega over the bootloader (`homeassistant/esphome/components/stk500v2`). So **merging a change to `nixieclock/` updates the clock**, once the ESP8266 is recompiled and flashed from the ESPHome dashboard. See `nixieclock/README.md`.
 - `tinytime/` — tinytime (C, ESP-IDF via PlatformIO), the firmware of the GPS-disciplined NTP server and PTP grandmaster (ESP32-P4, `tinytime.foxden.network`, 10.2.0.123) that the LAN's clocks and `ntpd/` follow. Not built by nix: `.forgejo/workflows/tinytime.yml` builds it and, on `main`, flashes it over OTA (`tinytime/tools/ota.py`, secret `TT_OTA_PASSWORD`; the runners reach it through `ci-deploy-tinytime` in `landevices/ci-firewall.nix`), so **merging a change to `tinytime/` reflashes the device**. See `tinytime/README.md`.
 
 ## Commands
@@ -99,6 +100,9 @@ nix develop ../nix#foxcast -c sh -c 'golangci-lint run ./... && go test ./...'
 
 # PacketFox (run from packetfox/)
 make test       # go vet + go test; SHARKD=<path> adds the sharkd end-to-end test
+
+# nixie clock firmware (ATmega2560)
+nix build ./nix#nixieclock                       # from the repo root: result/nixieclock.{hex,bin,elf}
 
 # tinytime (run from tinytime/; uvx comes with uv)
 uvx --from platformio pio run -e p4               # build; TT_OTA_PASSWORD=... tools/ota.py 10.2.0.123 flashes it

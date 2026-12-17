@@ -1,0 +1,64 @@
+# nixieclock
+
+Firmware for the nixie clock's ATmega2560 (formerly
+[FoxDenHome/NixieClockDori](https://github.com/FoxDenHome/NixieClockDori)).
+The clock is driven by a Mega2560+WiFi R3 board: an ATmega2560, which the
+clock needs for its 5 V GPIO, and an ESP8266 on the same board, which runs
+ESPHome (`homeassistant/esphome/custom-clock-nixie-dori.yaml`) and talks to
+the ATmega over a UART (the `^` commands in `src/serial_host.cpp`).
+
+## Updates
+
+The ATmega is never flashed from a PC. nix builds this firmware
+(`nix/packages/nixieclock`), and islandfox puts the `.hex` into the ESPHome
+config dir (`firmware/nixieclock.hex`, `homeassistant.nix`). Compiling the
+clock in the ESPHome dashboard builds it into the ESP8266's firmware. Once the
+ESP8266 runs that, its `stk500v2` update entity
+(`homeassistant/esphome/components/stk500v2`) does the rest:
+
+1. About 10 s after boot it sends `^V`. The firmware answers with its image's
+   length and CRC-32 (`^$VOK 31650 f90f1323`), computed over its own flash at
+   startup.
+2. If that isn't the image the ESP8266 carries, it sends `^B`. The firmware
+   then resets into the Mega's stk500v2 bootloader: it sets a magic word in
+   `.noinit` RAM and lets the watchdog reset the chip. The bootloader hands a
+   watchdog reset straight back to the application, whose `.init3` sees the
+   magic and jumps into the bootloader. See `src/reset.cpp`.
+3. The ESP8266 flashes the image page by page over STK500v2, the same
+   protocol avrdude speaks to the bootloader. It reads every page back to
+   verify it, then leaves the bootloader, which starts the new firmware.
+   EEPROM (the clock's settings) is left alone.
+
+HA shows all of this as the clock's "Clock firmware" update entity, with
+progress. Installing it there also starts a flash.
+
+If the ATmega can't be talked into its bootloader, because its firmware is
+older than `^B` or a flash broke off halfway, the ESP8266 remembers that in
+flash. Then power-cycle the clock. The bootloader waits a moment after
+power-on, and the ESP8266 tries to catch it while it does. The update
+entity's summary says so when it is needed.
+
+A wire from an ESP8266 GPIO to the ATmega's RESET makes this independent of
+the firmware: give the update entity `reset_pin`. Put a diode in that wire,
+cathode toward the ESP8266. RESET is pulled up to 5 V, and the ESP8266's pins
+are 3.3 V.
+
+## Board setup
+
+- DIP switches 1 and 2 ON, 3 to 8 OFF: ATmega and ESP8266 connected, USB to
+  neither.
+- Slide switch on RXD0/TXD0: the ESP8266 is on the ATmega's UART0, which is
+  where the bootloader listens. Older firmware expected RXD3/TXD3, but it
+  answers commands on UART0, too.
+
+The firmware talks to the ESP8266 on `Serial` (UART0). Its echoes and the
+"Ready" line go to `Serial3` (pins 14/15), which serves as a debug port.
+
+## Building
+
+```sh
+nix build ./nix#nixieclock       # result/nixieclock.{hex,bin,elf}
+```
+
+PlatformIO works too, for flashing over USB with the board's DIP switches 3
+and 4 ON: `uvx --from platformio pio run -t upload` (from here).

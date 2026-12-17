@@ -14,3 +14,8 @@ __pycache__
 /fonts
 /trash
 
+# The nixie clock's ATmega firmware: nix builds it and the ESPHome service
+# puts it here on the box (homeassistant.nix). Locally:
+#   nix build ./nix#nixosConfigurations.islandfox.pkgs.nixieclock -o result-nixieclock
+#   mkdir -p homeassistant/esphome/firmware && cp result-nixieclock/nixieclock.hex homeassistant/esphome/firmware/
+/firmware/

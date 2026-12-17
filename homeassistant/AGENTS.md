@@ -15,7 +15,7 @@ what's here. Anything worth keeping goes into a PR against this directory. A
 file deleted here is deleted on the box at the next start, too (the units keep
 a manifest of what they copied); files that were never here (`.storage/`,
 `secrets.yaml`, ...) are left alone. Nothing here is built or tested in CI,
-except ruff over the Python.
+except ruff over the Python and the nixie clock (`nixieclock.yml`).
 
 ## Layout
 
@@ -133,6 +133,12 @@ Current components:
   Network Management Card (PowerNet-MIB) and sends its v1 traps.
   `hid_parser`, `ups_hid` and `snmp_mib` are plain C++ so they can be tested
   on a PC.
+- `stk500v2`: an `update` platform that flashes an AVR through its stk500v2
+  bootloader over the UART. The nixie clock's ESP8266 uses it to keep the
+  ATmega2560 beside it on `nixieclock/` (its `.hex` is built into the
+  ESP8266's firmware: `firmware/` here is filled by nix on the box, see
+  `nixieclock/README.md`). The component owns the UART's receive side and
+  logs the ATmega's lines.
 - `snmp_trap`: SNMPv1/v2c trap receiver (ESP32) with an `on_trap` trigger.
   The line scope uses it to start a capture when the UPSes or the ATS report a
   power event.
@@ -203,6 +209,9 @@ config, restarting HA) need the user's OK first.
 Nothing runs in CI, and neither `hass` nor `esphome` is installed in the dev
 checkout. Before opening a PR:
 
+- `custom-clock-nixie-dori.yaml` needs `esphome/firmware/nixieclock.hex`
+  (ignored by git): `nix build ./nix#nixieclock` and copy `nixieclock.hex`
+  there. CI (`nixieclock.yml`) compiles it.
 - ESPHome: `uvx esphome config esphome/<device>.yaml` (needs an
   `esphome/secrets.yaml` with the referenced keys; dummy values are fine for
   validation, but don't commit it). Run `uvx esphome compile` for C++

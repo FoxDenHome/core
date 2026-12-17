@@ -78,7 +78,13 @@ let
       ]
     );
   };
-  esphomeConfig = repoConfig + "/esphome";
+  # Plus the firmware the nixie clock's ESPHome node flashes into its
+  # ATmega (custom-clock-nixie-dori.yaml), built from nixieclock/
+  esphomeConfig = pkgs.runCommand "esphome-config" { } ''
+    cp -r ${repoConfig + "/esphome"} $out
+    chmod u+w $out
+    install -Dm444 ${pkgs.nixieclock}/nixieclock.hex $out/firmware/nixieclock.hex
+  '';
 
   # Copies src over dst as plain writable files (UI edits work until the next
   # start) and deletes what an earlier copy put there but src no longer has.
