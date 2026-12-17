@@ -82,7 +82,13 @@ let
           # max_fragment_length entry otherwise never gets an answer, leaving
           # the microwave's vent fan, light and front vent read-only. Drop
           # once upstream has it.
-          patches = (old.patches or [ ]) ++ [ ./patches/localthings-hood-probe-reconnect.patch ];
+          #
+          # And pick the vent fan's class by href: the microwave registry binds
+          # a copy of HOOD_STATUS, so it came up with no speeds.
+          patches = (old.patches or [ ]) ++ [
+            ./patches/localthings-hood-probe-reconnect.patch
+            ./patches/localthings-hood-fan-class.patch
+          ];
           # Its tests trip HA 2026.12's DeviceInfo deprecation check, which only
           # warns at runtime
           doInstallCheck = false;
