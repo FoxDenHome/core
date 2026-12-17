@@ -196,7 +196,7 @@ let
       owner = "klevytskyi";
       domain = "ecoflow";
       # renovate: datasource=github-tags depName=klevytskyi/hassio-ecoflow versioning=pep440
-      version = "2.1.2";
+      version = "2.1.3";
       src = fetchFromGitHub {
         inherit owner;
         repo = "hassio-ecoflow";
