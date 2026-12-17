@@ -1115,6 +1115,15 @@ func (p *popup) place(x, y int32) {
 	if p.layerShell {
 		p.w.WinId() // create the QWindow before its first show
 		layerShellPlace(p.w.WindowHandle(), screen, pl)
+		// Qt never learns where the compositor put a layer-shell surface and
+		// takes it to be at the global origin. Menus opened from the popup
+		// are placed in global coordinates and kept on the screen Qt thinks
+		// they are on, so on any screen but the first they landed off to the
+		// side. Tell Qt where the popup is: the same placement within the
+		// area the panels leave free, which is where the compositor puts it.
+		a := screen.AvailableGeometry()
+		free := popupPlacement(int(x), int(y), rect{x: a.X(), y: a.Y(), w: a.Width(), h: a.Height()}, popupWidth, popupHeight)
+		p.w.WindowHandle().SetPosition2(free.x, free.y)
 		return
 	}
 	p.w.Move(pl.x, pl.y)
