@@ -5,7 +5,14 @@ firmware reports what it runs: version_command makes it answer a line that
 starts with version_reply, followed by "<length> <crc32>", the length in
 decimal and the CRC-32 (as zlib computes it) in 8 lowercase hex digits of the
 image's bytes as they are in its flash. If that differs from the image here,
-an update is available (and installed by itself with auto_update).
+an update is available (and installed by itself with auto_update). An AVR
+that doesn't answer is "unknown" and asked again every 30 s: only a firmware
+it reports as different gets flashed.
+
+on_ready runs when the AVR's firmware has reported its version for the first
+time after this ESP's boot, a flash, a time without answers, or a restart of
+the AVR, which its firmware announces with ready_line. Use it to send the AVR
+the state it doesn't keep across a restart.
 
 To flash, the AVR has to be brought into its bootloader: with reset_pin
 (driven low to reset it), or with bootloader_command, which the AVR's firmware
@@ -19,9 +26,9 @@ from pathlib import Path
 
 import esphome.codegen as cg
 import esphome.config_validation as cv
-from esphome import pins
+from esphome import automation, pins
 from esphome.components import uart, update
-from esphome.const import CONF_RAW_DATA_ID, CONF_RESET_PIN
+from esphome.const import CONF_RAW_DATA_ID, CONF_RESET_PIN, CONF_TRIGGER_ID
 
 DEPENDENCIES = ["uart"]
 
@@ -32,11 +39,14 @@ CONF_VERSION_REPLY = "version_reply"
 CONF_SIGNATURE = "signature"
 CONF_PAGE_SIZE = "page_size"
 CONF_AUTO_UPDATE = "auto_update"
+CONF_READY_LINE = "ready_line"
+CONF_ON_READY = "on_ready"
 
 stk500v2_ns = cg.esphome_ns.namespace("stk500v2")
 Stk500v2Update = stk500v2_ns.class_(
     "Stk500v2Update", update.UpdateEntity, cg.Component, uart.UARTDevice
 )
+ReadyTrigger = stk500v2_ns.class_("ReadyTrigger", automation.Trigger.template())
 
 
 def read_intel_hex(text: str) -> bytes:
@@ -104,6 +114,10 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_SIGNATURE, default=0x1E9801): cv.hex_uint32_t,
             cv.Optional(CONF_PAGE_SIZE, default=256): cv.one_of(64, 128, 256, int=True),
             cv.Optional(CONF_AUTO_UPDATE, default=True): cv.boolean,
+            cv.Optional(CONF_READY_LINE): cv.string_strict,
+            cv.Optional(CONF_ON_READY): automation.validate_automation(
+                {cv.GenerateID(CONF_TRIGGER_ID): cv.declare_id(ReadyTrigger)}
+            ),
         }
     )
     .extend(uart.UART_DEVICE_SCHEMA)
@@ -134,3 +148,8 @@ async def to_code(config):
     cg.add(var.set_signature(config[CONF_SIGNATURE]))
     cg.add(var.set_page_size(config[CONF_PAGE_SIZE]))
     cg.add(var.set_auto_update(config[CONF_AUTO_UPDATE]))
+    if CONF_READY_LINE in config:
+        cg.add(var.set_ready_line(config[CONF_READY_LINE]))
+    for conf in config.get(CONF_ON_READY, []):
+        trigger = cg.new_Pvariable(conf[CONF_TRIGGER_ID], var)
+        await automation.build_automation(trigger, [], conf)

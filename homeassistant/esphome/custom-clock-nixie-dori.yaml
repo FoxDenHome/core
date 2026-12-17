@@ -28,7 +28,9 @@ uart:
 # anything else, this flashes it there through its bootloader: ^B makes the
 # firmware jump into the bootloader (no reset wire needed). A firmware older
 # than ^B, or one a flash broke off, needs USB (see nixieclock/README.md).
-# It also reads the ATmega's lines (and logs them at DEBUG).
+# It also reads the ATmega's lines (and logs them at DEBUG). The clock keeps
+# neither the time from HA nor the temperature across a restart, so on_ready
+# (after a flash, or when the firmware announces a start with ^$R) sends both.
 update:
   - platform: stk500v2
     id: atmega_update
@@ -38,26 +40,17 @@ update:
     version_command: "^V"
     version_reply: "^$VOK "
     bootloader_command: "^B"
+    ready_line: "^$R"
+    on_ready:
+      - script.execute: send_time
+      - script.execute: send_temperature
 
 time:
   - platform: homeassistant
     id: time_source
     on_time_sync:
       then:
-        - lambda: |-
-            // Mid-flash, this would land inside the bootloader's frames
-            if (id(atmega_update).is_flashing()) {
-              return;
-            }
-            char str[64];
-            tm now_tm;
-            time_t now = id(time_source).now().timestamp;
-            localtime_r(&now, &now_tm);
-            int len = snprintf(str, sizeof(str), "^T%02d%02d%02d%02d%02d%04d\n", now_tm.tm_hour, now_tm.tm_min, now_tm.tm_sec, now_tm.tm_mday, now_tm.tm_mon + 1, now_tm.tm_year + 1900);
-            if (len < 0 || len >= sizeof(str)) {
-              return;
-            }
-            id(uart_main).write_str(str);
+        - script.execute: send_time
 
 sensor:
   - platform: homeassistant
@@ -67,17 +60,7 @@ sensor:
     id: clock_temperature
     on_value:
       then:
-        - lambda: |-
-            // Mid-flash, this would land inside the bootloader's frames
-            if (id(atmega_update).is_flashing()) {
-              return;
-            }
-            char str[64];
-            int len = snprintf(str, sizeof(str), "^S%.4f\n", x);
-            if (len < 0 || len >= sizeof(str)) {
-              return;
-            }
-            id(uart_main).write_str(str);
+        - script.execute: send_temperature
 
   - platform: homeassistant
     entity_id: sensor.airgradient_dori_office_co2
@@ -184,6 +167,42 @@ api:
             id(uart_main).write_byte('\n');
 
 script:
+  - id: send_time
+    then:
+      - lambda: |-
+          // Mid-flash, this would land inside the bootloader's frames
+          if (id(atmega_update).is_flashing()) {
+            return;
+          }
+          const auto now = id(time_source).now();
+          if (!now.is_valid()) {
+            return;
+          }
+          char str[64];
+          int len = snprintf(str, sizeof(str), "^T%02d%02d%02d%02d%02d%04d\n", now.hour, now.minute, now.second, now.day_of_month, now.month, now.year);
+          if (len < 0 || len >= sizeof(str)) {
+            return;
+          }
+          id(uart_main).write_str(str);
+
+  - id: send_temperature
+    then:
+      - lambda: |-
+          // Mid-flash, this would land inside the bootloader's frames
+          if (id(atmega_update).is_flashing()) {
+            return;
+          }
+          const float x = id(clock_temperature).state;
+          if (std::isnan(x)) {
+            return;
+          }
+          char str[64];
+          int len = snprintf(str, sizeof(str), "^S%.4f\n", x);
+          if (len < 0 || len >= sizeof(str)) {
+            return;
+          }
+          id(uart_main).write_str(str);
+
   - id: send_notify
     parameters:
       duration: int

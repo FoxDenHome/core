@@ -2,6 +2,7 @@
 
 #include <string>
 
+#include "esphome/core/automation.h"
 #include "esphome/core/component.h"
 #include "esphome/core/hal.h"
 #include "esphome/core/helpers.h"
@@ -36,6 +37,8 @@ class Stk500v2Update : public update::UpdateEntity, public Component, public uar
   void set_signature(uint32_t signature) { this->signature_ = signature; }
   void set_page_size(uint16_t page_size) { this->page_size_ = page_size; }
   void set_auto_update(bool auto_update) { this->auto_update_ = auto_update; }
+  void set_ready_line(const char *line) { this->ready_line_ = line; }
+  void add_on_ready_callback(std::function<void()> &&callback) { this->ready_callback_.add(std::move(callback)); }
 
   // True while the UART belongs to the bootloader. Don't write anything else
   // to it then: bytes landing inside a frame break it, and a page write cut
@@ -64,6 +67,7 @@ class Stk500v2Update : public update::UpdateEntity, public Component, public uar
   void read_line_byte_(uint8_t c);
   void handle_line_();
   void query_timeout_();
+  void avr_started_();
   void publish_versions_();
 
   void start_flash_();
@@ -89,6 +93,10 @@ class Stk500v2Update : public update::UpdateEntity, public Component, public uar
   uint32_t signature_{0};
   uint16_t page_size_{256};
   bool auto_update_{true};
+  const char *ready_line_{nullptr};
+  CallbackManager<void()> ready_callback_;
+  // on_ready ran for the firmware the AVR runs now
+  bool ready_{false};
 
   // "<length> <crc32>", as the AVR's firmware reports it
   std::string expected_;
@@ -96,7 +104,7 @@ class Stk500v2Update : public update::UpdateEntity, public Component, public uar
   std::string installed_;
   bool queried_{false};
   uint8_t query_tries_{0};
-  // An auto update is tried once per boot (and on the power-on after a failed one)
+  // An auto update is tried once per boot, and only for a firmware the AVR reported
   bool auto_tried_{false};
 
   // The last flash failed (until the next one, or the AVR reports this image)
@@ -127,6 +135,13 @@ class Stk500v2Update : public update::UpdateEntity, public Component, public uar
   uint8_t last_progress_{0xFF};
 
   HighFrequencyLoopRequester high_freq_;
+};
+
+class ReadyTrigger : public Trigger<> {
+ public:
+  explicit ReadyTrigger(Stk500v2Update *parent) {
+    parent->add_on_ready_callback([this]() { this->trigger(); });
+  }
 };
 
 }  // namespace esphome::stk500v2

@@ -19,6 +19,8 @@ ESP8266 runs that, its `stk500v2` update entity
 1. About 10 s after boot it sends `^V`. The firmware answers with its image's
    length and CRC-32 (`^$VOK 31650 f90f1323`), computed over its own flash at
    startup.
+   No answer counts as unknown, not out of date: nothing gets flashed, and it
+   asks again every 30 s.
 2. If that isn't the image the ESP8266 carries, it sends `^B`. The firmware
    then resets into the Mega's stk500v2 bootloader: it sets a magic word in
    `.noinit` RAM and lets the watchdog reset the chip. The bootloader hands a
@@ -42,6 +44,14 @@ A wire from an ESP8266 GPIO to the ATmega's RESET makes this independent of
 the firmware: give the update entity `reset_pin`. Put a diode in that wire,
 cathode toward the ESP8266. RESET is pulled up to 5 V, and the ESP8266's pins
 are 3.3 V.
+
+## Time and temperature
+
+The clock keeps neither the time from HA nor the outdoor temperature across a
+restart. At the end of `setup()` the firmware sends `^$R` to the ESP8266,
+whose update component then asks `^V` and, once answered, runs `on_ready`
+(also after a flash, the ESP8266's own boot, and a time without answers). It
+sends both again.
 
 ## Startup
 

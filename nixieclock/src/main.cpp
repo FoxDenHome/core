@@ -116,6 +116,9 @@ void setup() {
 
 	hostSerial.echoFirst(F("Ready "));
 	hostSerial.sendEnd(String(mcusr_mirror));
+	// Tells the ESP8266 the clock (re)started and lost its time and
+	// temperature: it asks ^V and sends them again (on_ready)
+	wifiSerial.send(F("$R"));
 
 	wdt_enable(WDTO_250MS);
 }

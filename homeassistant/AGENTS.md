@@ -141,6 +141,10 @@ Current components:
   logs the ATmega's lines. Anything else that writes to that UART
   (the clock's lambdas) must skip it while `is_flashing()`: a byte landing
   inside a page write leaves the ATmega with half an application.
+  Its `on_ready` trigger fires once the ATmega answered after a restart
+  (announced by `ready_line`), a flash or this ESP's boot: the clock sends the
+  time and temperature again there. An ATmega that doesn't answer is
+  "unknown" and is never flashed automatically.
 - `snmp_trap`: SNMPv1/v2c trap receiver (ESP32) with an `on_trap` trigger.
   The line scope uses it to start a capture when the UPSes or the ATS report a
   power event.

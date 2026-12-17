@@ -33,6 +33,9 @@ static const uint32_t QUERY_RETRY_MS = 5000;
 static const uint32_t FIRST_CHECK_MS = 10000;
 // After a flash, until its new firmware answers
 static const uint32_t RECHECK_MS = 3000;
+// After QUERY_TRIES without an answer: unknown, so nothing is flashed, and
+// asked again this much later
+static const uint32_t UNKNOWN_RETRY_MS = 30000;
 
 static const uint32_t RESET_PULSE_MS = 10;
 // After the reset pulse or bootloader_command, before talking to the bootloader
@@ -164,6 +167,11 @@ void Stk500v2Update::read_line_byte_(uint8_t c) {
 
 void Stk500v2Update::handle_line_() {
   ESP_LOGD(TAG, "<< %s", this->line_.c_str());
+  // Its end: after a flash, bytes from before it may lead the line
+  if (this->ready_line_ != nullptr && str_endswith(this->line_, this->ready_line_)) {
+    this->avr_started_();
+    return;
+  }
   if (this->phase_ != Phase::QUERY) {
     return;
   }
@@ -179,8 +187,26 @@ void Stk500v2Update::handle_line_() {
   this->publish_versions_();
   if (this->state_ == update::UPDATE_STATE_AVAILABLE && this->auto_update_ && !this->auto_tried_) {
     this->auto_tried_ = true;
+    // on_ready comes once the new firmware answers
     this->perform(false);
+    return;
   }
+  if (!this->ready_) {
+    this->ready_ = true;
+    this->ready_callback_.call();
+  }
+}
+
+void Stk500v2Update::avr_started_() {
+  ESP_LOGI(TAG, "The AVR started");
+  this->ready_ = false;
+  if (this->phase_ != Phase::IDLE) {
+    // A query that's out gets its answer all the same; a flash restarts it
+    return;
+  }
+  this->cancel_timeout("check");
+  this->query_tries_ = 0;
+  this->check();
 }
 
 void Stk500v2Update::query_timeout_() {
@@ -189,17 +215,15 @@ void Stk500v2Update::query_timeout_() {
     this->set_timeout("check", QUERY_RETRY_MS, [this]() { this->check(); });
     return;
   }
-  // An old firmware that doesn't know version_command, none at all, or no
-  // AVR there: flashing settles the first two
-  ESP_LOGW(TAG, "The AVR didn't report its firmware");
+  // Still booting or in its bootloader, busy, or no answer at all: unknown,
+  // not out of date. Flashing it now could replace a firmware that's fine
+  ESP_LOGW(TAG, "The AVR didn't report its firmware, asking again in %u s", (unsigned) (UNKNOWN_RETRY_MS / 1000));
   this->query_tries_ = 0;
   this->installed_.clear();
-  this->queried_ = true;
+  this->queried_ = false;
+  this->ready_ = false;
   this->publish_versions_();
-  if (this->auto_update_ && !this->auto_tried_) {
-    this->auto_tried_ = true;
-    this->perform(false);
-  }
+  this->set_timeout("check", UNKNOWN_RETRY_MS, [this]() { this->check(); });
 }
 
 void Stk500v2Update::publish_versions_() {
@@ -210,6 +234,7 @@ void Stk500v2Update::publish_versions_() {
     this->state_ =
         this->installed_ == this->expected_ ? update::UPDATE_STATE_NO_UPDATE : update::UPDATE_STATE_AVAILABLE;
   } else {
+    this->update_info_.current_version.clear();
     this->state_ = update::UPDATE_STATE_UNKNOWN;
   }
   this->update_info_.has_progress = false;
@@ -234,6 +259,7 @@ void Stk500v2Update::perform(bool force) {
 
 void Stk500v2Update::start_flash_() {
   ESP_LOGI(TAG, "Flashing %u bytes", (unsigned) this->image_size_);
+  this->ready_ = false;
   this->attempt_ = 0;
   this->state_ = update::UPDATE_STATE_INSTALLING;
   this->update_info_.has_progress = true;
