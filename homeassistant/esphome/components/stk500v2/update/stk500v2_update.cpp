@@ -257,7 +257,8 @@ void Stk500v2Update::begin_attempt_() {
 }
 
 void Stk500v2Update::fail_attempt_(const char *reason, bool final) {
-  ESP_LOGW(TAG, "Attempt %u failed: %s", this->attempt_, reason);
+  ESP_LOGW(TAG, "Attempt %u failed in phase %u at 0x%05" PRIX32 ": %s", this->attempt_, (unsigned) this->phase_,
+           this->offset_, reason);
   if (this->attempt_ < MAX_ATTEMPTS && !final) {
     // Not IDLE, so check() and perform() keep out meanwhile
     this->phase_ = Phase::RETRY;

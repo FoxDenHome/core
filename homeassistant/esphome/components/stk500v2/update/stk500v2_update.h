@@ -43,6 +43,7 @@ class Stk500v2Update : public update::UpdateEntity, public Component, public uar
   bool is_flashing() const { return this->phase_ >= Phase::RETRY; }
 
  protected:
+  // Logged by number when an attempt fails: keep the order
   enum class Phase : uint8_t {
     IDLE,
     QUERY,  // version_command sent, waiting for its reply line

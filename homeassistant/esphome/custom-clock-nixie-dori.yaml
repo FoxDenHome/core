@@ -15,7 +15,11 @@ uart:
   rx_pin: RX
   tx_pin: TX
   id: uart_main
-  baud_rate: 115200
+  # What the ATmega really runs at for "115200": 16 MHz / (8 * 17), in its
+  # bootloader and in the Arduino core alike. At 115200 the 2.1% gap and the
+  # board's level shifter on the way to the ATmega cost bytes, and a flash
+  # broke off at the same page every time.
+  baud_rate: 117647
   # A flash read reply from the bootloader is 265 bytes
   rx_buffer_size: 512
 
