@@ -33,10 +33,10 @@ HA shows all of this as the clock's "Clock firmware" update entity, with
 progress. Installing it there also starts a flash.
 
 If the ATmega can't be talked into its bootloader, because its firmware is
-older than `^B` or a flash broke off halfway, the ESP8266 remembers that in
-flash. Then power-cycle the clock. The bootloader waits a moment after
-power-on, and the ESP8266 tries to catch it while it does. The update
-entity's summary says so when it is needed.
+older than `^B` or a flash broke off halfway, it needs USB once more (see
+Building). The update entity's summary says so after a failed flash.
+Catching the bootloader's wait after a power-on from the ESP8266 didn't work
+(the first flash on the clock was tried that way), so it isn't attempted.
 
 A wire from an ESP8266 GPIO to the ATmega's RESET makes this independent of
 the firmware: give the update entity `reset_pin`. Put a diode in that wire,
@@ -61,4 +61,6 @@ nix build ./nix#nixieclock       # result/nixieclock.{hex,bin,elf}
 ```
 
 PlatformIO works too, for flashing over USB with the board's DIP switches 3
-and 4 ON: `uvx --from platformio pio run -t upload` (from here).
+and 4 ON: `uvx --from platformio pio run -t upload` (from here). Turn them off
+again afterwards, or USB and the ESP8266 share UART0. Its image differs from
+nix's, so the ESP8266 replaces it with nix's over `^B` at its next check.

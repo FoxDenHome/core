@@ -5,7 +5,6 @@
 #include "esphome/core/component.h"
 #include "esphome/core/hal.h"
 #include "esphome/core/helpers.h"
-#include "esphome/core/preferences.h"
 #include "esphome/components/uart/uart.h"
 #include "esphome/components/update/update_entity.h"
 
@@ -19,7 +18,7 @@ class Stk500v2Update : public update::UpdateEntity, public Component, public uar
   void setup() override;
   void loop() override;
   void dump_config() override;
-  // After the UART (BUS) and the preferences
+  // After the UART (BUS)
   float get_setup_priority() const override { return setup_priority::DATA; }
 
   void perform(bool force) override;
@@ -65,11 +64,10 @@ class Stk500v2Update : public update::UpdateEntity, public Component, public uar
   void query_timeout_();
   void publish_versions_();
 
-  void start_flash_(bool bootloader_waiting);
-  void begin_attempt_(bool bootloader_waiting);
+  void start_flash_();
+  void begin_attempt_();
   void fail_attempt_(const char *reason);
   void finish_flash_();
-  void set_pending_(bool pending);
 
   void read_frame_byte_(uint8_t c);
   void handle_reply_(const uint8_t *body, size_t len);
@@ -99,10 +97,8 @@ class Stk500v2Update : public update::UpdateEntity, public Component, public uar
   // An auto update is tried once per boot (and on the power-on after a failed one)
   bool auto_tried_{false};
 
-  // A flash didn't start or broke off: retried while the bootloader waits
-  // after the next power-on (kept in flash so it survives that)
-  bool pending_{false};
-  ESPPreferenceObject pending_pref_;
+  // The last flash failed (until the next one, or the AVR reports this image)
+  bool failed_{false};
 
   Phase phase_{Phase::IDLE};
   uint32_t phase_start_{0};

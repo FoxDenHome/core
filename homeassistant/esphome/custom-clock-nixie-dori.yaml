@@ -22,9 +22,8 @@ uart:
 # The ATmega's firmware (nixieclock/ at the repo's root), which nix builds and
 # the ESPHome service puts into firmware/ beside this file. If the ATmega runs
 # anything else, this flashes it there through its bootloader: ^B makes the
-# firmware jump into the bootloader (no reset wire needed). If that can't work
-# (a firmware older than ^B, or a flash that broke off), the next power-on of
-# the clock does: the bootloader waits a moment then, and this catches it.
+# firmware jump into the bootloader (no reset wire needed). A firmware older
+# than ^B, or one a flash broke off, needs USB (see nixieclock/README.md).
 # It also reads the ATmega's lines (and logs them at DEBUG).
 update:
   - platform: stk500v2

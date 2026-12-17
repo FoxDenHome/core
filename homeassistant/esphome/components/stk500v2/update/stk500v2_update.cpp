@@ -61,16 +61,6 @@ void Stk500v2Update::setup() {
   snprintf(crc, sizeof(crc), "%08" PRIx32, this->image_crc_);
   this->update_info_.latest_version = crc;
 
-  this->pending_pref_ = this->make_entity_preference<uint8_t>(0, true);
-  uint8_t pending = 0;
-  this->pending_ = this->pending_pref_.load(&pending) && pending == 1;
-
-  if (this->pending_) {
-    // The bootloader may be listening right now, if this is a power-on
-    ESP_LOGW(TAG, "A flash is pending, trying the bootloader");
-    this->start_flash_(true);
-    return;
-  }
   this->publish_versions_();
   this->set_timeout("check", FIRST_CHECK_MS, [this]() { this->check(); });
 }
@@ -216,7 +206,7 @@ void Stk500v2Update::publish_versions_() {
   this->update_info_.has_progress = false;
   this->update_info_.progress = 0;
   this->update_info_.summary =
-      this->pending_ ? "Flashing didn't finish: power-cycle the device to retry it in the bootloader" : "";
+      this->failed_ ? "Flashing failed. If the AVR's firmware is broken now, flash it over USB (or set reset_pin)" : "";
   this->publish_state();
 }
 
@@ -230,10 +220,10 @@ void Stk500v2Update::perform(bool force) {
     return;
   }
   this->cancel_timeout("check");
-  this->start_flash_(false);
+  this->start_flash_();
 }
 
-void Stk500v2Update::start_flash_(bool bootloader_waiting) {
+void Stk500v2Update::start_flash_() {
   ESP_LOGI(TAG, "Flashing %u bytes", (unsigned) this->image_size_);
   this->attempt_ = 0;
   this->state_ = update::UPDATE_STATE_INSTALLING;
@@ -242,20 +232,16 @@ void Stk500v2Update::start_flash_(bool bootloader_waiting) {
   this->last_progress_ = 0xFF;
   this->publish_state();
   this->high_freq_.start();
-  this->begin_attempt_(bootloader_waiting);
+  this->begin_attempt_();
 }
 
-void Stk500v2Update::begin_attempt_(bool bootloader_waiting) {
+void Stk500v2Update::begin_attempt_() {
   this->attempt_++;
   this->waiting_ = false;
   this->rx_state_ = 0;
   this->seq_ = 0;
   this->phase_start_ = millis();
 
-  if (bootloader_waiting) {
-    this->phase_ = Phase::SYNC;
-    return;
-  }
   this->phase_ = Phase::ENTER;
   if (this->reset_pin_ != nullptr) {
     this->reset_pin_->digital_write(false);
@@ -276,16 +262,17 @@ void Stk500v2Update::fail_attempt_(const char *reason) {
     // Not IDLE, so check() and perform() keep out meanwhile
     this->phase_ = Phase::RETRY;
     this->waiting_ = false;
-    this->set_timeout("retry", RETRY_WAIT_MS, [this]() { this->begin_attempt_(false); });
+    this->set_timeout("retry", RETRY_WAIT_MS, [this]() { this->begin_attempt_(); });
     return;
   }
 
   ESP_LOGE(TAG, "Flashing failed: %s", reason);
   this->high_freq_.stop();
   this->phase_ = Phase::IDLE;
-  // A reset pin gets to the bootloader anytime; without one, the power-on
-  // after this is the way in if the application is broken now
-  this->set_pending_(this->reset_pin_ == nullptr);
+  // With a reset pin the next try gets in all the same. Without one, an
+  // application this broke off can't jump into the bootloader any more (the
+  // bootloader only waits after a power-on, too briefly to catch it)
+  this->failed_ = true;
   this->queried_ = false;
   this->publish_versions_();
   this->set_timeout("check", RECHECK_MS, [this]() { this->check(); });
@@ -295,22 +282,11 @@ void Stk500v2Update::finish_flash_() {
   ESP_LOGI(TAG, "Flashed and verified");
   this->high_freq_.stop();
   this->phase_ = Phase::IDLE;
-  this->set_pending_(false);
+  this->failed_ = false;
   this->queried_ = false;
   this->update_info_.has_progress = false;
   this->publish_versions_();
   this->set_timeout("check", RECHECK_MS, [this]() { this->check(); });
-}
-
-void Stk500v2Update::set_pending_(bool pending) {
-  if (this->pending_ == pending) {
-    return;
-  }
-  this->pending_ = pending;
-  uint8_t value = pending ? 1 : 0;
-  this->pending_pref_.save(&value);
-  // Before someone pulls the plug
-  global_preferences->sync();
 }
 
 void Stk500v2Update::read_frame_byte_(uint8_t c) {

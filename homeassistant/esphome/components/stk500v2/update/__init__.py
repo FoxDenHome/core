@@ -9,9 +9,9 @@ an update is available (and installed by itself with auto_update).
 
 To flash, the AVR has to be brought into its bootloader: with reset_pin
 (driven low to reset it), or with bootloader_command, which the AVR's firmware
-answers by jumping into its bootloader. Without reset_pin, a flash that could
-not start or broke off is retried while the bootloader waits after the next
-power-on.
+answers by jumping into its bootloader. Without reset_pin, a firmware that
+doesn't know bootloader_command (or a flash that broke off and left none) has
+to be flashed some other way, over USB say.
 """
 
 import zlib
