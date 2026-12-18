@@ -1,104 +1,72 @@
 #include "DisplayTask_Clock.h"
 #include "Display.h"
-#include "config.h"
 #include "const.h"
-#include "rtc.h"
 
-#include <EEPROM.h>
-#include <TimeLib.h>
+#define SECONDS_PER_DAY (24UL * 60UL * 60UL)
 
-void DisplayTask_Clock::handleButtonPress(const Button button, const PressType pressType) {
-	if ((button == UP || button == DOWN) && pressType == Click && !DisplayTask::editMode) {
-		currentEffect = static_cast<DisplayEffect>(static_cast<byte>(currentEffect) + 1);
-		if (currentEffect == FIRST_INVALID) {
-			currentEffect = NONE;
-		}
-		const DisplayEffect saveEffect = currentEffect;
-		EEPROM.put(EEPROM_STORAGE_CURRENT_EFFECT, saveEffect);
-		return;
-	}
-	DisplayTask::handleButtonPress(button, pressType);
+void DisplayTask_Clock::setTime(const byte h, const byte m, const byte s) {
+	this->secondOfDay = (h * 60UL + m) * 60UL + s;
+	this->lastTick = millis();
+	this->timeSet = true;
 }
 
-void DisplayTask_Clock::handleEdit(const byte digit, const bool up) {
-	this->_handleEditHelper(digit, up, h, m, s, 23, 59, 59);
-
-	tmElements_t tm;
-	breakTime(now(), tm);
-	tm.Hour = h;
-	tm.Minute = m;
-	tm.Second = s;
-	rtcSetTime(tm);
+void DisplayTask_Clock::tick() {
+	// In whole seconds, so millis() wrapping around doesn't matter
+	const unsigned long elapsed = (millis() - this->lastTick) / ONE_SECOND_IN_MS;
+	if (elapsed == 0) {
+		return;
+	}
+	this->lastTick += elapsed * ONE_SECOND_IN_MS;
+	this->secondOfDay = (this->secondOfDay + elapsed) % SECONDS_PER_DAY;
 }
 
 bool DisplayTask_Clock::refresh() {
 	const unsigned long curMillis = millis();
-	bool timeChanged = false;
 
-	if (!DisplayTask::editMode) {
-		const time_t _n = now();
-		const byte h = hour(_n);
-		const byte m = minute(_n);
-		const byte s = second(_n);
+	// There is no RTC: the time comes from the ESP8266 (^T), and until it
+	// does, the time's tubes stay dark
+	if (!this->timeSet) {
+		for (byte i = 0; i < 6; i++) {
+			this->setDisplayData(i, NO_TUBES);
+		}
+		this->dotMask = 0;
+		this->insertTemp();
+		return true;
+	}
 
-		if (this->s != s || this->m != m || this->h != h) {
-			timeChanged = true;
-#ifdef CLOCK_TICK_HALFSECOND
-			lastSChange = curMillis;
-#endif
-			if (h < 4) {
-				if (s % 5 == 2) {
-					displayAntiPoison(1);
-				}
-			}
-			else if (s == 2 && m % 10 == 2) {
-				displayAntiPoison(2);
+	const byte h = this->secondOfDay / 3600UL;
+	const byte m = (this->secondOfDay / 60UL) % 60;
+	const byte s = this->secondOfDay % 60;
+
+	if (this->s != s || this->m != m || this->h != h) {
+		lastSChange = curMillis;
+		if (h < 4) {
+			if (s % 5 == 2) {
+				displayAntiPoison(1);
 			}
 		}
-
-		this->h = h;
-		this->m = m;
-		this->s = s;
-
-		this->insertTemp();
-	}
-	else {
-		this->setDisplayData(6, NO_TUBES);
-		this->setDisplayData(7, NO_TUBES);
-		this->setDisplayData(8, NO_TUBES);
-		timeChanged = true;
+		else if (s == 2 && m % 10 == 2) {
+			displayAntiPoison(2);
+		}
 	}
 
-	if (DisplayTask::editMode ||
-#ifdef CLOCK_TICK_HALFSECOND
-		((curMillis - lastSChange) < 500UL)
-#else
-		((this->s % 2) == 0)
-#endif
-	) {
+	this->h = h;
+	this->m = m;
+	this->s = s;
+
+	// The colons are lit for the first half of every second
+	if ((curMillis - lastSChange) < 500UL) {
 		this->dotMask = DOT_1_UP | DOT_1_DOWN | DOT_2_UP | DOT_2_DOWN;
 	}
 	else {
 		this->dotMask = 0;
 	}
 
-	if (!DisplayTask::editMode) {
-		timeChanged |= this->insertTemp();
-	}
+	this->insertTemp();
 
-	if (!timeChanged) {
-		return true;
-	}
+	insert2(0, h, false);
+	insert2(2, m, false);
+	insert2(4, s, false);
 
-#ifdef CLOCK_TRIM_HOURS
-	insert1(0, this->h / 10, true);
-	insert1(1, this->h, false);
-#else
-	insert2(0, this->h, false);
-#endif
-	insert2(2, this->m, false);
-	insert2(4, this->s, false);
-
-	return DisplayTask::refresh();
+	return true;
 }
-

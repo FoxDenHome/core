@@ -13,27 +13,6 @@ let
     rev = "1.8.6";
     hash = "sha256-wfqGrdDDGdxMiOc06BfOFzvaF0VpVPz+lmjPTkTfvdw=";
   };
-  # platformio.ini's lib_deps, at the versions it resolves to
-  libs = {
-    DS3232RTC = pkgs.fetchFromGitHub {
-      owner = "JChristensen";
-      repo = "DS3232RTC";
-      rev = "2.0.1";
-      hash = "sha256-7yIJJtR6D1LPTUkJM/IT0cm6SzpZO7fzGQ8NGmWecU0=";
-    };
-    OneButton = pkgs.fetchFromGitHub {
-      owner = "mathertel";
-      repo = "OneButton";
-      rev = "2.6.2";
-      hash = "sha256-CKU88Om134zPQBNjr4lY7LloVqMbly+j6yVkkcAqZbg=";
-    };
-    Time = pkgs.fetchFromGitHub {
-      owner = "PaulStoffregen";
-      repo = "Time";
-      rev = "v1.6.1";
-      hash = "sha256-YHkiHvPabZ0e4Nt3hYOwNPdKSbRPRmwrGl+d7cxwubs=";
-    };
-  };
 in
 pkgs.stdenvNoCC.mkDerivation {
   pname = "nixieclock";
@@ -64,15 +43,13 @@ pkgs.stdenvNoCC.mkDerivation {
   buildPhase = ''
     runHook preBuild
 
-    includes=(-Iinclude -I${core}/cores/arduino -I${core}/variants/mega)
-    for lib in ${core}/libraries/{EEPROM,SPI,Wire}/src ${libs.DS3232RTC}/src ${libs.OneButton}/src ${libs.Time}; do
-      includes+=(-I"$lib")
-    done
+    includes=(-Iinclude -I${core}/cores/arduino -I${core}/variants/mega
+      -I${core}/libraries/EEPROM/src -I${core}/libraries/SPI/src)
 
     compile() { # <source> <object>
       case "$1" in
         *.c) avr-gcc -c -std=gnu11 $MCU_FLAGS $COMMON_FLAGS "''${includes[@]}" "$1" -o "$2" ;;
-        *.cpp) avr-g++ -c $CXX_ONLY_FLAGS $MCU_FLAGS $COMMON_FLAGS -DFW_VERSION='"nix"' "''${includes[@]}" "$1" -o "$2" ;;
+        *.cpp) avr-g++ -c $CXX_ONLY_FLAGS $MCU_FLAGS $COMMON_FLAGS "''${includes[@]}" "$1" -o "$2" ;;
         *.S) avr-gcc -c -x assembler-with-cpp -flto $MCU_FLAGS "''${includes[@]}" "$1" -o "$2" ;;
       esac
     }
@@ -81,9 +58,7 @@ pkgs.stdenvNoCC.mkDerivation {
     # what the firmware uses (and its ISRs) is linked
     mkdir -p obj/core obj/app
     i=0
-    for f in ${core}/cores/arduino/*.{c,cpp,S} ${core}/libraries/{SPI,Wire}/src/*.cpp \
-        ${core}/libraries/Wire/src/utility/*.c ${libs.DS3232RTC}/src/*.cpp \
-        ${libs.OneButton}/src/*.cpp ${libs.Time}/*.cpp; do
+    for f in ${core}/cores/arduino/*.{c,cpp,S} ${core}/libraries/SPI/src/*.cpp; do
       compile "$f" "obj/core/$i-$(basename "$f").o"
       i=$((i + 1))
     done

@@ -2,8 +2,6 @@
 
 #include <stdint.h>
 
-void forceReset();
-
 // Resets into the bootloader (see reset.cpp); does not return
 void resetToBootloader();
 

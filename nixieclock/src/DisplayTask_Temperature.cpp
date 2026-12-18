@@ -12,8 +12,6 @@ bool DisplayTask_Temperature::isActive() const {
 }
 
 bool DisplayTask_Temperature::refresh() {
-	DisplayTask::editMode = false;
-
 	const float temp = temperatureGet();
 
 	const bool hideNext = insert2(0, temp / 100.0, true);

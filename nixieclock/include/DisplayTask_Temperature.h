@@ -10,8 +10,4 @@ public:
 
 protected:
 	bool isActive() const override;
-
-private:
-	unsigned long lastTempRefresh = 0;
-	int temp = 0;
 };

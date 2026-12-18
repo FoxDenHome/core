@@ -4,48 +4,25 @@
 
 #include <Arduino.h>
 
-enum Button {
-	SET,
-	UP,
-	DOWN,
-};
-enum PressType {
-	Click,
-	LongPressStart,
-};
-
 class DisplayTask {
 public:
-	virtual bool refresh();
-	virtual void handleButtonPress(const Button button, const PressType press);
-	static void buttonHandler(const Button button, const PressType press);
+	// Renders into displayData and dotMask; returns whether effects may run
+	virtual bool refresh() = 0;
 
-	virtual void handleEdit(const byte /*digit*/, const bool /*up*/) { };
-
-	// Add/Remove from selection cycle
-	void add();
-	void remove();
-
-	static DisplayTask* findNext(DisplayTask *dt_current);
-	void showIfActiveOtherwiseShowSelected();
-
-	byte red = 0, green = 0, blue = 0;
 	byte dotMask = 0;
 	uint16_t displayData[9];
 	bool isDirty = false;
 
-	bool loPri = false;
-	static bool editMode;
-	static bool buttonLock;
+	// The underlight; off unless a command sets it (only the flash message,
+	// countdown and stopwatch take a color)
+	byte red = 0, green = 0, blue = 0;
+	// Sets the color from 6 hex digits at offset, if data has them
+	void setColorFromInput(const byte offset, const String& data);
 
-	void saveColor(int16_t addr);
-	void loadColor(int16_t addr);
-	void setDisplayData(const byte offset, const uint16_t data);
-	void setColorFromInput(const byte offset, const int16_t eepromBase, const String& data);
+	// Makes this the screen shown when nothing more important is
 	void select();
-	bool isSelected() const;
-
 	void setCurrent();
+	void showIfActiveOtherwiseShowSelected();
 
 	static DisplayTask* retrieveCurrent();
 	static void activateSelected();
@@ -55,25 +32,13 @@ public:
 	static DisplayTask *standard;
 
 protected:
-	static unsigned long lastButtonPress;
-
-	static byte editModePos;
-
-	void _handleEditHelper(const byte digit, const bool up, byte& a, byte& b, byte& c, const byte amax, const byte bmax, const byte cmax);
-
-	bool insertTemp();
-	float lastTemp = NAN;
-
+	void setDisplayData(const byte offset, const uint16_t data);
+	void insertTemp();
 	void insert1(const byte offset, const byte data, const bool trimLeadingZero);
 	bool insert2(const byte offset, const byte data, const bool trimLeadingZero);
-	bool showShortTime(const unsigned long timeMs, bool trimLZ);
+	void showShortTime(const unsigned long timeMs, bool trimLZ);
 
 private:
-	DisplayTask *list_next;
-	DisplayTask *list_prev;
-
 	static DisplayTask *current;
 	static DisplayTask *selected;
-
-	bool isAdded = false;
 };

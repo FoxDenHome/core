@@ -12,13 +12,8 @@ enum DisplayEffect {
 };
 extern volatile DisplayEffect currentEffect;
 
-const uint16_t INVALID_TUBES = 0xFFFF;
 const uint16_t ALL_TUBES = ((1 << 10) - 1);
 const uint16_t NO_TUBES = 0;
-
-extern volatile byte dotMask;
-extern volatile bool renderAlways;
-extern volatile uint16_t displayData[9];
 
 void displayInit();
 void displayLoop();
@@ -49,4 +44,3 @@ inline uint16_t getNumber(const byte idx) {
 #define SYMBOL_n _MKSYM(5)
 #define SYMBOL_MICRO _MKSYM(6)
 #define SYMBOL_DEGREES_C _MKSYM(7)
-

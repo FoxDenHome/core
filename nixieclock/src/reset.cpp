@@ -4,7 +4,7 @@
 #include <avr/pgmspace.h>
 #include <Arduino.h>
 
-void forceReset() {
+static void __attribute__((noreturn)) forceReset() {
 	MCUSR = 0;
 	wdt_disable();
 

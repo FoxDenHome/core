@@ -1,22 +1,47 @@
+#include <SPI.h>
+
 #include "Display.h"
 #include "DisplayTask.h"
-#include "DisplayDriver.h"
 #include "const.h"
-#include "config.h"
 
-unsigned long antiPoisonLeft = 0;
-unsigned long lastDisplayRender = 0;
+static unsigned long antiPoisonLeft = 0;
+static unsigned long lastDisplayRender = 0;
 
-volatile uint16_t displayData[9] = { 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+static volatile uint16_t displayData[9] = { 0, 0, 0, 0, 0, 0, 0, 0, 0 };
 
-volatile unsigned long dataIsTransitioning[9] = { 0, 0, 0, 0, 0, 0, 0, 0, 0 };
-volatile bool renderAlways = false;
-volatile bool renderNoMultiplex = false;
+static volatile unsigned long dataIsTransitioning[9] = { 0, 0, 0, 0, 0, 0, 0, 0, 0 };
 
-volatile byte dotMask = 0;
-volatile bool allowEffects = false;
+static volatile byte dotMask = 0;
+static volatile bool allowEffects = false;
 
 volatile DisplayEffect currentEffect = SLOT_MACHINE;
+
+//   Number      Tube
+// [456789DU] [333333DD]
+// [67890123] [22223333]
+// [89012345] [11222222]
+// [01234567] [11111111]
+#define SPI_3TUBE_XFER(A, B, C, DOTOFF) { \
+	t1 = displayData[A]; \
+	t2 = displayData[B]; \
+	t3 = displayData[C]; \
+	SPI.transfer(t3 >> 4 | ((dotMask >> DOTOFF) & 0x3) << 6); \
+	SPI.transfer(t2 >> 6 | t3 << 4); \
+	SPI.transfer(t1 >> 8 | t2 << 2); \
+	SPI.transfer(t1); \
+}
+
+static void displayDriverRefresh() {
+	uint16_t t1, t2, t3;
+
+	SPI.beginTransaction(SPISettings(4000000, MSBFIRST, SPI_MODE2));
+	digitalWrite(PIN_DISPLAY_LATCH, LOW);
+	SPI_3TUBE_XFER(6, 7, 8, 4);
+	SPI_3TUBE_XFER(3, 4, 5, 2);
+	SPI_3TUBE_XFER(0, 1, 2, 0);
+	digitalWrite(PIN_DISPLAY_LATCH, HIGH);
+	SPI.endTransaction();
+}
 
 void displayAntiPoisonOff() {
 	antiPoisonLeft = 0;
@@ -33,7 +58,7 @@ void displayAntiPoison(const unsigned long count) {
 	}
 }
 
-void renderSendToNixies(const bool isDirty) {
+static void renderSendToNixies(const bool isDirty) {
 	static bool hasEffects = false;
 	static uint16_t dataToDisplayTransitionEnd[9] = { NO_TUBES, NO_TUBES, NO_TUBES, NO_TUBES, NO_TUBES };
 	static uint16_t dataToDisplayPrevious[9] = { NO_TUBES, NO_TUBES, NO_TUBES, NO_TUBES, NO_TUBES };
@@ -94,15 +119,15 @@ void renderSendToNixies(const bool isDirty) {
 	lastCallMicros = curMicros;
 }
 
-void renderNixies() {
+static void renderNixies() {
 	static byte oldAntiPoisonIdx = 255;
 	static uint16_t antiPoisonTable[9] = { 0, 0, 0, 0, 0, 0, 0, 0, 0 };
 
 	bool isDirty = false;
 
-	static byte redOld = 1, greenOld = 1, blueOld = 1;
+	static byte redOld = 0, greenOld = 0, blueOld = 0;
 
-	static byte redPrevious = 1, greenPrevious = 1, bluePrevious = 1;
+	static byte redPrevious = 0, greenPrevious = 0, bluePrevious = 0;
 	static unsigned long colorTransProg = 0;
 
 	const unsigned long curMicros = micros();
@@ -207,7 +232,7 @@ void renderNixies() {
 }
 
 void displayInit() {
-
+	SPI.begin();
 }
 
 void displayLoop() {

@@ -5,7 +5,10 @@ Firmware for the nixie clock's ATmega2560 (formerly
 The clock is driven by a Mega2560+WiFi R3 board: an ATmega2560, which the
 clock needs for its 5 V GPIO, and an ESP8266 on the same board, which runs
 ESPHome (`homeassistant/esphome/custom-clock-nixie-dori.yaml`) and talks to
-the ATmega over a UART (the `^` commands in `src/serial_host.cpp`).
+the ATmega over a UART (the `^` commands in `src/serial.cpp`).
+
+The clock has no controls of its own: the ESP8266 is its only input. There is
+no RTC either, and no buttons are read.
 
 ## Updates
 
@@ -49,13 +52,31 @@ the firmware: give the update entity `reset_pin`. Put a diode in that wire,
 cathode toward the ESP8266. RESET is pulled up to 5 V, and the ESP8266's pins
 are 3.3 V.
 
+## Commands
+
+All come from the ESP8266 (HA's actions on the clock, or its `command` action
+for any of them):
+
+- `^T`: the time of day, from HA, which the clock then keeps on its own
+  oscillator (it shows no date)
+- `^S`: the outdoor temperature
+- `^F`: a message shown for a while (the air quality alerts)
+- `^C`, `^W`: countdown and stopwatch
+- `^?`: the screen shown otherwise (time or temperature)
+- `^E`: the effect when digits change
+- `^P`: anti-poisoning (it also runs by itself every 10 minutes and at night)
+- `^V`, `^B`: firmware version and bootloader (see Updates)
+
+The underlight stays off except under a message, countdown or stopwatch, in
+the color their command carries. The EEPROM holds only the effect.
+
 ## Time and temperature
 
 The clock keeps neither the time from HA nor the outdoor temperature across a
-restart. At the end of `setup()` the firmware sends `^$R` to the ESP8266,
-whose update component then asks `^V` and, once answered, runs `on_ready`
-(also after a flash, the ESP8266's own boot, and a time without answers). It
-sends both again.
+restart, and shows neither until the ESP8266 sent them. At the end of
+`setup()` the firmware sends `^$R` to the ESP8266, whose update component then
+asks `^V` and, once answered, runs `on_ready` (also after a flash, the
+ESP8266's own boot, and a time without answers). It sends both again.
 
 ## Startup
 
@@ -76,8 +97,7 @@ which the reset has put every register back to its default.
   where the bootloader listens. Older firmware expected RXD3/TXD3, but it
   answers commands on UART0, too.
 
-The firmware talks to the ESP8266 on `Serial` (UART0). Its echoes and the
-"Ready" line go to `Serial3` (pins 14/15), which serves as a debug port.
+The firmware talks to the ESP8266 on `Serial` (UART0).
 
 ## Building
 

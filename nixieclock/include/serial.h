@@ -2,36 +2,9 @@
 
 #include <Arduino.h>
 
-class CommandSerial {
-public:
-	CommandSerial(HardwareSerial& _serial);
-
-	void init();
-	void loop();
-
-	void sendFirst(const String& text);
-	void sendNext(const String& text);
-	void sendEnd(const String& text);
-	void send(const String& text);
-
-	void echoFirst();
-	void echoFirst(const String& text);
-	void echo(const String& text);
-
-	void sendFirst();
-	void sendEnd();
-	
-	virtual int type() = 0;
-
-protected:
-	virtual void handle() = 0;
-
-    void replyFirst();
-    void replyFirst(const String& reply);
-    void reply(const String& reply);
-
-	HardwareSerial* serial;
-	String buffer;
-	byte commandState;
-	char command;
-};
+// The ESP8266, on UART0 (the board's slide switch on RXD0/TXD0), which is
+// where the bootloader listens, so it can flash this firmware (^B).
+// Commands are ^<command><arguments>\n; replies are ^$<command><reply>\r\n.
+void serialInit();
+void serialLoop();
+void serialSend(const __FlashStringHelper *text);

@@ -1,6 +1,5 @@
 #include "DisplayTask_Flash.h"
 #include "Display.h"
-#include "serial.h"
 
 DisplayTask* DisplayTask_Flash::pre;
 
@@ -95,14 +94,12 @@ void DisplayTask_Flash::setDataFromSerial(const String& data) {
 		this->setDisplayData(i, charToTube(data[i + 11]));
 	}
 
-	this->setColorFromInput(20, -1, data);
+	this->setColorFromInput(20, data);
 
 	this->showIfActiveOtherwiseShowSelected();
 }
 
 bool DisplayTask_Flash::refresh() {
-	DisplayTask::editMode = false;
-
 	if (!this->isActive()) {
 		if (DisplayTask_Flash::pre) {
 			DisplayTask_Flash::pre->setCurrent();
