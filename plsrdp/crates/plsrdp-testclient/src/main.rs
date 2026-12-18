@@ -20,26 +20,25 @@ use std::{
 use anyhow::{Context, bail};
 use clap::{Parser, Subcommand};
 use futures_util::{SinkExt, StreamExt};
-use ironrdp::{
-    connector::{
-        self, BitmapConfig, ClientConnector, ConnectionResult, Credentials, Sequence as _, ServerName,
+use ironrdp_connector::{
+    self as connector, BitmapConfig, ClientConnector, ConnectionResult, Credentials, Sequence as _,
+    ServerName,
+};
+use ironrdp_core::WriteBuf;
+use ironrdp_graphics::image_processing::PixelFormat;
+use ironrdp_pdu::{
+    gcc::KeyboardType,
+    input::{
+        fast_path::{FastPathInputEvent, KeyboardFlags},
+        mouse::{MousePdu, PointerFlags},
     },
-    core::WriteBuf,
-    graphics::image_processing::PixelFormat,
-    pdu::{
-        gcc::KeyboardType,
-        input::{
-            fast_path::{FastPathInputEvent, KeyboardFlags},
-            mouse::{MousePdu, PointerFlags},
-        },
-        rdp::{
-            capability_sets::{MajorPlatformType, client_codecs_capabilities},
-            client_info::{PerformanceFlags, TimezoneInfo},
-        },
+    rdp::{
+        capability_sets::{MajorPlatformType, client_codecs_capabilities},
+        client_info::{PerformanceFlags, TimezoneInfo},
     },
-    session::{ActiveStage, ActiveStageBuilder, ActiveStageOutput, image::DecodedImage},
 };
 use ironrdp_rdcleanpath::{DetectionResult, RDCleanPathMessage, RDCleanPathPdu};
+use ironrdp_session::{ActiveStage, ActiveStageBuilder, ActiveStageOutput, image::DecodedImage};
 use ironrdp_tokio::{FramedWrite, NetworkClient, TokioFramed};
 use serde::Serialize;
 use tokio::io::DuplexStream;
@@ -172,8 +171,8 @@ struct AudioShared {
 }
 
 /// The formats the IronRDP web client advertises (crates/ironrdp-web/src/audio.rs).
-fn web_client_audio_formats() -> Vec<ironrdp::rdpsnd::pdu::AudioFormat> {
-    use ironrdp::rdpsnd::pdu::{AudioFormat, WaveFormat};
+fn web_client_audio_formats() -> Vec<ironrdp_rdpsnd::pdu::AudioFormat> {
+    use ironrdp_rdpsnd::pdu::{AudioFormat, WaveFormat};
     [48_000, 44_100, 22_050]
         .into_iter()
         .map(|rate| AudioFormat {
@@ -190,16 +189,16 @@ fn web_client_audio_formats() -> Vec<ironrdp::rdpsnd::pdu::AudioFormat> {
 
 #[derive(Debug)]
 struct AudioBackend {
-    formats: Vec<ironrdp::rdpsnd::pdu::AudioFormat>,
+    formats: Vec<ironrdp_rdpsnd::pdu::AudioFormat>,
     shared: Arc<Mutex<AudioShared>>,
 }
 
-impl ironrdp::rdpsnd::client::RdpsndClientHandler for AudioBackend {
-    fn get_formats(&self) -> &[ironrdp::rdpsnd::pdu::AudioFormat] {
+impl ironrdp_rdpsnd::client::RdpsndClientHandler for AudioBackend {
+    fn get_formats(&self) -> &[ironrdp_rdpsnd::pdu::AudioFormat] {
         &self.formats
     }
 
-    fn wave(&mut self, f: &ironrdp::rdpsnd::pdu::AudioFormat, _ts: u32, data: std::borrow::Cow<'_, [u8]>) {
+    fn wave(&mut self, f: &ironrdp_rdpsnd::pdu::AudioFormat, _ts: u32, data: std::borrow::Cow<'_, [u8]>) {
         let mut s = self.shared.lock().unwrap();
         s.rate = f.n_samples_per_sec;
         s.channels = f.n_channels;
@@ -214,9 +213,9 @@ impl ironrdp::rdpsnd::client::RdpsndClientHandler for AudioBackend {
         s.peak = s.peak.max(peak);
     }
 
-    fn set_volume(&mut self, _: ironrdp::rdpsnd::pdu::VolumePdu) {}
+    fn set_volume(&mut self, _: ironrdp_rdpsnd::pdu::VolumePdu) {}
 
-    fn set_pitch(&mut self, _: ironrdp::rdpsnd::pdu::PitchPdu) {}
+    fn set_pitch(&mut self, _: ironrdp_rdpsnd::pdu::PitchPdu) {}
 
     fn close(&mut self) {}
 }
@@ -240,7 +239,7 @@ struct ClipShared {
 #[derive(Debug)]
 struct ClipBackend(Arc<Mutex<ClipShared>>);
 
-impl ironrdp::core::AsAny for ClipBackend {
+impl ironrdp_core::AsAny for ClipBackend {
     fn as_any(&self) -> &dyn std::any::Any {
         self
     }
@@ -259,12 +258,12 @@ fn decode_unicode_text(data: &[u8]) -> String {
     String::from_utf16_lossy(&units)
 }
 
-impl ironrdp::cliprdr::backend::CliprdrBackend for ClipBackend {
+impl ironrdp_cliprdr::backend::CliprdrBackend for ClipBackend {
     fn temporary_directory(&self) -> &str {
         "/nonexistent"
     }
-    fn client_capabilities(&self) -> ironrdp::cliprdr::pdu::ClipboardGeneralCapabilityFlags {
-        ironrdp::cliprdr::pdu::ClipboardGeneralCapabilityFlags::USE_LONG_FORMAT_NAMES
+    fn client_capabilities(&self) -> ironrdp_cliprdr::pdu::ClipboardGeneralCapabilityFlags {
+        ironrdp_cliprdr::pdu::ClipboardGeneralCapabilityFlags::USE_LONG_FORMAT_NAMES
     }
     fn on_ready(&mut self) {
         self.0.lock().unwrap().ready = true;
@@ -274,18 +273,18 @@ impl ironrdp::cliprdr::backend::CliprdrBackend for ClipBackend {
     }
     fn on_process_negotiated_capabilities(
         &mut self,
-        _: ironrdp::cliprdr::pdu::ClipboardGeneralCapabilityFlags,
+        _: ironrdp_cliprdr::pdu::ClipboardGeneralCapabilityFlags,
     ) {
     }
-    fn on_remote_copy(&mut self, formats: &[ironrdp::cliprdr::pdu::ClipboardFormat]) {
+    fn on_remote_copy(&mut self, formats: &[ironrdp_cliprdr::pdu::ClipboardFormat]) {
         let mut s = self.0.lock().unwrap();
         s.server_formats = formats.iter().map(|f| f.id().value()).collect();
         s.announcements += 1;
     }
-    fn on_format_data_request(&mut self, _: ironrdp::cliprdr::pdu::FormatDataRequest) {
+    fn on_format_data_request(&mut self, _: ironrdp_cliprdr::pdu::FormatDataRequest) {
         self.0.lock().unwrap().pending_requests += 1;
     }
-    fn on_format_data_response(&mut self, r: ironrdp::cliprdr::pdu::FormatDataResponse<'_>) {
+    fn on_format_data_response(&mut self, r: ironrdp_cliprdr::pdu::FormatDataResponse<'_>) {
         let text = if r.is_error() {
             "<error>".to_string()
         } else {
@@ -293,19 +292,19 @@ impl ironrdp::cliprdr::backend::CliprdrBackend for ClipBackend {
         };
         self.0.lock().unwrap().received = Some(text);
     }
-    fn on_file_contents_request(&mut self, _: ironrdp::cliprdr::pdu::FileContentsRequest) {}
-    fn on_file_contents_response(&mut self, _: ironrdp::cliprdr::pdu::FileContentsResponse<'_>) {}
-    fn on_lock(&mut self, _: ironrdp::cliprdr::pdu::LockDataId) {}
-    fn on_unlock(&mut self, _: ironrdp::cliprdr::pdu::LockDataId) {}
+    fn on_file_contents_request(&mut self, _: ironrdp_cliprdr::pdu::FileContentsRequest) {}
+    fn on_file_contents_response(&mut self, _: ironrdp_cliprdr::pdu::FileContentsResponse<'_>) {}
+    fn on_lock(&mut self, _: ironrdp_cliprdr::pdu::LockDataId) {}
+    fn on_unlock(&mut self, _: ironrdp_cliprdr::pdu::LockDataId) {}
 }
 
-type Cliprdr = ironrdp::cliprdr::CliprdrClient;
+type Cliprdr = ironrdp_cliprdr::CliprdrClient;
 
 /// Encode and send what the clipboard channel produced.
 async fn send_clip(
     framed: &mut TokioFramed<DuplexStream>,
     stage: &ActiveStage,
-    msgs: ironrdp::cliprdr::CliprdrSvcMessages<ironrdp::cliprdr::Client>,
+    msgs: ironrdp_cliprdr::CliprdrSvcMessages<ironrdp_cliprdr::Client>,
 ) -> anyhow::Result<()> {
     let frame = stage.process_svc_processor_messages(msgs)?;
     framed.write_all(&frame).await.context("writing clipboard PDU")?;
@@ -326,8 +325,8 @@ async fn serve_clip(
         && let Some(c) = stage.get_svc_processor_mut::<Cliprdr>()
     {
         let formats: &[_] = if has_text {
-            &[ironrdp::cliprdr::pdu::ClipboardFormat::new(
-                ironrdp::cliprdr::pdu::ClipboardFormatId::CF_UNICODETEXT,
+            &[ironrdp_cliprdr::pdu::ClipboardFormat::new(
+                ironrdp_cliprdr::pdu::ClipboardFormatId::CF_UNICODETEXT,
             )]
         } else {
             &[]
@@ -346,8 +345,8 @@ async fn serve_clip(
             s.local.clone()
         };
         let resp = match text {
-            Some(t) => ironrdp::cliprdr::pdu::FormatDataResponse::new_unicode_string(&t),
-            None => ironrdp::cliprdr::pdu::FormatDataResponse::new_error(),
+            Some(t) => ironrdp_cliprdr::pdu::FormatDataResponse::new_unicode_string(&t),
+            None => ironrdp_cliprdr::pdu::FormatDataResponse::new_error(),
         };
         let Some(c) = stage.get_svc_processor::<Cliprdr>() else {
             return Ok(());
@@ -363,7 +362,7 @@ struct NoNetwork;
 impl NetworkClient for NoNetwork {
     async fn send(
         &mut self,
-        _: &ironrdp::connector::sspi::generator::NetworkRequest,
+        _: &ironrdp_connector::sspi::generator::NetworkRequest,
     ) -> connector::ConnectorResult<Vec<u8>> {
         Err(connector::general_err!("network access is not supported"))
     }
@@ -405,8 +404,7 @@ fn config(
         client_dir: String::new(),
         platform: MajorPlatformType::UNIX,
         enable_server_pointer: false,
-        request_data: routing_token
-            .map(|t| ironrdp::pdu::nego::NegoRequestData::routing_token(t.to_string())),
+        request_data: routing_token.map(|t| ironrdp_pdu::nego::NegoRequestData::routing_token(t.to_string())),
         autologon: false,
         // Deprecated, but the struct has no Default; audio_playback_mode decides.
         #[expect(deprecated, reason = "Config has no Default, so every field must be named")]
@@ -425,6 +423,9 @@ fn config(
         hardware_id: None,
         license_cache: None,
         timezone_info: TimezoneInfo::default(),
+        dynamic_time_zone: None,
+        // rdpsnd only, no ironrdp-rdpaudio channels.
+        redirect_multiple_audio_devices: false,
         alternate_shell: String::new(),
         work_dir: String::new(),
         monitor_layout: None,
@@ -434,11 +435,11 @@ fn config(
         monitor_extended_layout: None,
         relative_mouse_input: false,
         enable_standard_rdp_security: false,
-        connection_type: ironrdp::pdu::gcc::ConnectionType::Lan,
+        connection_type: ironrdp_pdu::gcc::ConnectionType::Lan,
         remote_application_mode: false,
-        rail_support_level: ironrdp::pdu::rdp::capability_sets::RailSupportLevel::empty(),
+        rail_support_level: ironrdp_pdu::rdp::capability_sets::RailSupportLevel::empty(),
         support_dyn_vc_gfx_protocol: false,
-        rdp_version: ironrdp::pdu::gcc::RdpVersion::V5_PLUS,
+        rdp_version: ironrdp_pdu::gcc::RdpVersion::V5_PLUS,
     })
 }
 
@@ -810,12 +811,12 @@ fn channels(
 ) -> ClientConnector {
     // Display control (MS-RDPEDISP) rides on the dynamic channel; needed for `resize`.
     let mut connector = connector
-        .with_static_channel(ironrdp::dvc::DrdynvcClient::new().with_dynamic_channel(
-            ironrdp::displaycontrol::client::DisplayControlClient::new(|_| Ok(Vec::new())),
+        .with_static_channel(ironrdp_dvc::DrdynvcClient::new().with_dynamic_channel(
+            ironrdp_displaycontrol::client::DisplayControlClient::new(|_| Ok(Vec::new())),
         ))
         .with_static_channel(Cliprdr::new(Box::new(ClipBackend(clip.clone()))));
     if a.audio {
-        connector.attach_static_channel(ironrdp::rdpsnd::client::Rdpsnd::new(Box::new(AudioBackend {
+        connector.attach_static_channel(ironrdp_rdpsnd::client::Rdpsnd::new(Box::new(AudioBackend {
             formats: web_client_audio_formats(),
             shared: audio.clone(),
         })));
@@ -995,20 +996,18 @@ fn parse_redirection(r: &[u8]) -> anyhow::Result<Redirect> {
 
 /// The PDU that ends a login connection: a redirection, or an error.
 fn redirect_or_refusal(pdu: &[u8]) -> anyhow::Result<Redirect> {
-    use ironrdp::pdu::rdp::headers::{IoChannelPdu, ShareDataPdu, decode_io_channel};
+    use ironrdp_pdu::rdp::headers::{IoChannelPdu, ShareDataPdu, decode_io_channel};
     let ind =
-        ironrdp::pdu::mcs::decode_send_data_indication(pdu).context("expected a Send Data Indication")?;
+        ironrdp_pdu::mcs::decode_send_data_indication(pdu).context("expected a Send Data Indication")?;
     let data: &[u8] = ind.user_data;
     if data.len() >= 8 && u16::from_le_bytes([data[2], data[3]]) & 0xf == 0xa {
         return parse_redirection(&data[8..]);
     }
     match decode_io_channel(ind).context("decoding the server's reply")? {
         IoChannelPdu::Data(d) => match d.pdu {
-            ShareDataPdu::ServerSetErrorInfo(
-                ironrdp::pdu::rdp::server_error_info::ServerSetErrorInfoPdu(
-                    ironrdp::pdu::rdp::server_error_info::ErrorInfo::ProtocolIndependentCode(code),
-                ),
-            ) => Err(Refused(format!("{code:?}")).into()),
+            ShareDataPdu::ServerSetErrorInfo(ironrdp_pdu::rdp::server_error_info::ServerSetErrorInfoPdu(
+                ironrdp_pdu::rdp::server_error_info::ErrorInfo::ProtocolIndependentCode(code),
+            )) => Err(Refused(format!("{code:?}")).into()),
             other => bail!("unexpected data PDU {other:?}"),
         },
         _ => bail!("unexpected I/O channel PDU"),
@@ -1157,7 +1156,7 @@ async fn reactivate(
         {
             tracing::info!(?desktop_size, "reactivated");
             stage.set_fastpath_processor(
-                ironrdp::session::fast_path::ProcessorBuilder {
+                ironrdp_session::fast_path::ProcessorBuilder {
                     io_channel_id: factory.io_channel_id(),
                     user_channel_id: factory.user_channel_id(),
                     share_id,
@@ -1239,14 +1238,14 @@ async fn run_session(
                             Special::ClipSet(text) => {
                                 clip.lock().unwrap().local = Some(text);
                                 let c = stage.get_svc_processor_mut::<Cliprdr>().context("no clipboard channel")?;
-                                let msgs = c.initiate_copy(&[ironrdp::cliprdr::pdu::ClipboardFormat::new(
-                                    ironrdp::cliprdr::pdu::ClipboardFormatId::CF_UNICODETEXT,
+                                let msgs = c.initiate_copy(&[ironrdp_cliprdr::pdu::ClipboardFormat::new(
+                                    ironrdp_cliprdr::pdu::ClipboardFormatId::CF_UNICODETEXT,
                                 )])?;
                                 send_clip(&mut framed, &stage, msgs).await?;
                             }
                             Special::ClipGet => {
                                 let c = stage.get_svc_processor_mut::<Cliprdr>().context("no clipboard channel")?;
-                                let msgs = c.initiate_paste(ironrdp::cliprdr::pdu::ClipboardFormatId::CF_UNICODETEXT)?;
+                                let msgs = c.initiate_paste(ironrdp_cliprdr::pdu::ClipboardFormatId::CF_UNICODETEXT)?;
                                 send_clip(&mut framed, &stage, msgs).await?;
                             }
                         }

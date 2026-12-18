@@ -321,10 +321,10 @@ fn client_credentials(input: &[u8]) -> anyhow::Result<ClientLogin> {
         ironrdp_core::decode(input).map_err(|e| anyhow::anyhow!("Client Info PDU: {e}"))?;
     let info: ClientInfoPdu = ironrdp_core::decode(data.0.user_data.as_ref())
         .map_err(|e| anyhow::anyhow!("Client Info PDU: {e}"))?;
-    let c = info.client_info.credentials;
+    let mut c = info.client_info.credentials;
     Ok(ClientLogin {
-        username: c.username,
-        password: Secret(c.password),
+        username: std::mem::take(&mut c.username),
+        password: Secret(std::mem::take(&mut c.password)),
     })
 }
 

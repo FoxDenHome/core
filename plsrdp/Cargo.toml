@@ -16,23 +16,25 @@ async-trait = "0.1"
 bytes = "1"
 bitflags = "2"
 image = { version = "0.25", default-features = false, features = ["png"] }
-# IronRDP: the set matching ironrdp-server 0.14.0 (see docs/spikes/S5.md). Bump them together
-# (Renovate groups them): the server's public API pins each of these crates' versions.
-ironrdp = { version = "=0.18.0", default-features = false }
-ironrdp-server = { version = "=0.14.0", default-features = false, features = ["rayon", "egfx"] }
+# IronRDP: the set matching ironrdp-server 0.15.0 (see docs/spikes/S5.md). Bump them together
+# (Renovate groups them): the server's public API pins each of these crates' versions. No
+# umbrella `ironrdp` crate: its releases lag the individual crates and pull in older ones.
+ironrdp-session = "=0.15.0"
+ironrdp-graphics = "=0.12.0"
+ironrdp-server = { version = "=0.15.0", default-features = false, features = ["rayon", "egfx"] }
 ironrdp-rdcleanpath = "=0.3.1"
-ironrdp-tokio = { version = "=0.13.0", default-features = false }
-ironrdp-acceptor = "=0.13.0"
-ironrdp-async = "=0.13.0"
-ironrdp-connector = "=0.13.0"
-ironrdp-pdu = "=0.11.1"
-ironrdp-cliprdr = "=0.9.1"
+ironrdp-tokio = { version = "=0.14.0", default-features = false }
+ironrdp-acceptor = "=0.14.0"
+ironrdp-async = "=0.14.0"
+ironrdp-connector = "=0.14.0"
+ironrdp-pdu = "=0.12.0"
+ironrdp-cliprdr = "=0.10.0"
 ironrdp-core = "=0.3.1"
-ironrdp-displaycontrol = "=0.11.0"
-ironrdp-egfx = "=0.5.1"
-ironrdp-rdpsnd = "=0.11.1"
-ironrdp-dvc = "=0.10.1"
-ironrdp-svc = "=0.10.1"
+ironrdp-displaycontrol = "=0.12.0"
+ironrdp-egfx = "=0.6.0"
+ironrdp-rdpsnd = "=0.12.0"
+ironrdp-dvc = "=0.11.0"
+ironrdp-svc = "=0.11.0"
 # H.264 encoder, Cisco's OpenH264 built from source (BSD-2-Clause).
 openh264 = { version = "0.9", default-features = false, features = ["source"] }
 # H.264 on the GPU: FFmpeg's h264_vaapi (linked against the system FFmpeg).

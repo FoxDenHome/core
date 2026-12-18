@@ -116,7 +116,11 @@ impl<S> Sniff<S> {
 fn client_info_cookie(frame: &[u8]) -> Option<Option<Zeroizing<Vec<u8>>>> {
     let data: X224<mcs::SendDataRequest<'_>> = ironrdp_core::decode(frame).ok()?;
     let info: ClientInfoPdu = ironrdp_core::decode(data.0.user_data.as_ref()).ok()?;
-    Some(info.client_info.password_cookie.map(|c| Zeroizing::new(c.0)))
+    Some(
+        info.client_info
+            .password_cookie
+            .map(|mut c| Zeroizing::new(std::mem::take(&mut c.0))),
+    )
 }
 
 /// `Some(scale)` if `frame` is the MCS Connect Initial, where `scale` is the desktop scale
