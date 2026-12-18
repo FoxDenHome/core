@@ -59,6 +59,12 @@ time:
     on_time_sync:
       then:
         - script.execute: send_time
+    # A sync is only every 15 minutes: this puts a DST change on the clock as
+    # it happens, and keeps the ATmega's own clock from drifting in between
+    on_time:
+      - seconds: 0
+        then:
+          - script.execute: send_time
 
 sensor:
   - platform: homeassistant
