@@ -32,6 +32,7 @@ foxCast links GStreamer and Qt 6 with CGo, so building needs their development f
 ```sh
 go build ./cmd/foxCast
 install -Dm644 contrib/foxcast.desktop ~/.local/share/applications/foxcast.desktop
+install -Dm644 contrib/foxcast-autostart.desktop ~/.config/autostart/foxcast.desktop   # start with the desktop
 ```
 
 Sending mirror audio as AAC-ELD, for receivers that do not accept ALAC for it, needs libfdk-aac
@@ -52,6 +53,7 @@ changing Go dependencies, update `vendor-hash.txt` with
 ### Tray app
 
 `foxCast gui` (or the foxCast entry in the application menu) puts an icon in the system tray.
+It starts with the desktop (its XDG autostart entry), and only one copy runs per session.
 Clicking it opens a popup against the panel, like Plasma's Networks applet: receivers in use are
 listed first, then paired ones, then the others. Click a receiver to mirror the screen, play a
 file (native file picker) or paste a URL, play the computer's sound on it (Play Sound — the only

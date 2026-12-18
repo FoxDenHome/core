@@ -1,4 +1,5 @@
 # Apple devices: iPhone sideloading (iloader), AirPods (LibrePods), AirPlay (foxCast)
+# foxCast's tray app starts with Plasma (its XDG autostart entry).
 { pkgs, ... }:
 {
   # iloader talks to the phone through usbmuxd

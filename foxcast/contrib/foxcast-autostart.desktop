@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=foxCast
+Comment=Tray icon for AirPlay and Google Cast
+Exec=foxCast gui
+Icon=video-television
+NoDisplay=true
+X-KDE-autostart-phase=2
+X-GNOME-Autostart-enabled=true

@@ -67,6 +67,7 @@ pkgs.buildGoModule {
 
   postInstall = ''
     install -Dm644 contrib/foxcast.desktop $out/share/applications/foxcast.desktop
+    install -Dm644 contrib/foxcast-autostart.desktop $out/etc/xdg/autostart/foxcast.desktop
   '';
 
   passthru.devShell = pkgs.mkShell {

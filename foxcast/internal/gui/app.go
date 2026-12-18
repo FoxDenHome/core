@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/godbus/dbus/v5"
 	qt "github.com/mappu/miqt/qt6"
 	"github.com/mappu/miqt/qt6/mainthread"
 
@@ -27,6 +28,10 @@ const (
 	// clockStatsInterval is how often the PTP line of connected receivers
 	// is refreshed while the popup is shown.
 	clockStatsInterval = time.Second
+
+	// instanceName is held on the session bus so only one copy runs (it
+	// starts with the desktop, and the menu entry would start another).
+	instanceName = "network.foxden.foxcast"
 
 	iconApp     = "video-television"
 	iconActive  = "media-playback-playing"
@@ -158,6 +163,10 @@ func Run(ctx context.Context, backend Backend) error {
 		log.Printf("session bus: %v", err)
 	} else {
 		defer a.bus.close()
+		reply, err := a.bus.conn.RequestName(instanceName, dbus.NameFlagDoNotQueue)
+		if err == nil && reply != dbus.RequestNameReplyPrimaryOwner {
+			return errors.New("foxCast is already running")
+		}
 		a.trayIcon, a.trayTooltip = iconApp, "foxCast"
 		a.tray, err = a.bus.newTrayItem(a.trayIcon, a.trayTooltip, func(x, y int32, token string) {
 			mainthread.Start(func() { a.popup.toggleAt(x, y, token) })
