@@ -461,14 +461,24 @@ func (d *Daemon) buildConfig(s Settings, prov *provision.Config, location string
 		// address as source, which the router drops (not our allowed-address).
 		routes = slices.Clone(prov.VPNPrefixes)
 	}
+	var direct []netip.Prefix
 	for _, n := range prov.Networks {
-		if slices.Contains(s.DisabledNetworks, n.Name) || slices.Contains(homeNets, n.Name) {
-			continue // the network we are on is reached directly
+		if slices.Contains(homeNets, n.Name) {
+			// The network we are on is reached directly, and so are the
+			// other VLANs when they connect to our address in it.
+			direct = append(direct, n.Prefixes...)
+			continue
+		}
+		if slices.Contains(s.DisabledNetworks, n.Name) {
+			continue
 		}
 		routes = append(routes, n.Prefixes...)
 	}
-	slices.SortFunc(routes, func(a, b netip.Prefix) int { return a.Addr().Compare(b.Addr()) })
+	byAddr := func(a, b netip.Prefix) int { return a.Addr().Compare(b.Addr()) }
+	slices.SortFunc(routes, byAddr)
 	cfg.Routes = slices.Compact(routes)
+	slices.SortFunc(direct, byAddr)
+	cfg.DirectSources = slices.Compact(direct)
 	return cfg, nil
 }
 

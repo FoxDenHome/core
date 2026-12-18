@@ -38,14 +38,20 @@ type Config struct {
 	PeerKey      wgtypes.Key
 	PresharedKey *wgtypes.Key
 	// Endpoint may be invalid, in which case the current one is kept.
-	Endpoint   netip.AddrPort
-	Keepalive  time.Duration
-	MTU        int
-	Addresses  []netip.Prefix
-	Routes     []netip.Prefix
-	FullTunnel bool
-	DNSServers []netip.Addr
-	DNSDomains []string
+	Endpoint  netip.AddrPort
+	Keepalive time.Duration
+	MTU       int
+	Addresses []netip.Prefix
+	Routes    []netip.Prefix
+	// DirectSources are the prefixes of the networks we are attached to at
+	// home. Packets from our addresses in them are replies to connections
+	// made to us over the LAN, and must leave over the LAN too: the router
+	// drops them in the tunnel, where their source isn't our allowed
+	// address. Linux only; macOS has no source routing.
+	DirectSources []netip.Prefix
+	FullTunnel    bool
+	DNSServers    []netip.Addr
+	DNSDomains    []string
 }
 
 type Stats struct {
@@ -103,7 +109,7 @@ func (t *Tunnel) Apply(cfg Config, netChanged bool) error {
 		}
 	}
 	if prev == nil || netChanged || prev.FullTunnel != cfg.FullTunnel || !slices.Equal(prev.Routes, cfg.Routes) ||
-		prev.Endpoint != cfg.Endpoint {
+		!slices.Equal(prev.DirectSources, cfg.DirectSources) || prev.Endpoint != cfg.Endpoint {
 		if err := t.setRoutes(cfg); err != nil {
 			return fmt.Errorf("setting routes: %w", err)
 		}

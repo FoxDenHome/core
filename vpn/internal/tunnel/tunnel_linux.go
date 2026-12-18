@@ -15,6 +15,7 @@ import (
 )
 
 const (
+	rulePrioDirect   = 5206
 	rulePrioSource   = 5207
 	rulePrioSuppress = 5208
 	rulePrioTunnel   = 5209
@@ -25,6 +26,8 @@ type platformState struct {
 	rules    []*netlink.Rule
 	srcAddrs []netip.Prefix
 	srcRules []*netlink.Rule
+	dirSrcs  []netip.Prefix
+	dirRules []*netlink.Rule
 }
 
 func (t *Tunnel) create(mtu int) error {
@@ -146,7 +149,10 @@ func (t *Tunnel) setRoutes(cfg Config) error {
 	if err := t.addRules(); err != nil {
 		return err
 	}
-	return t.setSourceRules(cfg.Addresses)
+	if err := t.setSourceRules(cfg.Addresses); err != nil {
+		return err
+	}
+	return t.setDirectRules(cfg.DirectSources)
 }
 
 func containsRoute(rs []netlink.Route, r netlink.Route) bool {
@@ -226,6 +232,42 @@ func (t *Tunnel) setSourceRules(addrs []netip.Prefix) error {
 	return nil
 }
 
+// setDirectRules sends lookups from the networks we are attached to at home
+// to main, ahead of the tunnel rule. Only replies to connections made to us
+// over the LAN carry such a source before routing; our own connections are
+// routed with no source yet and still pick the tunnel.
+func (t *Tunnel) setDirectRules(prefixes []netip.Prefix) error {
+	if slices.Equal(prefixes, t.plat.dirSrcs) {
+		return nil
+	}
+	t.delDirectRules()
+	for _, p := range prefixes {
+		r := netlink.NewRule()
+		r.Family = netlink.FAMILY_V4
+		if p.Addr().Is6() {
+			r.Family = netlink.FAMILY_V6
+		}
+		r.Priority = rulePrioDirect
+		r.Table = unix.RT_TABLE_MAIN
+		r.Src = ptr(prefixToIPNet(p.Masked()))
+		_ = netlink.RuleDel(r)
+		if err := netlink.RuleAdd(r); err != nil {
+			t.delDirectRules()
+			return fmt.Errorf("adding rule from %s: %w", p, err)
+		}
+		t.plat.dirRules = append(t.plat.dirRules, r)
+	}
+	t.plat.dirSrcs = slices.Clone(prefixes)
+	return nil
+}
+
+func (t *Tunnel) delDirectRules() {
+	for _, r := range t.plat.dirRules {
+		_ = netlink.RuleDel(r)
+	}
+	t.plat.dirRules, t.plat.dirSrcs = nil, nil
+}
+
 func (t *Tunnel) delSourceRules() {
 	for _, r := range t.plat.srcRules {
 		_ = netlink.RuleDel(r)
@@ -239,6 +281,7 @@ func (t *Tunnel) delRules() {
 	}
 	t.plat.rules = nil
 	t.delSourceRules()
+	t.delDirectRules()
 }
 
 func (t *Tunnel) clearRoutes() error {
@@ -263,13 +306,16 @@ func CleanupStale(opts Options) {
 			r.Priority = prio
 			t.plat.rules = append(t.plat.rules, r)
 		}
-		// One source rule per address; a priority-only delete removes any.
-		r := netlink.NewRule()
-		r.Family = fam
-		r.Priority = rulePrioSource
-		for range 16 {
-			if netlink.RuleDel(r) != nil {
-				break
+		// One source rule per address or prefix; a priority-only delete
+		// removes any.
+		for _, prio := range []int{rulePrioSource, rulePrioDirect} {
+			r := netlink.NewRule()
+			r.Family = fam
+			r.Priority = prio
+			for range 16 {
+				if netlink.RuleDel(r) != nil {
+					break
+				}
 			}
 		}
 	}

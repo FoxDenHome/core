@@ -54,6 +54,9 @@ func TestBuildConfigSplit(t *testing.T) {
 	if cfg.FullTunnel || cfg.Keepalive != 0 {
 		t.Fatal("split tunnel must not keep the session alive")
 	}
+	if cfg.DirectSources != nil {
+		t.Fatalf("away from home nothing is direct: %v", cfg.DirectSources)
+	}
 }
 
 func TestBuildConfigFull(t *testing.T) {
@@ -85,6 +88,12 @@ func TestBuildConfigAtHome(t *testing.T) {
 		if !slices.Equal(cfg.Routes, want) {
 			t.Fatalf("%s: routes = %v, want %v", mode, cfg.Routes, want)
 		}
+		// Replies from our lan address to the other VLANs leave over lan:
+		// the router drops them in the tunnel.
+		direct := pfx("10.2.0.0/16", "2a0e:7d44:f069:a02::/64")
+		if !slices.Equal(cfg.DirectSources, direct) {
+			t.Fatalf("%s: direct sources = %v, want %v", mode, cfg.DirectSources, direct)
+		}
 	}
 }
 
@@ -99,6 +108,14 @@ func TestBuildConfigKeepsEndpointPrefix(t *testing.T) {
 	}
 	if !slices.Contains(cfg.Routes, netip.MustParsePrefix("10.2.0.0/16")) {
 		t.Fatalf("lan must stay routed: %v", cfg.Routes)
+	}
+	// mgmt stays direct even when disabled for split mode.
+	cfg, err = d.buildConfig(Settings{Mode: api.ModeSplit, DisabledNetworks: []string{"mgmt"}}, testProv(t), api.LocationLAN, []string{"mgmt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := pfx("10.1.0.0/16", "fd2c:f4cb:63be:1::/64"); !slices.Equal(cfg.DirectSources, want) {
+		t.Fatalf("direct sources = %v, want %v", cfg.DirectSources, want)
 	}
 }
 
