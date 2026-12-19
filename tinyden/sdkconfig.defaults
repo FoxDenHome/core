@@ -44,6 +44,9 @@ CONFIG_LWIP_TCP_WND_DEFAULT=65535
 CONFIG_LWIP_TCP_RECVMBOX_SIZE=64
 CONFIG_LWIP_TCPIP_RECVMBOX_SIZE=64
 CONFIG_LWIP_MAX_SOCKETS=16
+# lwIP's hot paths in IRAM: every byte of SFTP goes through them, and the
+# socket calls were about a quarter of a transfer
+CONFIG_LWIP_IRAM_OPTIMIZATION=y
 
 # Kanidm over HTTPS (esp-tls with mbedTLS and the CA bundle)
 CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y

@@ -26,6 +26,11 @@ typedef struct densftp_ops {
     // per attempt (query, then the signed request).
     bool (*authorize)(void *ctx, const char *user, const char *key_type, const uint8_t *key, size_t key_len);
     void (*log)(void *ctx, int level, const char *msg); // DENFS_LOG_* levels; may be NULL
+    // May be NULL. Called, unlocked, after a file read (write false) or write
+    // (true) that ended at `end` in inode `ino` of mount `mount_id`, so the
+    // caller can read ahead (denfs_prefetch) or write back (denfs_writeback)
+    // while the session is busy with the network.
+    void (*io_hint)(void *ctx, uint32_t mount_id, uint64_t ino, uint64_t end, bool write);
     void *ctx;
 } densftp_ops;
 

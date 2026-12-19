@@ -57,7 +57,7 @@ static int p_flush(void *ctx) {
     return fdatasync(d->fd) < 0 ? -errno : 0;
 }
 
-static const denfs_dev_ops p_ops = {p_read, p_write, p_flush};
+static const denfs_dev_ops p_ops = {.read = p_read, .write = p_write, .flush = p_flush};
 
 int posixdev_open(const char *path, bool readonly, denfs_dev *out) {
     int fd = open(path, (readonly ? O_RDONLY : O_RDWR) | O_CLOEXEC);

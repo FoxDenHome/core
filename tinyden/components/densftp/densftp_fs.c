@@ -192,6 +192,7 @@ int dsf_pread(void *vs, int fd, unsigned char *buf, unsigned int sz, const unsig
     if (!fs) return fail(-EIO);
     long n = denfs_read(fs, h->ino, offset(off), buf, sz);
     unlock();
+    if (n > 0 && dsf_ops.io_hint) dsf_ops.io_hint(dsf_ops.ctx, h->mount_id, h->ino, offset(off) + (uint64_t)n, false);
     return n < 0 ? fail((int)n) : (int)n;
 }
 
@@ -208,6 +209,7 @@ int dsf_pwrite(void *vs, int fd, const unsigned char *buf, unsigned int sz, cons
         return fail((int)n);
     }
     h->written = true;
+    if (dsf_ops.io_hint) dsf_ops.io_hint(dsf_ops.ctx, h->mount_id, h->ino, offset(off) + (uint64_t)n, true);
     return (int)n;
 }
 

@@ -178,6 +178,14 @@ the count, and `tinyden_reset_reason` says why it last started.
   Clients without AES-GCM (OpenSSH 6.2 and later have it) can't connect.
   If the engine fails its self-test at boot (`tinyden_hw_aes_gcm 0`), all
   ciphers are offered in software, ChaCha20-Poly1305 being the fastest.
+  Packets under 256 bytes are faster in software and stay there.
+  The sticks are kept busy in the background: the storage task reads ahead
+  into a 4 MiB read cache and writes finished chunks from a 4 MiB write
+  cache (both in PSRAM) while the session handles the network, and both
+  members of the mirror are written in parallel. SFTP now runs at about
+  2.6 MiB/s up and 3.5 MiB/s down. What's left is mostly the Ethernet and
+  TCP receive path: the client is held up by tinyden's TCP window about 70%
+  of the time.
 - **Time.** Scrub times are kept in RAM, so every boot starts a scrub.
 - **Kanidm.** Kanidm is asked at login, so it has to be reachable to log in.
   A revoked key or group membership takes up to a minute
@@ -192,6 +200,9 @@ the count, and `tinyden_reset_reason` says why it last started.
 - Native Syncthing integration: the vault as a Syncthing device, so folders
   sync to it without an SFTP client.
 - The P4's SHA accelerator for the key exchange and hmac-sha2.
+- Find what makes the Ethernet and TCP receive path cost so much CPU per
+  byte (the EMAC receive and tcpip tasks take 30 to 60% of a core at under
+  3 MB/s).
 - Keeping scrub schedules across reboots.
 
 ## Layout

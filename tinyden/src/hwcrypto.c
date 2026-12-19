@@ -9,8 +9,9 @@
  * wolfSSH asks wolfCrypt for no device (INVALID_DEVID), so this registers a
  * wolfCrypt crypto callback device and a find-device callback
  * (WOLF_CRYPTO_CB_FIND) that sends every cipher operation to it. The device
- * takes one-shot AES-128/256-GCM and answers CRYPTOCB_UNAVAILABLE for
- * anything else, which wolfCrypt then does in software.
+ * takes one-shot AES-128/256-GCM of at least HW_MIN_LEN bytes and answers
+ * CRYPTOCB_UNAVAILABLE for anything else, which wolfCrypt then does in
+ * software.
  *
  * The one-pass hardware path only takes buffers in internal DMA-capable RAM,
  * and wolfSSH's packet buffers are big enough to land in PSRAM, so each
@@ -44,6 +45,11 @@ static const char *TAG = "hwcrypto";
  * wolfSSH grants) go to software. */
 #define BOUNCE_LEN (36 * 1024)
 #define AAD_LEN 16 /* SSH's AAD is the 4-byte packet length */
+/* Below this the engine's fixed cost per operation (about 75 us: key, GHASH
+ * key, DMA set-up) is more than software takes: on the P4, 16 bytes take 13 us
+ * in software and 100 us on the engine, 256 bytes about 85 us either way.
+ * Most such packets are SFTP status replies and window adjusts. */
+#define HW_MIN_LEN 256
 
 /* esp_aes_gcm modes (mbedtls/private/gcm.h, not exported) */
 #define GCM_DECRYPT 0
@@ -63,8 +69,8 @@ static int find_device(int devId, int algoType)
 static int gcm(const Aes *aes, bool enc, uint8_t *out, const uint8_t *in, word32 sz, const uint8_t *iv, word32 iv_sz,
                uint8_t *tag, word32 tag_sz, const uint8_t *aad, word32 aad_sz)
 {
-    /* No AES-192 in the P4's engine. Empty packets don't happen in SSH. */
-    if ((aes->keylen != 16 && aes->keylen != 32) || sz == 0 || sz > BOUNCE_LEN || aad_sz > AAD_LEN ||
+    /* No AES-192 in the P4's engine. Small packets are faster in software. */
+    if ((aes->keylen != 16 && aes->keylen != 32) || sz < HW_MIN_LEN || sz > BOUNCE_LEN || aad_sz > AAD_LEN ||
         tag_sz < 4 || tag_sz > 16) {
         return CRYPTOCB_UNAVAILABLE;
     }

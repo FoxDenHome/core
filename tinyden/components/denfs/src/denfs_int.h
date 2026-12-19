@@ -147,6 +147,14 @@ typedef struct wchunk {
     uint8_t *buf; // DENFS_CHUNK_SIZE
 } wchunk;
 
+typedef struct rchunk {
+    bool used;
+    uint64_t ino, idx, gen, addr; // the chunk item it was read for
+    uint32_t len;
+    uint64_t lru;
+    uint8_t *buf; // DENFS_CHUNK_SIZE, verified, zeroed past len
+} rchunk;
+
 typedef struct fsdev {
     denfs_dev dev;
     bool present;  // attached and taking writes
@@ -202,7 +210,14 @@ struct denfs {
     // Write-back chunk buffers
     wchunk *wc;
     size_t nwc;
-    uint64_t wc_tick;
+    uint64_t wc_tick; // also the read cache's LRU clock
+
+    // Read cache. An entry is keyed by its chunk item's generation and first
+    // block: a rewrite gets new blocks (freed ones are only reused after the
+    // commit) and a later transaction a new generation, so an entry can't
+    // match a chunk it wasn't read from.
+    rchunk *rc;
+    size_t nrc;
 
     openent *open;
     size_t nopen, cap_open;

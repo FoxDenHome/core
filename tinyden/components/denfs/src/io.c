@@ -214,12 +214,32 @@ int io_scrub_extent(denfs *fs, const dfrag *frags, int nfrag, uint32_t len, uint
     return fixed;
 }
 
+// Writes to every present member: in parallel where the device can start a
+// write and finish it later, else one after the other.
 int io_write(denfs *fs, uint64_t addr, const void *buf, size_t nblocks) {
     if (fs->failed) return -EIO;
     dfrag f = {addr, (uint32_t)nblocks};
+    bool started[DENFS_MAX_DEVS] = {0};
     for (int i = 0; i < fs->ndevs; i++) {
-        if (!fs->devs[i].present) continue;
+        fsdev *d = &fs->devs[i];
+        if (!d->present || !d->dev.ops->write_start || !d->dev.ops->write_wait) continue;
+        if (d->dev.ops->write_start(d->dev.ctx, addr * fs->bs, buf, nblocks * fs->bs) < 0) {
+            d->write_errors++;
+            io_fail_dev(fs, i, "write error");
+        } else {
+            started[i] = true;
+        }
+    }
+    for (int i = 0; i < fs->ndevs; i++) {
+        fsdev *d = &fs->devs[i];
+        if (started[i] || !d->present) continue;
         if (dev_write(fs, i, &f, 1, buf) < 0) {
+            d->write_errors++;
+            io_fail_dev(fs, i, "write error");
+        }
+    }
+    for (int i = 0; i < fs->ndevs; i++) {
+        if (started[i] && fs->devs[i].dev.ops->write_wait(fs->devs[i].dev.ctx) < 0) {
             fs->devs[i].write_errors++;
             io_fail_dev(fs, i, "write error");
         }

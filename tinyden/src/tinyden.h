@@ -44,6 +44,8 @@ void td_storage_start(void);
  * with every mount. */
 denfs *td_storage_lock(uint32_t *mount_id);
 void td_storage_unlock(void);
+/* densftp's io_hint: read ahead or write back in the background */
+void td_storage_io_hint(void *ctx, uint32_t mount_id, uint64_t ino, uint64_t end, bool write);
 /* Restarts in a row by the no-sticks watchdog */
 uint32_t td_storage_watchdog_restarts(void);
 /* Devices on the USB bus, the hub included; -1 if unknown */

@@ -17,6 +17,13 @@
  *     resilvered. If the mount is read-only because it was missing, remount.
  *   - A member that is pulled is detached; the last one unmounts.
  *
+ * Throughput: the members of the mirror are written in parallel, one writer
+ * task per stick. SFTP sessions hint at what they read and write
+ * (td_storage_io_hint): this task then reads the next chunks ahead into
+ * denfs's read cache, and writes completely written chunks to the sticks,
+ * while the session is busy with crypto and the network. Both caches live in
+ * PSRAM.
+ *
  * No-sticks watchdog: the hub or the sticks can come up stuck, with nothing
  * enumerating. If no stick is present for CONFIG_TD_NO_STICKS_RESTART_S, the
  * device restarts. A restart doesn't power-cycle the hub or the sticks, so it
@@ -64,12 +71,35 @@ typedef struct {
 } stick_t;
 
 typedef struct {
-    enum { EV_CONNECTED, EV_DISCONNECTED } type;
+    enum { EV_CONNECTED, EV_DISCONNECTED, EV_READ_HINT, EV_WRITE_HINT } type;
     uint8_t address;
     msc_host_device_handle_t handle;
+    /* hints */
+    uint32_t mount_id;
+    uint64_t ino, end;
 } usb_event_t;
 
+#define EVENT_QUEUE_LEN 32
+#define RCACHE_CHUNKS 64  /* 4 MiB of PSRAM */
+#define WCACHE_CHUNKS 64  /* 4 MiB of PSRAM */
+#define WRITEBACK_BATCH 2 /* chunks per write hint */
+
+/* One writer task per stick slot, so the mirror's members are written in
+ * parallel (denfs_dev_ops write_start / write_wait). */
+typedef struct {
+    uint64_t off;
+    const void *buf;
+    size_t len;
+} write_req_t;
+
+typedef struct {
+    QueueHandle_t req; /* write_req_t, one at a time */
+    SemaphoreHandle_t done;
+    int result;
+} writer_t;
+
 static stick_t s_sticks[MAX_STICKS];
+static writer_t s_writers[MAX_STICKS];
 static SemaphoreHandle_t s_lock;
 static QueueHandle_t s_events;
 static denfs *s_fs;
@@ -164,7 +194,41 @@ static int dev_flush(void *ctx)
     return s->bdl->ops->sync(s->bdl) == ESP_OK ? 0 : -EIO;
 }
 
-static const denfs_dev_ops s_dev_ops = {dev_read, dev_write, dev_flush};
+static void writer_task(void *arg)
+{
+    int i = (int)(intptr_t)arg;
+    writer_t *w = &s_writers[i];
+    for (;;) {
+        write_req_t r;
+        xQueueReceive(w->req, &r, portMAX_DELAY);
+        w->result = dev_write(&s_sticks[i], r.off, r.buf, r.len);
+        xSemaphoreGive(w->done);
+    }
+}
+
+static int dev_write_start(void *ctx, uint64_t off, const void *buf, size_t len)
+{
+    stick_t *s = ctx;
+    const write_req_t r = {off, buf, len};
+    xQueueSend(s_writers[s - s_sticks].req, &r, portMAX_DELAY);
+    return 0;
+}
+
+static int dev_write_wait(void *ctx)
+{
+    stick_t *s = ctx;
+    writer_t *w = &s_writers[s - s_sticks];
+    xSemaphoreTake(w->done, portMAX_DELAY);
+    return w->result;
+}
+
+static const denfs_dev_ops s_dev_ops = {
+    .read = dev_read,
+    .write = dev_write,
+    .flush = dev_flush,
+    .write_start = dev_write_start,
+    .write_wait = dev_write_wait,
+};
 
 /* ---- USB ------------------------------------------------------------------------- */
 
@@ -324,7 +388,8 @@ static void try_mount_locked(void)
     const denfs_mount_opts opts = {
         .allow_degraded = ALLOW_DEGRADED,
         .cache_nodes = 512,
-        .wcache_chunks = 16,
+        .wcache_chunks = WCACHE_CHUNKS,
+        .rcache_chunks = RCACHE_CHUNKS,
     };
     denfs *fs;
     int r = denfs_mount(devs, n, &s_env, &opts, &fs);
@@ -460,25 +525,56 @@ static void no_sticks_watchdog(void)
 #endif
 }
 
+/* Read ahead or write back for a session; see td_storage_io_hint(). */
+static void on_hint(const usb_event_t *ev)
+{
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    if (s_fs && ev->mount_id == g_td.mounts) {
+        if (ev->type == EV_WRITE_HINT) {
+            int r = denfs_writeback(s_fs, WRITEBACK_BATCH);
+            if (r < 0) {
+                ESP_LOGW(TAG, "write-back failed (%d)", r);
+            }
+        } else {
+            /* The chunk the next read starts in, and the one after */
+            denfs_prefetch(s_fs, ev->ino, ev->end);
+            denfs_prefetch(s_fs, ev->ino, ev->end + DENFS_CHUNK_SIZE);
+        }
+    }
+    xSemaphoreGive(s_lock);
+}
+
 static void storage_task(void *arg)
 {
     bool scrubbing = false;
+    int64_t last_housekeeping = 0;
     for (;;) {
         no_sticks_watchdog();
         usb_event_t ev;
         /* While scrubbing, come back right away; SFTP gets the lock in between. */
         if (xQueueReceive(s_events, &ev, scrubbing ? pdMS_TO_TICKS(2) : pdMS_TO_TICKS(1000)) == pdTRUE) {
-            if (ev.type == EV_CONNECTED) {
-                on_connected(ev.address);
-            } else {
-                on_disconnected(ev.handle);
+            switch (ev.type) {
+            case EV_CONNECTED: on_connected(ev.address); break;
+            case EV_DISCONNECTED: on_disconnected(ev.handle); break;
+            default: on_hint(&ev); break;
             }
-            continue;
+            /* Hints can come back to back: still keep up with housekeeping */
+            if (!scrubbing && esp_timer_get_time() - last_housekeeping < 1000000) {
+                continue;
+            }
         }
         xSemaphoreTake(s_lock, portMAX_DELAY);
         housekeeping_locked(&scrubbing);
         xSemaphoreGive(s_lock);
+        last_housekeeping = esp_timer_get_time();
     }
+}
+
+void td_storage_io_hint(void *ctx, uint32_t mount_id, uint64_t ino, uint64_t end, bool write)
+{
+    const usb_event_t ev = {
+        .type = write ? EV_WRITE_HINT : EV_READ_HINT, .mount_id = mount_id, .ino = ino, .end = end};
+    xQueueSend(s_events, &ev, 0); /* a hint, not a must: drop it if the queue is full */
 }
 
 denfs *td_storage_lock(uint32_t *mount_id)
@@ -514,7 +610,12 @@ void td_storage_start(void)
         s_wd_restarts = 0;
     }
     s_lock = xSemaphoreCreateMutex();
-    s_events = xQueueCreate(8, sizeof(usb_event_t));
+    s_events = xQueueCreate(EVENT_QUEUE_LEN, sizeof(usb_event_t));
+    for (int i = 0; i < MAX_STICKS; i++) {
+        s_writers[i].req = xQueueCreate(1, sizeof(write_req_t));
+        s_writers[i].done = xSemaphoreCreateBinary();
+        xTaskCreate(writer_task, "stick_writer", 4096, (void *)(intptr_t)i, 5, NULL);
+    }
 
     const usb_host_config_t host_cfg = {.intr_flags = ESP_INTR_FLAG_LEVEL1};
     ESP_ERROR_CHECK(usb_host_install(&host_cfg));

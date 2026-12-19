@@ -57,6 +57,11 @@ typedef struct memdev {
     bool fail_writes; // return EIO
     bool detached;    // reads and writes fail
     uint64_t nwrites;
+    // A write started with m_write_start, done at m_write_wait
+    bool pending;
+    uint64_t p_off;
+    const void *p_buf;
+    size_t p_len;
 } memdev;
 
 static int m_read(void *ctx, uint64_t off, void *buf, size_t len) {
@@ -101,7 +106,32 @@ static int m_flush(void *ctx) {
     return 0;
 }
 
-static const denfs_dev_ops m_ops = {m_read, m_write, m_flush};
+// Parallel writes: the data is only taken at m_write_wait, so a caller that
+// reused buf before waiting would write garbage and fail the checks.
+static int m_write_start(void *ctx, uint64_t off, const void *buf, size_t len) {
+    memdev *m = ctx;
+    CHECK(!m->pending, "write_start while a write is pending");
+    m->pending = true;
+    m->p_off = off;
+    m->p_buf = buf;
+    m->p_len = len;
+    return 0;
+}
+
+static int m_write_wait(void *ctx) {
+    memdev *m = ctx;
+    CHECK(m->pending, "write_wait without write_start");
+    m->pending = false;
+    return m_write(ctx, m->p_off, m->p_buf, m->p_len);
+}
+
+static const denfs_dev_ops m_ops = {.read = m_read, .write = m_write, .flush = m_flush};
+static const denfs_dev_ops m_ops_async = {
+    .read = m_read, .write = m_write, .flush = m_flush, .write_start = m_write_start, .write_wait = m_write_wait};
+
+// Second pass: parallel writes, a tiny read cache, and read-ahead and
+// write-back calls between operations
+static bool variant;
 
 // Power loss: unflushed writes land partially, sector by sector, in any order.
 static void m_crash(memdev *m) {
@@ -134,7 +164,7 @@ static void m_free(memdev *m) {
 }
 
 static denfs_dev m_dev(memdev *m, const char *name) {
-    denfs_dev d = {.ops = &m_ops, .ctx = m, .size = m->size};
+    denfs_dev d = {.ops = variant ? &m_ops_async : &m_ops, .ctx = m, .size = m->size};
     snprintf(d.name, sizeof(d.name), "%s", name);
     return d;
 }
@@ -290,6 +320,14 @@ static void fsck_clean(denfs *fs, const char *when) {
 // One random operation, applied to both the filesystem and the model.
 static void random_op(denfs *fs, model *m, size_t maxsize) {
     static uint8_t buf[1 << 20];
+    if (variant && m->n && rndn(4) == 0) {
+        // What tinyden's storage task does between SFTP requests
+        ment *e = &m->e[rndn(m->n)];
+        uint64_t ino;
+        if (!e->dir && denfs_resolve(fs, e->path, &ino) == 0)
+            denfs_prefetch(fs, ino, rndn(e->size + 1));
+        CHECK(denfs_writeback(fs, (int)rndn(3)) >= 0, "writeback failed");
+    }
     int op = (int)rndn(100);
     if (m->n == 0 || op < 15) {
         if (m->n >= MAXE - 1) return;
@@ -429,8 +467,10 @@ static denfs *mount2(memdev *a, memdev *b, const denfs_mount_opts *o) {
     int n = 0;
     if (a) d[n++] = m_dev(a, "a");
     if (b) d[n++] = m_dev(b, "b");
+    denfs_mount_opts mo = o ? *o : (denfs_mount_opts){0};
+    if (variant) mo.rcache_chunks = 2;
     denfs *fs;
-    int r = denfs_mount(d, n, &env, o, &fs);
+    int r = denfs_mount(d, n, &env, &mo, &fs);
     CHECK(r == 0, "mount: %d", r);
     return fs;
 }
@@ -841,13 +881,17 @@ int main(int argc, char **argv) {
     rng_state = argc > 1 ? strtoull(argv[1], NULL, 0) : 0x1234567;
     int rounds = argc > 2 ? atoi(argv[2]) : 25;
     printf("seed %llu\n", rng_state);
-    test_basic();
-    test_many_files();
-    test_open_unlink();
-    test_overwrite_full();
-    test_bitrot();
-    test_degraded();
-    test_crash(rounds);
+    for (int pass = 0; pass < 2; pass++) {
+        variant = pass == 1;
+        if (variant) printf("again with parallel writes, a 2-chunk read cache, read-ahead and write-back\n");
+        test_basic();
+        test_many_files();
+        test_open_unlink();
+        test_overwrite_full();
+        test_bitrot();
+        test_degraded();
+        test_crash(rounds);
+    }
     printf("all tests passed\n");
     return 0;
 }

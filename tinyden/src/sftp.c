@@ -167,7 +167,8 @@ void td_sftp_start(void)
          * does (not AES-192), or it would never be used. */
         .ciphers = td_hwcrypto_active() ? "aes128-gcm@openssh.com,aes256-gcm@openssh.com" : NULL,
     };
-    const densftp_ops ops = {acquire, release, authorize, slog, NULL};
+    const densftp_ops ops = {
+        .acquire = acquire, .release = release, .authorize = authorize, .log = slog, .io_hint = td_storage_io_hint};
     if (densftp_init(&cfg, &ops) != 0) {
         ESP_LOGE(TAG, "densftp init failed; SFTP is off");
         return;

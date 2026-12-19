@@ -259,6 +259,9 @@ static void fs_free(denfs *fs) {
     if (fs->wc)
         for (size_t i = 0; i < fs->nwc; i++) free(fs->wc[i].buf);
     free(fs->wc);
+    if (fs->rc)
+        for (size_t i = 0; i < fs->nrc; i++) free(fs->rc[i].buf);
+    free(fs->rc);
     free(fs->bitmap);
     free(fs->pending);
     free(fs->open);
@@ -276,6 +279,7 @@ int denfs_mount(denfs_dev *devs, int ndevs, const denfs_env *env, const denfs_mo
     if (opts) fs->opts = *opts;
     if (!fs->opts.cache_nodes) fs->opts.cache_nodes = 256;
     if (!fs->opts.wcache_chunks) fs->opts.wcache_chunks = 8;
+    if (!fs->opts.rcache_chunks) fs->opts.rcache_chunks = 4;
     if (!fs->opts.max_dirty_nodes) fs->opts.max_dirty_nodes = 1024;
 
     int r = 0;
@@ -389,9 +393,13 @@ int denfs_mount(denfs_dev *devs, int ndevs, const denfs_env *env, const denfs_mo
     fs->nodetmp = malloc(fs->bs);
     fs->nwc = fs->opts.wcache_chunks;
     fs->wc = calloc(fs->nwc, sizeof(wchunk));
-    if (!fs->scratch || !fs->scratch2 || !fs->nodetmp || !fs->wc) r = -ENOMEM;
+    fs->nrc = fs->opts.rcache_chunks;
+    fs->rc = calloc(fs->nrc, sizeof(rchunk));
+    if (!fs->scratch || !fs->scratch2 || !fs->nodetmp || !fs->wc || !fs->rc) r = -ENOMEM;
     for (size_t i = 0; r == 0 && i < fs->nwc; i++)
         if (!(fs->wc[i].buf = malloc(DENFS_CHUNK_SIZE))) r = -ENOMEM;
+    for (size_t i = 0; r == 0 && i < fs->nrc; i++)
+        if (!(fs->rc[i].buf = malloc(DENFS_CHUNK_SIZE))) r = -ENOMEM;
     if (r == 0) r = alloc_init(fs);
     if (r == 0) r = cache_init(fs);
     if (r == 0) {

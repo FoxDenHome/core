@@ -29,6 +29,12 @@ typedef struct denfs_dev_ops {
     int (*read)(void *ctx, uint64_t off, void *buf, size_t len);
     int (*write)(void *ctx, uint64_t off, const void *buf, size_t len);
     int (*flush)(void *ctx); // make earlier writes durable
+    // Optional, both or neither: start a write and return, then finish it.
+    // denfs starts a write on every member before waiting for any, so the
+    // members of a mirror are written in parallel. buf stays valid, and no
+    // other call is made on the device, until write_wait returns the result.
+    int (*write_start)(void *ctx, uint64_t off, const void *buf, size_t len);
+    int (*write_wait)(void *ctx);
 } denfs_dev_ops;
 
 typedef struct denfs_dev {
@@ -63,6 +69,7 @@ typedef struct denfs_mount_opts {
     bool allow_degraded;
     size_t cache_nodes;     // clean metadata blocks kept in RAM (0: 256)
     size_t wcache_chunks;   // 64 KiB write-back buffers (0: 8)
+    size_t rcache_chunks;   // verified 64 KiB chunks kept for reads (0: 4)
     size_t max_dirty_nodes; // commit when this many metadata blocks are dirty (0: 1024)
 } denfs_mount_opts;
 
@@ -188,6 +195,13 @@ int denfs_readdir(denfs *fs, uint64_t dir, uint64_t cookie, denfs_readdir_cb cb,
 // after a crash). read returns the number of bytes read (0 at EOF).
 int denfs_open(denfs *fs, uint64_t ino);
 int denfs_release(denfs *fs, uint64_t ino);
+// Read ahead: load the chunk holding `off` into the read cache, unless it is
+// cached already. Errors are ignored; the read that needs it will see them.
+void denfs_prefetch(denfs *fs, uint64_t ino, uint64_t off);
+// Write up to `max` dirty write-back chunks that are completely written to
+// the members now rather than when they are evicted. Returns how many were
+// written, or a negative errno.
+int denfs_writeback(denfs *fs, int max);
 long denfs_read(denfs *fs, uint64_t ino, uint64_t off, void *buf, size_t len);
 long denfs_write(denfs *fs, uint64_t ino, uint64_t off, const void *buf, size_t len);
 int denfs_fsync(denfs *fs, uint64_t ino);

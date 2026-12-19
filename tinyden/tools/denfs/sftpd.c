@@ -118,7 +118,7 @@ int main(int argc, char **argv) {
     }
     uint8_t der[1024];
     size_t derlen;
-    densftp_ops ops = {acquire, release, authorize, slog, NULL};
+    densftp_ops ops = {.acquire = acquire, .release = release, .authorize = authorize, .log = slog};
     densftp_config cfg = {.home_dirs = !shared, .commit_on_close = true, .idle_timeout_s = 600};
     if ((r = load_host_key(hostkey, der, &derlen))) {
         fprintf(stderr, "host key %s: %s\n", hostkey, strerror(-r));

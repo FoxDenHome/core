@@ -136,13 +136,47 @@ static int chunk_item(denfs *fs, uint64_t ino, uint64_t idx, uint8_t *item, dchu
     return 0;
 }
 
-// Read a chunk into buf (DENFS_CHUNK_SIZE), zero-filled past its length.
-static int chunk_read(denfs *fs, uint64_t ino, uint64_t idx, uint8_t *buf, uint32_t *lenp) {
+static rchunk *rc_find(denfs *fs, uint64_t ino, uint64_t idx, const dchunk *c) {
+    for (size_t i = 0; i < fs->nrc; i++) {
+        rchunk *e = &fs->rc[i];
+        if (e->used && e->ino == ino && e->idx == idx && e->gen == c->gen && e->addr == c->frag[0].addr &&
+            e->len == c->len)
+            return e;
+    }
+    return NULL;
+}
+
+// The read cache entry holding an extent chunk, reading it in if needed.
+static int rc_load(denfs *fs, uint64_t ino, uint64_t idx, const dchunk *c, rchunk **out) {
+    rchunk *e = rc_find(fs, ino, idx, c);
+    if (!e) {
+        uint32_t nb = 0;
+        for (int i = 0; i < c->nfrag; i++) nb += c->frag[i].nblocks;
+        if ((uint64_t)nb * fs->bs < c->len || (uint64_t)nb * fs->bs > DENFS_CHUNK_SIZE) return -EIO;
+        for (size_t i = 0; i < fs->nrc; i++)
+            if (!e || !fs->rc[i].used || (e->used && fs->rc[i].lru < e->lru)) e = &fs->rc[i];
+        e->used = false;
+        int r = io_read_verified(fs, c->frag, c->nfrag, c->len, c->csum, e->buf);
+        if (r) return r;
+        memset(e->buf + c->len, 0, DENFS_CHUNK_SIZE - c->len);
+        *e = (rchunk){.used = true, .ino = ino, .idx = idx, .gen = c->gen, .addr = c->frag[0].addr,
+                      .len = c->len, .buf = e->buf};
+    }
+    e->lru = ++fs->wc_tick;
+    *out = e;
+    return 0;
+}
+
+// A chunk's data (DENFS_CHUNK_SIZE bytes, zeroed past its length): in the
+// read cache, or in fs->scratch for inline and missing chunks. Valid until
+// the next call that reads chunks or uses fs->scratch.
+static int chunk_get(denfs *fs, uint64_t ino, uint64_t idx, const uint8_t **data, uint32_t *lenp) {
     uint8_t item[CHUNK_ITEM_MAX];
     dchunk c;
     int r = chunk_item(fs, ino, idx, item, &c);
     if (r == -ENOENT) {
-        memset(buf, 0, DENFS_CHUNK_SIZE);
+        memset(fs->scratch, 0, DENFS_CHUNK_SIZE);
+        *data = fs->scratch;
         *lenp = 0;
         return 0;
     }
@@ -154,16 +188,24 @@ static int chunk_read(denfs *fs, uint64_t ino, uint64_t idx, uint8_t *buf, uint3
             dlog(fs, DENFS_LOG_ERR, "inline data of inode %llu has a bad checksum", (unsigned long long)ino);
             return -EIO;
         }
-        memcpy(buf, c.inline_data, c.len);
+        memcpy(fs->scratch, c.inline_data, c.len);
+        memset(fs->scratch + c.len, 0, DENFS_CHUNK_SIZE - c.len);
+        *data = fs->scratch;
     } else {
-        uint32_t nb = 0;
-        for (int i = 0; i < c.nfrag; i++) nb += c.frag[i].nblocks;
-        if ((uint64_t)nb * fs->bs < c.len || (uint64_t)nb * fs->bs > DENFS_CHUNK_SIZE) return -EIO;
-        if ((r = io_read_verified(fs, c.frag, c.nfrag, c.len, c.csum, buf))) return r;
+        rchunk *e;
+        if ((r = rc_load(fs, ino, idx, &c, &e))) return r;
+        *data = e->buf;
     }
-    memset(buf + c.len, 0, DENFS_CHUNK_SIZE - c.len);
     *lenp = c.len;
     return 0;
+}
+
+// Read a chunk into buf (DENFS_CHUNK_SIZE), zero-filled past its length.
+static int chunk_read(denfs *fs, uint64_t ino, uint64_t idx, uint8_t *buf, uint32_t *lenp) {
+    const uint8_t *data;
+    int r = chunk_get(fs, ino, idx, &data, lenp);
+    if (r == 0 && data != buf) memcpy(buf, data, DENFS_CHUNK_SIZE);
+    return r;
 }
 
 static void chunk_free_blocks(denfs *fs, const dchunk *c) {
@@ -835,13 +877,36 @@ long denfs_read(denfs *fs, uint64_t ino, uint64_t off, void *buf, size_t len) {
             src = w->buf;
         } else {
             uint32_t clen;
-            if ((r = chunk_read(fs, ino, idx, fs->scratch, &clen))) return done ? (long)done : r;
-            src = fs->scratch;
+            if ((r = chunk_get(fs, ino, idx, &src, &clen))) return done ? (long)done : r;
         }
         memcpy(out + done, src + coff, n);
         done += n;
     }
     return (long)done;
+}
+
+void denfs_prefetch(denfs *fs, uint64_t ino, uint64_t off) {
+    uint64_t idx = off / DENFS_CHUNK_SIZE;
+    if (wc_find(fs, ino, idx)) return;
+    uint8_t item[CHUNK_ITEM_MAX];
+    dchunk c;
+    if (chunk_item(fs, ino, idx, item, &c) || c.len > DENFS_CHUNK_SIZE || (c.flags & CHUNK_INLINE)) return;
+    rchunk *e;
+    (void)rc_load(fs, ino, idx, &c, &e);
+}
+
+int denfs_writeback(denfs *fs, int max) {
+    if (fs->ro || fs->failed) return 0;
+    int n = 0;
+    for (size_t i = 0; i < fs->nwc && n < max; i++) {
+        wchunk *w = &fs->wc[i];
+        if (!w->used || !w->dirty || w->len != DENFS_CHUNK_SIZE) continue;
+        int r = wc_flush(fs, w);
+        if (r) return r;
+        n++;
+    }
+    int r = n ? maybe_commit_dirty(fs) : 0;
+    return r ? r : n;
 }
 
 long denfs_write(denfs *fs, uint64_t ino, uint64_t off, const void *buf, size_t len) {
