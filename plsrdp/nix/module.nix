@@ -7,6 +7,14 @@
 let
   cfg = config.services.plsrdp;
   kde = pkgs.kdePackages;
+  takeover = cfg.conflictPolicy == "takeover";
+  loginctl = "${config.systemd.package}/bin/loginctl";
+  systemctl = "${config.systemd.package}/bin/systemctl";
+
+  # The display manager's PAM services whose account phase runs plsrdp-pam-hook.
+  dmPamServices =
+    lib.optional config.services.displayManager.sddm.enable "sddm"
+    ++ lib.optional (config.services.displayManager.plasma-login-manager.enable or false) "plasmalogin";
 
   # Run by plsrdp-helper as the user inside the new logind session. Like a display
   # manager's session wrapper: load the login environment, then start Plasma.
@@ -17,16 +25,33 @@ let
       ${kde.plasma-workspace}/bin/startplasma-wayland
   '';
 
-  # Replaces ExecStart of plasma-kwin_wayland.service (see docs/spikes/S1.md).
+  # Replaces ExecStart of plasma-kwin_wayland.service (see docs/spikes/S1.md, S7.md).
+  # What kind of session this is comes from logind, not the environment: the user manager
+  # outlives a session, and still carries a remote session's PLSRDP_* variables when the
+  # user next logs in at the machine.
   kwinLauncher = pkgs.writeShellScript "plsrdp-kwin-launch" ''
     # Units declared in NixOS get a minimal PATH, but kwin_wayland_wrapper spawns
     # "kwin_wayland" via PATH and fails silently without it. /run/wrappers/bin first
     # keeps KWin's cap_sys_nice wrapper.
     export PATH="/run/wrappers/bin:/run/current-system/sw/bin:$PATH"
-    if [ -n "''${PLSRDP_SESSION:-}" ]; then
+    service= seat=
+    sid=$(${loginctl} show-user "$(id -u)" -p Display --value 2>/dev/null) || sid=
+    if [ -n "$sid" ]; then
+      service=$(${loginctl} show-session "$sid" -p Service --value 2>/dev/null) || service=
+      seat=$(${loginctl} show-session "$sid" -p Seat --value 2>/dev/null) || seat=
+    elif [ -n "''${PLSRDP_SESSION:-}" ]; then
+      service=plsrdp seat="''${PLSRDP_SEAT:+seat0}"
+    fi
+    if [ "$service" = plsrdp ] && [ -z "$seat" ]; then
       exec ${kde.kwin}/bin/kwin_wayland_wrapper --xwayland --virtual \
         --width "''${PLSRDP_WIDTH:-${toString cfg.defaultResolution.width}}" \
         --height "''${PLSRDP_HEIGHT:-${toString cfg.defaultResolution.height}}"
+    fi
+    if [ "$service" = plsrdp ]; then
+      # A remote login's session on the seat starts on the monitors (KWin needs DRM
+      # master once), so it is locked before its first client starts; plsrdp-guard then
+      # takes the seat and the session is unlocked for the remote client.
+      exec ${kde.kwin}/bin/kwin_wayland_wrapper --xwayland --lockscreen
     fi
     exec ${kde.kwin}/bin/kwin_wayland_wrapper --xwayland
   '';
@@ -99,12 +124,37 @@ in
     };
 
     conflictPolicy = lib.mkOption {
-      type = lib.types.enum [ "refuse" ];
+      type = lib.types.enum [
+        "refuse"
+        "takeover"
+      ];
       default = "refuse";
       description = ''
-        What to do when the user already has a local graphical session. Only
-        `refuse` is possible: Plasma runs as units of the per-user systemd manager,
-        so one user cannot run two Plasma sessions at once.
+        What to do when the user logs in remotely while they have a desktop on the
+        machine itself. Plasma runs as units of the per-user systemd manager, so one user
+        cannot run two Plasma sessions at once.
+
+        `refuse` turns the remote login away. `takeover` takes that desktop off the
+        monitors and continues it remotely: plsrdp-guard holds the machine's screen (a
+        text screen asking for the password; VT switching is locked meanwhile) until the
+        user logs in there, which brings the desktop back to the monitors and ends the
+        remote connection. Someone else using the machine at that moment still means
+        `refuse`. Ctrl+Alt+Del on the guard's screen does nothing; the power button still
+        does what logind is set to do. See docs/spikes/S7.md.
+      '';
+    };
+
+    seatSessions = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = ''
+        With {option}`services.plsrdp.conflictPolicy` `takeover`: start a remote login's
+        new session on the machine's own display (when nobody else has a desktop there),
+        locked on the monitors for a moment and then held by plsrdp-guard, instead of on
+        KWin's virtual backend. Logging in at the machine then brings it to the monitors,
+        and a later remote login takes it back: one desktop, used from either side.
+        Sessions without a seat are still used when someone else has a desktop on the
+        machine, or the machine has no display.
       '';
     };
 
@@ -240,30 +290,36 @@ in
       KERNEL=="udmabuf", MODE="0666"
     '';
 
-    # Logging in at SDDM wins over plsrdp: the user's remote session is ended first, as
-    # both would run Plasma in the same systemd user manager (S4). After the password
-    # check ("login" is included at order 10100), before the session starts.
-    security.pam.services.sddm.rules.account.plsrdp =
-      lib.mkIf config.services.displayManager.sddm.enable
-        {
+    # Logging in at the display manager (SDDM or Plasma Login Manager) while the user has
+    # a plsrdp session: a session on the seat comes back to the monitors, one without a
+    # seat is ended first, as both would run Plasma in the same systemd user manager (S4).
+    # After the password check ("login" is included at order 10100), before the session
+    # starts.
+    security.pam.services =
+      lib.genAttrs dmPamServices (_: {
+        rules.account.plsrdp = {
           control = "required";
           modulePath = "${config.security.pam.package}/lib/security/pam_exec.so";
           args = [
             "quiet"
             "${lib.getExe' cfg.package "plsrdp-pam-hook"}"
             "--loginctl"
-            "${config.systemd.package}/bin/loginctl"
+            loginctl
             "--systemctl"
-            "${config.systemd.package}/bin/systemctl"
+            systemctl
           ];
           order = 10500;
         };
-
-    security.pam.services.plsrdp = {
-      startSession = true; # pam_systemd: logind session + user@.service
-      setLoginUid = true;
-      kwallet.enable = lib.mkDefault true;
-    };
+      })
+      // {
+        plsrdp = {
+          startSession = true; # pam_systemd: logind session + user@.service
+          setLoginUid = true;
+          kwallet.enable = lib.mkDefault true;
+        };
+        # The password asked on plsrdp-guard's screen: authentication and account only.
+        plsrdp-guard = lib.mkIf takeover { };
+      };
 
     # Switch KWin to the virtual backend for plsrdp sessions only. Must stay a drop-in:
     # replacing the unit loses BusName= (implicit Type=dbus), and Plasma then starts
@@ -289,6 +345,7 @@ in
       wants = [ "pipewire.service" ];
       environment = {
         PLSRDP_AGENT_SOCKET = agentSocket;
+        PLSRDP_TAKEOVER = lib.boolToString takeover;
         PLSRDP_CLIPBOARD = lib.boolToString cfg.clipboard.enable;
         PLSRDP_AUDIO = lib.boolToString cfg.audio.enable;
         PLSRDP_H264 = lib.boolToString cfg.h264.enable;
@@ -300,10 +357,8 @@ in
         PLSRDP_IDLE_LOGOUT_MINUTES = toString cfg.idleLogoutMinutes;
       };
       serviceConfig = {
-        # Only in sessions plsrdp-helper created (startplasma exports PLSRDP_* to the
-        # user manager); a non-zero exit here skips the unit without failing it. "$$" keeps
-        # systemd from substituting the variable itself.
-        ExecCondition = "${pkgs.runtimeShell} -c 'test -n \"$$PLSRDP_SESSION\"'";
+        # Runs in every Plasma session; it asks logind what kind of session it is in and
+        # exits at once (successfully) in one plsrdp does not serve.
         ExecStart = lib.getExe' cfg.package "plsrdp-agent";
         Restart = "on-failure";
         RestartSec = 2;
@@ -352,7 +407,10 @@ in
       ];
       environment = {
         PLSRDP_SESSION_COMMAND = "${sessionCommand}";
-        PLSRDP_LOGINCTL = "${config.systemd.package}/bin/loginctl";
+        PLSRDP_LOGINCTL = loginctl;
+        PLSRDP_SYSTEMCTL = systemctl;
+        PLSRDP_TAKEOVER = lib.boolToString takeover;
+        PLSRDP_SEAT_SESSIONS = lib.boolToString cfg.seatSessions;
         PLSRDP_ALLOWED_USERS = lib.concatStringsSep "," cfg.allowedUsers;
         PLSRDP_DAEMON_USER = "plsrdp";
       };
@@ -365,6 +423,55 @@ in
         Restart = "on-failure";
       };
     };
+
+    # Holds the machine's screen while a desktop on it is used remotely (docs/spikes/S7.md).
+    # Started by plsrdp-helper; exits once the user logs in at the machine or no desktop
+    # is left there. Not restarted on a switch: it would only hold the seat again.
+    systemd.services.plsrdp-guard = lib.mkIf takeover {
+      description = "plsrdp seat guard (keeps desktops used remotely off the monitors)";
+      after = [
+        "systemd-logind.service"
+        "display-manager.service"
+      ];
+      restartIfChanged = false;
+      serviceConfig = {
+        Type = "notify";
+        ExecStart = lib.concatStringsSep " " [
+          (lib.getExe' cfg.package "plsrdp-guard")
+          "--loginctl"
+          loginctl
+          "--busctl"
+          "${config.systemd.package}/bin/busctl"
+        ];
+        Restart = "on-failure";
+        RestartSec = 1;
+      };
+    };
+
+    # Ctrl+Alt+Del on plsrdp-guard's text screen must not reboot and end the desktop it
+    # holds. A runtime mask of ctrl-alt-del.target cannot do it on NixOS (units in /etc
+    # win over /run), so Ctrl+Alt+Del starts this target, which reboots only while no
+    # guard holds the seat. The guard's mark outlives a crashed guard, like its VT lock.
+    systemd.ctrlAltDelUnit = lib.mkIf takeover "plsrdp-ctrl-alt-del.target";
+    systemd.targets.plsrdp-ctrl-alt-del = lib.mkIf takeover {
+      description = "Ctrl+Alt+Del (reboot, unless plsrdp-guard holds the seat)";
+      wants = [ "plsrdp-ctrl-alt-del.service" ];
+      unitConfig.DefaultDependencies = false;
+    };
+    systemd.services.plsrdp-ctrl-alt-del = lib.mkIf takeover {
+      description = "Reboot on Ctrl+Alt+Del unless plsrdp-guard holds the seat";
+      unitConfig.DefaultDependencies = false;
+      serviceConfig.Type = "oneshot";
+      script = ''
+        if [ -e /run/plsrdp-guard/holding ]; then
+          echo "Ctrl+Alt+Del ignored: plsrdp-guard holds the seat"
+          exit 0
+        fi
+        exec ${systemctl} start --no-block --job-mode=replace-irreversibly reboot.target
+      '';
+    };
+    # Otherwise systemd force-reboots on 7 presses within 2 s, whatever the unit does.
+    systemd.settings.Manager.CtrlAltDelBurstAction = lib.mkIf takeover "none";
 
     users.users.plsrdp = {
       isSystemUser = true;

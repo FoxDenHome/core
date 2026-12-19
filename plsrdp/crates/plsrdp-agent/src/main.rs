@@ -1,6 +1,11 @@
-//! plsrdp-agent: runs as the user inside a plsrdp session. Captures the KWin virtual
-//! output, injects input, and serves RDP (ironrdp-server) on connections that plsrdpd
-//! hands over after redeeming a one-time token.
+//! plsrdp-agent: runs as the user inside a plsrdp session, and, with takeover, in every
+//! Plasma session on the machine's seat. Captures a KWin output, injects input, and serves
+//! RDP (ironrdp-server) on connections that plsrdpd hands over after redeeming a one-time
+//! token.
+//!
+//! In a session on the seat, the output is a virtual one KWin adds for the stream, made
+//! when a client connects while plsrdp-guard holds the seat and removed once the session
+//! is back on the monitors (docs/spikes/S7.md).
 
 use std::{
     cell::{Cell, RefCell},
@@ -40,6 +45,7 @@ mod gfx;
 mod input;
 mod output;
 mod scale;
+mod session;
 mod vaapi;
 
 #[derive(Debug, Parser)]
@@ -73,7 +79,13 @@ struct Args {
     #[arg(long, env = "PLSRDP_IDLE_LOGOUT_MINUTES",
           value_parser = clap::value_parser!(u32).range(1..=525_600))]
     idle_logout_minutes: Option<u32>,
+    /// Serve sessions on the machine's seat too (`conflictPolicy = "takeover"`).
+    #[arg(long, env = "PLSRDP_TAKEOVER", default_value_t = false, action = clap::ArgAction::Set)]
+    takeover: bool,
 }
+
+/// Size of a seat session's virtual output until the client asks for its own.
+const SEAT_DEFAULT_SIZE: (u32, u32) = (1920, 1080);
 
 /// Accepts exactly the session user with the password plsrdpd handed over with this
 /// connection: the one-time token (web clients) or the separate password from a native
@@ -160,6 +172,8 @@ enum Goodbye {
     Stopped,
     /// KWin or the screencast went away.
     DisplayGone,
+    /// The user logged in at the machine; the session is on its monitors now.
+    TakenAtMachine,
 }
 
 impl Goodbye {
@@ -170,6 +184,7 @@ impl Goodbye {
             Goodbye::Logoff => C::LogoffByUser,
             Goodbye::Stopped => C::RpcInitiatedDisconnect,
             Goodbye::DisplayGone => C::ServerDwmCrash,
+            Goodbye::TakenAtMachine => C::RpcInitiatedDisconnectByuser,
         }
     }
 }
@@ -194,7 +209,13 @@ impl Current {
 
 struct Ctx {
     user: String,
-    frames: capture::FrameRx,
+    /// What is captured: the session's only output from the start, or (seat session) a
+    /// virtual output made for clients.
+    capture: RefCell<Option<capture::Capture>>,
+    /// The seat session, whose virtual output comes and goes; `None` for a virtual session.
+    seat: Option<String>,
+    /// Where the resizer sends new sizes: the current capture's.
+    size_hint: Arc<std::sync::Mutex<Option<capture::SizeHint>>>,
     resizer: Option<output::Resizer>,
     clipboard: Option<clipboard::Clipboard>,
     audio: Option<audio::Audio>,
@@ -260,6 +281,36 @@ fn classify_stop(jobs: &str) -> Goodbye {
     }
 }
 
+impl Ctx {
+    /// The frames for a new connection, starting a seat session's virtual output if needed.
+    fn frames(&self) -> anyhow::Result<capture::FrameRx> {
+        if let Some(c) = self.capture.borrow().as_ref() {
+            return Ok(c.frames.clone());
+        }
+        let Some(session) = &self.seat else {
+            bail!("the capture is gone");
+        };
+        if session::active(session) != Some(false) {
+            bail!("the session is on the machine's monitors, not held by plsrdp-guard");
+        }
+        let (width, height) = SEAT_DEFAULT_SIZE;
+        let c = capture::start(capture::Source::VirtualOutput { width, height })
+            .context("adding a virtual output")?;
+        let frames = c.frames.clone();
+        *self.size_hint.lock().unwrap() = Some(c.hint.clone());
+        self.capture.replace(Some(c));
+        Ok(frames)
+    }
+
+    /// Remove a seat session's virtual output.
+    fn drop_capture(&self) {
+        if self.seat.is_some() && self.capture.replace(None).is_some() {
+            self.size_hint.lock().unwrap().take();
+            tracing::info!("virtual output removed");
+        }
+    }
+}
+
 /// End the current connection (if any) cleanly and wait, briefly, until it is gone.
 async fn kick_current(ctx: &Ctx, why: Goodbye) {
     let gone = ctx.idle.notified();
@@ -273,6 +324,7 @@ async fn kick_current(ctx: &Ctx, why: Goodbye) {
 }
 
 async fn serve(ctx: Rc<Ctx>, fd: OwnedFd, token: Secret, client: String) -> anyhow::Result<()> {
+    let frames = ctx.frames()?;
     let std = std::os::unix::net::UnixStream::from(fd);
     std.set_nonblocking(true)?;
     let stream = UnixStream::from_std(std)?;
@@ -287,7 +339,7 @@ async fn serve(ctx: Rc<Ctx>, fd: OwnedFd, token: Secret, client: String) -> anyh
             .with_tls(ctx.tls.clone())
             .with_input_handler(input::Forwarder::new(ctx.input.clone()))
             .with_display_handler(display::Display::new(
-                ctx.frames.clone(),
+                frames.clone(),
                 ctx.resizer.clone(),
                 h264.clone(),
                 client_scale.clone(),
@@ -307,7 +359,7 @@ async fn serve(ctx: Rc<Ctx>, fd: OwnedFd, token: Secret, client: String) -> anyh
             )
             .with_gfx_factory(ctx.h264_bitrate.map(|bitrate| {
                 Box::new(gfx::Factory::new(
-                    ctx.frames.clone(),
+                    frames.clone(),
                     bitrate,
                     ctx.h264_encoder.clone(),
                     h264.clone(),
@@ -421,19 +473,41 @@ async fn run() -> anyhow::Result<()> {
     let (fatal_tx, mut fatal_rx) = unbounded_channel();
     FATAL.set(fatal_tx).expect("set once");
 
-    let (frames, size_hint) = capture::start().context("starting capture")?;
+    // SAFETY: getuid cannot fail.
+    let uid = unsafe { libc::getuid() };
+    let kind = session::detect(uid);
+    tracing::info!(?kind, "session");
+    let seat = match kind {
+        session::Kind::Virtual => None,
+        session::Kind::Seat { session } if args.takeover => Some(session),
+        session::Kind::Seat { .. } | session::Kind::Other => {
+            tracing::info!("not a session plsrdp serves; nothing to do");
+            return Ok(());
+        }
+    };
+    let capture = match seat {
+        None => Some(capture::start(capture::Source::FirstOutput).context("starting capture")?),
+        Some(_) => None,
+    };
+    let size_hint = Arc::new(std::sync::Mutex::new(capture.as_ref().map(|c| c.hint.clone())));
     let output_scale = output::OutputScale::default();
+    let hint = size_hint.clone();
     let resizer = output::start(
         move |w, h| {
-            let _ = size_hint.send((w, h));
+            if let Some(tx) = hint.lock().unwrap().as_ref() {
+                let _ = tx.send((w, h));
+            }
         },
         output_scale.clone(),
+        seat.as_ref().map(|_| capture::VIRTUAL_OUTPUT_NAME),
     )
     .inspect_err(|e| tracing::warn!("resizing will not be possible: {e:#}"))
     .ok();
     let ctx = Rc::new(Ctx {
         user,
-        frames,
+        capture: RefCell::new(capture),
+        seat: seat.clone(),
+        size_hint,
         resizer,
         clipboard: if args.clipboard {
             clipboard::start()
@@ -478,6 +552,12 @@ async fn run() -> anyhow::Result<()> {
     tokio::select! {
         r = register_forever(&ctx, &args.registry) => r,
         () = async {
+            match &seat {
+                Some(session) => watch_seat(&ctx, session).await,
+                None => std::future::pending().await,
+            }
+        } => Ok(()),
+        () = async {
             match idle_logout {
                 Some(after) => idle_logout_forever(&ctx, after).await,
                 None => std::future::pending().await,
@@ -498,6 +578,32 @@ async fn run() -> anyhow::Result<()> {
             kick_current(&ctx, Goodbye::DisplayGone).await;
             std::process::exit(1);
         }
+    }
+}
+
+/// A seat session back on the monitors (the user logged in at plsrdp-guard): end the
+/// connection and remove the virtual output. Returns when the session is gone.
+async fn watch_seat(ctx: &Ctx, session: &str) {
+    let mut was = session::active(session);
+    loop {
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        let now = session::active(session);
+        match now {
+            None => {
+                tracing::info!("the session has ended");
+                return std::future::pending().await; // systemd stops us with it
+            }
+            Some(true) if was != Some(true) => {
+                tracing::info!("the session is on the machine's monitors now");
+                kick_current(ctx, Goodbye::TakenAtMachine).await;
+                ctx.drop_capture();
+            }
+            Some(true) if ctx.capture.borrow().is_some() && ctx.current.borrow().is_none() => {
+                ctx.drop_capture();
+            }
+            _ => {}
+        }
+        was = now;
     }
 }
 

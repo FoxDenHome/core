@@ -26,6 +26,8 @@ use nix::{
 
 mod logind;
 mod pam;
+mod seat;
+mod vt;
 mod worker;
 
 macro_rules! log {
@@ -42,6 +44,17 @@ pub struct Config {
     /// Path to loginctl.
     #[arg(long, env = "PLSRDP_LOGINCTL", default_value = "loginctl")]
     loginctl: PathBuf,
+    /// Path to systemctl (starts plsrdp-guard).
+    #[arg(long, env = "PLSRDP_SYSTEMCTL", default_value = "systemctl")]
+    systemctl: PathBuf,
+    /// Take over the user's desktop on the machine's seat instead of refusing the login
+    /// (`conflictPolicy = "takeover"`, docs/spikes/S7.md).
+    #[arg(long, env = "PLSRDP_TAKEOVER", default_value_t = false, action = clap::ArgAction::Set)]
+    takeover: bool,
+    /// With `takeover`: start new sessions on the seat when nobody else has a desktop
+    /// there, so they can be taken back at the machine.
+    #[arg(long, env = "PLSRDP_SEAT_SESSIONS", default_value_t = false, action = clap::ArgAction::Set)]
+    seat_sessions: bool,
     /// Users allowed to log in. Empty means any user PAM accepts.
     #[arg(long = "allowed-user", env = "PLSRDP_ALLOWED_USERS", value_delimiter = ',')]
     allowed_users: Vec<String>,

@@ -26,3 +26,7 @@ path = "src/main.rs"
 [[bin]]
 name = "plsrdp-pam-hook"
 path = "src/pam_hook.rs"
+
+[[bin]]
+name = "plsrdp-guard"
+path = "src/guard.rs"

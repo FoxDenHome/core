@@ -3,6 +3,8 @@
 //! Only what the helper needs: one conversation that answers password prompts, plus
 //! the authenticate / account / session / credential calls and the PAM environment.
 
+#![allow(dead_code)] // plsrdp-guard only authenticates
+
 use std::{
     ffi::{CStr, CString, c_char, c_int, c_void},
     ptr,
@@ -71,6 +73,7 @@ const PAM_PROMPT_ECHO_ON: c_int = 2;
 const PAM_ERROR_MSG: c_int = 3;
 const PAM_TEXT_INFO: c_int = 4;
 
+const PAM_TTY: c_int = 3;
 const PAM_RHOST: c_int = 4;
 
 const PAM_SILENT: c_int = 0x8000;
@@ -215,6 +218,20 @@ impl Pam {
         let v = CString::new(rhost).map_err(|_| PamError(PAM_BUF_ERR))?;
         // SAFETY: PAM copies the item.
         let rc = unsafe { pam_set_item(self.handle, PAM_RHOST, v.as_ptr() as *const c_void) };
+        self.check(rc)
+    }
+
+    /// Forget the remote host (a session on the seat is a local one once handed back).
+    pub fn clear_rhost(&mut self) -> Result<(), PamError> {
+        // SAFETY: NULL unsets the item.
+        let rc = unsafe { pam_set_item(self.handle, PAM_RHOST, ptr::null()) };
+        self.check(rc)
+    }
+
+    pub fn set_tty(&mut self, tty: &str) -> Result<(), PamError> {
+        let v = CString::new(tty).map_err(|_| PamError(PAM_BUF_ERR))?;
+        // SAFETY: PAM copies the item.
+        let rc = unsafe { pam_set_item(self.handle, PAM_TTY, v.as_ptr() as *const c_void) };
         self.check(rc)
     }
 

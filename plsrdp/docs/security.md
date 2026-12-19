@@ -11,7 +11,8 @@ Every root-side feature is listed here with its justification (PLAN.md §11 rule
 | `plsrdp-helper --worker` | root, then the PAM session leader | one request on stdin |
 | session (`plsrdp-session` → Plasma) | the user | — |
 | `plsrdp-agent` | the user (user unit) | connects to `/run/plsrdp/agent.sock`; KWin |
-| `plsrdp-pam-hook` | root, inside SDDM's PAM stack (`pam_exec`) | logind; the user's systemd manager |
+| `plsrdp-pam-hook` | root, inside the display manager's PAM stack (`pam_exec`) | logind; the user's systemd manager |
+| `plsrdp-guard` (takeover only) | root, system unit | the console (`/dev/tty0`, one VT); PAM; logind; the display manager over D-Bus |
 
 ## plsrdp-helper
 
@@ -25,7 +26,9 @@ Every root-side feature is listed here with its justification (PLAN.md §11 rule
 
 **Secrets.** The password lives in a `Zeroizing` buffer. The PAM conversation copies it into malloc'd memory that PAM frees. The worker's copy is wiped right after `pam_authenticate`, and freed reply buffers are wiped. Passwords are never logged (asserted in `vm-auth` by grepping the journal).
 
-**Order of checks.** Validate → PAM authenticate + account → `allowedUsers` (only after authentication, so the allow-list cannot be probed without a valid password) → per-user lock → logind conflict/reuse rule (docs/spikes/S4.md) → open session.
+**Order of checks.** Validate → PAM authenticate + account → `allowedUsers` (only after authentication, so the allow-list cannot be probed without a valid password) → per-user lock → logind conflict/reuse rule (docs/spikes/S4.md, with takeover S7) → open session.
+
+**Takeover** (`conflictPolicy = "takeover"`, docs/spikes/S7.md). Only after all of the above may the helper hand someone the user's desktop that is on the machine's seat: it starts `plsrdp-guard` and waits until the session is off the monitors before it unlocks the session's screen for the remote client. If the guard does not take the seat in time, the login fails and the session stays locked. It refuses when another user's desktop on the seat is in front. A new session goes on the seat only when no other user has a desktop there. Such a session is opened with `XDG_SEAT`/`XDG_VTNR` and without `PAM_RHOST` (logind: `Remote=no`). It starts locked (`kwin_wayland_wrapper --lockscreen`), and the helper waits for the lock screen before it starts the guard and unlocks. If anything fails, the session is terminated.
 
 **root.** uid 0 may only log in when `allowedUsers` names it explicitly; an empty list allows everyone else, not root. The check is on the uid, so another name for uid 0 is refused too.
 
@@ -37,7 +40,24 @@ Every root-side feature is listed here with its justification (PLAN.md §11 rule
 
 **Why root:** it runs inside SDDM's PAM stack (`pam_exec`, account phase), which is root, after `pam_unix` accepted the password typed at the greeter. If the user who just authenticated there (`PAM_USER`) has a plsrdp session, it is ended before SDDM starts their local Plasma: both would run in the same systemd user manager (S4), and a headless session cannot move to the monitors (S6). It stops `graphical-session.target` in that user's manager (Plasma's units are `PartOf` it), terminates their plsrdp sessions with `loginctl terminate-session`, and waits up to 30 s for their KWin and plasmashell to exit. Unsaved work in the remote session is lost, as with any logout; logging in at the machine always wins.
 
-It touches only sessions of `PAM_USER` with PAM service `plsrdp`, reads only `PAM_USER`/`PAM_TYPE` and logind (it never sees the password), and serialises with plsrdp-helper through the same per-user lock file. It always exits 0, so it can never refuse a login: a broken plsrdp must not lock anyone out of the machine. Errors go to syslog (`journalctl -t plsrdp-pam-hook`). A wrong password never reaches it (tested in `vm-local-login`).
+With takeover, a session of `PAM_USER` on the seat that the display manager will not reuse itself (a plsrdp session on the seat, an autologin session) is brought to the front and unlocked instead (the user just typed their password), and the hook exits 1 so the display manager does not start a second Plasma for that user. That is the only case in which it refuses a login, and the user is in their own desktop then.
+
+It touches only sessions of `PAM_USER` (service `plsrdp`, or `*-autologin` on the seat), reads only `PAM_USER`/`PAM_TYPE` and logind (it never sees the password), and serialises with plsrdp-helper through the same per-user lock file. Otherwise it exits 0, also on errors: a broken plsrdp must not lock anyone out of the machine. Errors go to syslog (`journalctl -t plsrdp-pam-hook`). A wrong password never reaches it (tested in `vm-local-login`).
+
+## plsrdp-guard
+
+Only with `conflictPolicy = "takeover"`. While a desktop on the seat is used remotely, it keeps that desktop off the monitors and away from local input (docs/spikes/S7.md).
+
+**Why root:** `VT_LOCKSWITCH`/`VT_UNLOCKSWITCH` need `CAP_SYS_TTY_CONFIG`, checking a password typed at the machine needs PAM (shadow), and handing the seat over needs `loginctl activate`/`unlock-session` on other users' sessions. It is started only by plsrdp-helper (`systemctl start`), after a successful remote login.
+
+**What it does.**
+- It puts its own VT in front and locks VT switching. The kernel then refuses every switch: keys, `chvt`, logind, display managers.
+- It marks the seat as held (`/run/plsrdp-guard/holding`). Ctrl+Alt+Del starts `plsrdp-ctrl-alt-del.target` (`systemd.ctrlAltDelUnit`), which reboots only without that mark, and `CtrlAltDelBurstAction=none` keeps systemd from force-rebooting on 7 presses. Like the VT lock, the mark survives a crashed guard; only a release removes it.
+- It reads a user name and password on its VT, without echo and without signals from the keyboard (no `ISIG`). A failed attempt costs 2 s.
+- **Handover:** the right password is accepted only if every desktop it holds belongs to that user. It unlocks switching, activates the session, waits until it is in front and unlocks its screen. If the session does not come to the front, it locks again.
+- **Fails closed:** the switch lock is kernel state. If the guard dies or is stopped while it holds desktops, switching stays locked (the unit restarts it, and the new guard adopts its VT). It unlocks only after a handover, or when no desktop is left on the seat (it then gives the seat to the display manager).
+- The password lives in a `Zeroizing` buffer and is never logged. Failed attempts are logged with the user name.
+- **Recovery** when plsrdp itself is broken: `systemctl stop plsrdp-guard` and `plsrdp-guard --unlock` (root) unlock switching. They are reachable only with root on the machine, for example over SSH.
 
 ## plsrdpd
 

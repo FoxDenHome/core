@@ -64,7 +64,7 @@ Suggested crates: `tokio`, `rustls`, `tokio-rustls`, `axum`, `tokio-tungstenite`
 3. The helper runs PAM `authenticate` and `acct_mgmt`.
 4. After authentication the **helper** (not `plsrdpd`; decided in M2, so the check is authoritative and race-free under a per-user lock) asks logind for an existing `plsrdp` session belonging to that user, using the rule in `docs/spikes/S4.md`.
    - **Exists**: reuse it.
-   - **User has an active local graphical session**: refuse with a clear error (policy `conflictPolicy = "refuse"` for v1; see §8 S4).
+   - **User has an active local graphical session**: refuse with a clear error (policy `conflictPolicy = "refuse"` for v1; see §8 S4). *Later:* `"takeover"` holds the seat instead and streams that session (S7).
    - **Else**: the helper creates a session (§3).
 5. `plsrdpd` issues a one-time token (random 256-bit, 60 s TTL, bound to the session ID) and returns the web client page.
 6. The web client opens `wss://host/rdp` with RDCleanPath. Username is the user, password is the token.
@@ -169,6 +169,7 @@ The module creates the `plsrdp` user, PAM service, units (`plsrdpd.service`, `pl
 - **S2: KWin protocol authorization on NixOS.** How KWin matches `X-KDE-Wayland-Interfaces` against `/proc/<pid>/exe` when the binary lives in `/nix/store`. Prove the agent can bind `zkde_screencast_unstable_v1` and `fake_input`.
 - **S3: Resizing the virtual output** at runtime.
 - **S4: Conflict detection.** Reliable logind query for "user has an active local graphical session" (seat0, Type wayland/x11, State active/online).
+- *Later:* **S6: Taking over a local session** (paused there), **S7: Holding the seat** (VT_LOCKSWITCH guard; sessions on the seat for remote logins; takeover both ways).
 - **S5: IronRDP capabilities.** Confirm `ironrdp-server`'s codec support and the current state of the web client and RDCleanPath crates at the pinned version. Pin versions in `Cargo.toml` and note them in `docs/spikes/S5.md`.
 
 Shortcut if S2 blocks: temporarily run `krdpserver` inside the session as the agent, proving milestones 2, 4 and 5 end to end, then replace it.
@@ -261,6 +262,8 @@ GitHub Actions on `ubuntu-latest` with KVM enabled (`/dev/kvm` permissions step)
 - NLA is impossible without the NT hash, so clients must use TLS security (FreeRDP `/sec:tls`). mstsc defaults to NLA and is not supported.
 - IronRDP's client connector ignores redirections, so `plsrdp-testclient native` reads the redirection PDU itself. FreeRDP 3 follows it (`vm-native`).
 - FreeRDP rejects a GFX ResetGraphics PDU without monitors, which is what ironrdp-egfx sends by default. The agent now always sends one primary monitor; the web client never minded.
+
+*Done (Later, takeover):* `conflictPolicy = "takeover"` and `seatSessions` (docs/spikes/S7.md). A remote login continues the user's desktop on the seat while `plsrdp-guard` (root) holds the monitors on a switch-locked VT; the user's password there brings it back. Remote logins without a desktop start one on the seat, locked on screen until the guard takes it. Tests: `vm-takeover` (SDDM autologin), `vm-seat-session` (Plasma Login Manager).
 
 ---
 

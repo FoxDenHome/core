@@ -9,7 +9,7 @@ use std::{
     collections::HashMap,
     sync::{
         Arc,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicI32, AtomicU64, Ordering},
         mpsc,
     },
     thread,
@@ -97,6 +97,8 @@ struct DeviceInfo {
     modes: Vec<KdeOutputDeviceModeV2>,
     current: Option<ObjectId>,
     scale: f64,
+    name: String,
+    position: (i32, i32),
 }
 
 #[derive(Default)]
@@ -109,12 +111,23 @@ struct State {
 impl Dispatch<WlRegistry, GlobalListContents> for State {
     fn event(
         _: &mut Self,
-        _: &WlRegistry,
-        _: <WlRegistry as Proxy>::Event,
+        registry: &WlRegistry,
+        event: <WlRegistry as Proxy>::Event,
         _: &GlobalListContents,
         _: &Connection,
-        _: &QueueHandle<Self>,
+        qh: &QueueHandle<Self>,
     ) {
+        // An output added later (a seat session's virtual output), on KWin versions that
+        // announce devices as globals.
+        if let wayland_client::protocol::wl_registry::Event::Global {
+            name,
+            interface,
+            version,
+        } = event
+            && interface == KdeOutputDeviceV2::interface().name
+        {
+            let _: KdeOutputDeviceV2 = registry.bind(name, version.min(26), qh, ());
+        }
     }
 }
 
@@ -157,6 +170,8 @@ impl Dispatch<KdeOutputDeviceV2, ()> for State {
             }
             kde_output_device_v2::Event::CurrentMode { mode } => entry.1.current = Some(mode.id()),
             kde_output_device_v2::Event::Scale { factor } => entry.1.scale = factor,
+            kde_output_device_v2::Event::Name { name } => entry.1.name = name,
+            kde_output_device_v2::Event::Geometry { x, y, .. } => entry.1.position = (x, y),
             kde_output_device_v2::Event::Removed => {
                 state.devices.remove(&dev.id());
             }
@@ -241,10 +256,13 @@ struct Output {
     queue: EventQueue<State>,
     state: State,
     management: KdeOutputManagementV2,
+    /// The output to manage by name, when the session has others (a seat session's
+    /// virtual output next to the monitors); `None`: the only one.
+    only: Option<&'static str>,
 }
 
 impl Output {
-    fn connect() -> anyhow::Result<Self> {
+    fn connect(only: Option<&'static str>) -> anyhow::Result<Self> {
         let conn = Connection::connect_to_env().context("connecting to the Wayland compositor")?;
         let (globals, queue) = registry_queue_init::<State>(&conn).context("reading Wayland globals")?;
         let qh = queue.handle();
@@ -268,19 +286,42 @@ impl Output {
             queue,
             state: State::default(),
             management,
+            only,
         };
         out.roundtrip()?;
         out.roundtrip()?; // devices announced by the registry send their modes on the next one
         Ok(out)
     }
 
-    /// The (single) output's scale as last announced, 1 if unknown.
+    /// The managed output, if there is exactly one that qualifies.
+    fn device(&self) -> anyhow::Result<&(KdeOutputDeviceV2, DeviceInfo)> {
+        let mut devices = self
+            .state
+            .devices
+            .values()
+            .filter(|(_, i)| self.only.is_none_or(|n| i.name == n));
+        let Some(found) = devices.next() else {
+            match self.only {
+                Some(n) => bail!("KWin has no output {n}"),
+                None => bail!("KWin announced no output device"),
+            }
+        };
+        if devices.next().is_some() {
+            bail!("more than one output; plsrdp sessions have exactly one");
+        }
+        Ok(found)
+    }
+
+    /// The output's scale as last announced, 1 if unknown.
     fn scale(&self) -> f64 {
-        let mut devices = self.state.devices.values();
-        match (devices.next(), devices.next()) {
-            (Some((_, info)), None) if info.scale > 0.0 => info.scale,
+        match self.device() {
+            Ok((_, info)) if info.scale > 0.0 => info.scale,
             _ => 1.0,
         }
+    }
+
+    fn position(&self) -> (i32, i32) {
+        self.device().map_or((0, 0), |(_, i)| i.position)
     }
 
     fn roundtrip(&mut self) -> anyhow::Result<()> {
@@ -290,15 +331,9 @@ impl Output {
         Ok(())
     }
 
-    /// The (single, virtual) output and the live mode of the given size, if any.
+    /// The managed output and the live mode of the given size, if any.
     fn find(&self, size: (i32, i32)) -> anyhow::Result<Found> {
-        let mut devices = self.state.devices.values();
-        let Some((dev, info)) = devices.next() else {
-            bail!("KWin announced no output device");
-        };
-        if devices.next().is_some() {
-            bail!("more than one output; plsrdp sessions have exactly one");
-        }
+        let (dev, info) = self.device()?;
         let live = |m: &&KdeOutputDeviceModeV2| self.state.modes.get(&m.id()).is_some_and(|i| !i.removed);
         let mode = info
             .modes
@@ -394,21 +429,39 @@ type Request = ((u32, u32, Option<f64>), mpsc::Sender<anyhow::Result<()>>);
 /// The output's current scale, for turning RDP's device pixels into the compositor's
 /// logical coordinates. 1 until the output thread reads it from KWin.
 #[derive(Clone)]
-pub struct OutputScale(Arc<AtomicU64>);
+pub struct OutputScale(Arc<(AtomicU64, AtomicI32, AtomicI32)>);
 
 impl Default for OutputScale {
     fn default() -> Self {
-        OutputScale(Arc::new(AtomicU64::new(1.0f64.to_bits())))
+        OutputScale(Arc::new((
+            AtomicU64::new(1.0f64.to_bits()),
+            AtomicI32::new(0),
+            AtomicI32::new(0),
+        )))
     }
 }
 
 impl OutputScale {
     pub fn get(&self) -> f64 {
-        f64::from_bits(self.0.load(Ordering::Relaxed))
+        f64::from_bits(self.0.0.load(Ordering::Relaxed))
     }
 
     fn set(&self, scale: f64) {
-        self.0.store(scale.to_bits(), Ordering::Relaxed);
+        self.0.0.store(scale.to_bits(), Ordering::Relaxed);
+    }
+
+    /// Where the output is in the compositor's (logical) coordinates: a seat session's
+    /// virtual output sits next to the monitors.
+    pub fn origin(&self) -> (f64, f64) {
+        (
+            f64::from(self.0.1.load(Ordering::Relaxed)),
+            f64::from(self.0.2.load(Ordering::Relaxed)),
+        )
+    }
+
+    fn set_origin(&self, (x, y): (i32, i32)) {
+        self.0.1.store(x, Ordering::Relaxed);
+        self.0.2.store(y, Ordering::Relaxed);
     }
 }
 
@@ -458,15 +511,22 @@ impl Resizer {
 pub fn start(
     on_resized: impl Fn(u32, u32) + Send + 'static,
     current: OutputScale,
+    only: Option<&'static str>,
 ) -> anyhow::Result<Resizer> {
-    let mut out = Output::connect()?;
+    let mut out = Output::connect(only)?;
     current.set(out.scale());
+    current.set_origin(out.position());
     let (tx, rx) = mpsc::channel::<Request>();
     thread::Builder::new().name("output".into()).spawn(move || {
         loop {
             match rx.recv_timeout(POLL_INTERVAL) {
                 Ok(((w, h, scale), reply)) => {
-                    let r = out.resize(w, h, scale);
+                    // Twice: an output added since (a seat session's virtual output) sends
+                    // its name and modes on the roundtrip after its announcement.
+                    let r = out
+                        .roundtrip()
+                        .and_then(|()| out.roundtrip())
+                        .and_then(|()| out.resize(w, h, scale));
                     match &r {
                         Ok(()) => {
                             tracing::info!(w, h, ?scale, "output resized");
@@ -488,6 +548,11 @@ pub fn start(
             if scale != current.get() {
                 tracing::info!(scale, "output scale changed");
                 current.set(scale);
+            }
+            let origin = out.position();
+            if (f64::from(origin.0), f64::from(origin.1)) != current.origin() {
+                tracing::info!(?origin, "output moved");
+                current.set_origin(origin);
             }
         }
     })?;

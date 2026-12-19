@@ -303,10 +303,10 @@ impl Dispatch<OrgKdeKwinFakeInput, ()> for State {
     }
 }
 
-/// Inject one command. RDP positions are in device pixels, fake input's in the
-/// compositor's logical coordinates: divide by the output's scale.
-fn apply(fi: &OrgKdeKwinFakeInput, c: Cmd, scale: f64) {
-    match logical(c, scale) {
+/// Inject one command. RDP positions are in device pixels on the output, fake input's in
+/// the compositor's logical coordinates: divide by the output's scale, add its position.
+fn apply(fi: &OrgKdeKwinFakeInput, c: Cmd, scale: f64, origin: (f64, f64)) {
+    match logical(c, scale, origin) {
         Cmd::Key { code, pressed } => fi.keyboard_key(code, u32::from(pressed)),
         Cmd::Button { code, pressed } => fi.button(code, u32::from(pressed)),
         Cmd::MoveAbs { x, y } => fi.pointer_motion_absolute(x, y),
@@ -315,12 +315,12 @@ fn apply(fi: &OrgKdeKwinFakeInput, c: Cmd, scale: f64) {
     }
 }
 
-fn logical(c: Cmd, scale: f64) -> Cmd {
+fn logical(c: Cmd, scale: f64, (ox, oy): (f64, f64)) -> Cmd {
     let scale = if scale > 0.0 { scale } else { 1.0 };
     match c {
         Cmd::MoveAbs { x, y } => Cmd::MoveAbs {
-            x: x / scale,
-            y: y / scale,
+            x: ox + x / scale,
+            y: oy + y / scale,
         },
         Cmd::MoveRel { dx, dy } => Cmd::MoveRel {
             dx: dx / scale,
@@ -346,10 +346,10 @@ pub fn start(scale: OutputScale) -> anyhow::Result<mpsc::Sender<Cmd>> {
     let (tx, rx) = mpsc::channel::<Cmd>();
     thread::Builder::new().name("input".into()).spawn(move || {
         while let Ok(c) = rx.recv() {
-            let s = scale.get();
-            apply(&fi, c, s);
+            let (s, o) = (scale.get(), scale.origin());
+            apply(&fi, c, s, o);
             for c in rx.try_iter() {
-                apply(&fi, c, s);
+                apply(&fi, c, s, o);
             }
             // KWin sends us (almost) nothing; read whatever is there so its buffer never fills.
             let read = queue
@@ -516,22 +516,36 @@ mod tests {
 
     #[test]
     fn positions_become_logical() {
+        const O: (f64, f64) = (0.0, 0.0);
         assert_eq!(
-            logical(Cmd::MoveAbs { x: 2000.0, y: 1000.0 }, 2.0),
+            logical(Cmd::MoveAbs { x: 2000.0, y: 1000.0 }, 2.0, O),
             Cmd::MoveAbs { x: 1000.0, y: 500.0 }
         );
         assert_eq!(
-            logical(Cmd::MoveRel { dx: 15.0, dy: -3.0 }, 1.5),
+            logical(Cmd::MoveRel { dx: 15.0, dy: -3.0 }, 1.5, O),
             Cmd::MoveRel { dx: 10.0, dy: -2.0 }
         );
         let key = Cmd::Key {
             code: 30,
             pressed: true,
         };
-        assert_eq!(logical(key, 2.0), key);
+        assert_eq!(logical(key, 2.0, O), key);
         assert_eq!(
-            logical(Cmd::MoveAbs { x: 7.0, y: 9.0 }, 0.0),
+            logical(Cmd::MoveAbs { x: 7.0, y: 9.0 }, 0.0, O),
             Cmd::MoveAbs { x: 7.0, y: 9.0 }
+        );
+    }
+
+    #[test]
+    fn positions_are_on_the_output() {
+        // A seat session's virtual output to the right of a 1920-wide monitor.
+        assert_eq!(
+            logical(Cmd::MoveAbs { x: 100.0, y: 50.0 }, 1.0, (1920.0, 0.0)),
+            Cmd::MoveAbs { x: 2020.0, y: 50.0 }
+        );
+        assert_eq!(
+            logical(Cmd::MoveRel { dx: 4.0, dy: 2.0 }, 2.0, (1920.0, 0.0)),
+            Cmd::MoveRel { dx: 2.0, dy: 1.0 }
         );
     }
 

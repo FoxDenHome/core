@@ -1,5 +1,6 @@
 # plsrdp (plsrdp/): Plasma sessions from the login screen on, in the browser at
-# https://fennec.foxden.network/. LAN and VPN only: fennec has no public address and
+# https://fennec.foxden.network/. With takeover, one desktop moves between the monitors
+# and the browser (plsrdp/docs/spikes/S7.md). LAN and VPN only: fennec has no public address and
 # nothing forwards to it, and the firewall only lets the FoxDen ranges in.
 { ... }:
 let
@@ -10,6 +11,7 @@ in
     enable = true;
     inherit port;
     allowedUsers = [ "doridian" ];
+    conflictPolicy = "takeover";
     openFirewall = false;
   };
 

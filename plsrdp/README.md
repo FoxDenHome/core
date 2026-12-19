@@ -95,7 +95,8 @@ All options are under `services.plsrdp`.
 | `h264.encoder` | `"auto"` | `"vaapi"`: encode on the GPU with VA-API. `"software"`: OpenH264 on the CPU. `"auto"`: VA-API when the device works, OpenH264 otherwise. See [GPU encoding](#gpu-encoding). |
 | `h264.vaapiDevice` | `"/dev/dri/renderD128"` | The DRM render node used for VA-API. |
 | `softwareRendering` | `true` | Let sessions render with llvmpipe on hosts without a GPU (makes `/dev/udmabuf` usable by sessions without a seat). |
-| `conflictPolicy` | `"refuse"` | What to do when the user already has a local graphical session. Only `"refuse"` exists. |
+| `conflictPolicy` | `"refuse"` | What to do when the user logs in remotely while they have a desktop on the computer itself. `"refuse"`: turn the login away. `"takeover"`: take that desktop off the monitors and continue it remotely, until they log in at the computer again. See [Taking over the computer's desktop](#taking-over-the-computers-desktop). |
+| `seatSessions` | `true` | With `conflictPolicy = "takeover"`: a remote login without a desktop starts one on the computer's display (held off the monitors), so it can be continued at the computer. Off, or when someone else has a desktop there: a session without a seat. |
 | `package`, `webPackage` | `pkgs.plsrdp`, `pkgs.plsrdp.web` | The server package and the static web client. |
 
 ### GPU encoding
@@ -168,10 +169,12 @@ over HTTPS. The page must stay same-origin with `/rdp`.
   and the first is told so. Each user has at most one plsrdp session.
 - **Closing the tab** disconnects but keeps the session; logging in again reattaches.
   Log out from Plasma to end it, or set `idleLogoutMinutes`.
-- **Local sessions:** a user who is logged in locally (on a physical seat) is refused,
-  because Plasma cannot run twice for one user. Other users are not affected.
-  The reverse wins: logging in at the computer's SDDM login screen ends that user's
-  remote session first, without asking (unsaved work in it is lost, as with a logout).
+- **Local sessions:** Plasma cannot run twice for one user. With the default
+  `conflictPolicy = "refuse"`, a user who is logged in at the computer is refused
+  remotely; other users are not affected. The reverse wins: logging in at the
+  computer's login screen (SDDM or Plasma Login Manager) ends that user's remote session
+  first, without asking (unsaved work in it is lost, as with a logout). With
+  `"takeover"`, the desktop moves instead (below).
 - **Clipboard:** Chromium-based browsers sync both ways and ask for clipboard permission
   once. Only plain text is synced.
 - **Sound:** applications play to the session's "Remote audio" output, which the
@@ -183,6 +186,32 @@ over HTTPS. The page must stay same-origin with `/rdp`.
   Safari; H.264 needs WebCodecs H.264 decoding, and without it the picture falls back
   to RemoteFX.
 
+### Taking over the computer's desktop
+
+With `services.plsrdp.conflictPolicy = "takeover";` one desktop can be used at the
+computer and remotely, one side at a time:
+
+- **Logging in remotely** while you are logged in at the computer continues that
+  desktop in the browser, with its open windows. The computer's monitors switch to a
+  text screen (`plsrdp-guard`): "This computer is in use remotely by alice. To use it
+  here, log in." Nothing at the computer gets to the desktop without your password:
+  switching consoles (Ctrl+Alt+F<n>) is locked, and Ctrl+Alt+Del does nothing.
+- **Logging in at that screen** brings the desktop back to the monitors and ends the
+  remote connection (the browser says the desktop is in use at the computer).
+  Logging in remotely again takes it back.
+- **A remote login without a desktop** (`seatSessions`, on by default) starts one on
+  the computer's display. For a moment, until plsrdp-guard takes the monitors, they show
+  its lock screen. So the computer always has your one desktop, not a separate remote one.
+- **Someone else** at the computer is never interrupted. While another user's desktop
+  is on the monitors, a remote login of yours is refused (if you had a desktop at the
+  computer) or gets a separate session without a seat. The guard only gives the
+  monitors to the user whose desktops it holds.
+- When the last held desktop is logged out, the computer shows its login screen again.
+
+How it works, and what was tried first, is in
+[docs/spikes/S7.md](docs/spikes/S7.md). The guard is root;
+[docs/security.md](docs/security.md#plsrdp-guard) explains why.
+
 ## Troubleshooting
 
 | Where | Command |
@@ -191,11 +220,16 @@ over HTTPS. The page must stay same-origin with `/rdp`.
 | PAM and session creation | `journalctl -u plsrdp-helper` |
 | The session's agent (capture, H.264, audio, input, clipboard) | `journalctl _UID=$(id -u alice) _SYSTEMD_USER_UNIT=plsrdp-agent.service` |
 | Plasma inside the session | `journalctl _UID=$(id -u alice)` |
-| Logins at SDDM ending a remote session | `journalctl -t plsrdp-pam-hook` |
+| Logins at the login screen ending or bringing back a remote session | `journalctl -t plsrdp-pam-hook` |
+| The screen holding the computer's monitors (takeover) | `journalctl -u plsrdp-guard` |
 | plsrdp sessions | `loginctl list-sessions` (service `plsrdp`) |
 
 - *"You are already logged in on this computer"*: the user has an active local
-  graphical session; log it out first.
+  graphical session; log it out first (or use `conflictPolicy = "takeover"`). With
+  takeover, this means another user's desktop is on the monitors.
+- *The computer stays on plsrdp-guard's text screen:* it holds the monitors as long as a
+  desktop is used remotely, by design. If plsrdp is broken and switching consoles stays
+  locked, `systemctl stop plsrdp-guard` and then `plsrdp-guard --unlock` (from the plsrdp package, as root, for example over SSH) unlock it.
 - *Black or frozen picture:* check the agent log for screencast errors. On hosts without
   a GPU, `softwareRendering` must stay on.
 - *Login rate-limited:* after 10 failures in 15 minutes for an address or a user, logins

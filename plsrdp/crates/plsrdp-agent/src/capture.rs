@@ -1,10 +1,21 @@
-//! Screen capture: KWin `zkde_screencast_unstable_v1` gives a PipeWire node for the
-//! (single, virtual) output; a PipeWire stream consumes it as SHM frames.
+//! Screen capture: KWin `zkde_screencast_unstable_v1` gives a PipeWire node for an
+//! output; a PipeWire stream consumes it as SHM frames.
+//!
+//! In a plsrdp session on KWin's virtual backend that is the session's only output. In a
+//! session on the machine's seat it is a virtual output KWin adds for the stream, which
+//! lives as long as the [`Capture`] (docs/spikes/S6.md, S7.md).
 //!
 //! Both run on dedicated OS threads (Wayland dispatch, PipeWire main loop). The newest
 //! frame is published through a `tokio::sync::watch` channel.
 
-use std::{num::NonZeroUsize, sync::Arc, thread};
+use std::{
+    num::NonZeroUsize,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread,
+};
 
 use anyhow::{Context, bail};
 use bytes::Bytes;
@@ -15,7 +26,7 @@ use tokio::sync::watch;
 use wayland_client::{
     Connection, Dispatch, EventQueue, QueueHandle,
     globals::{GlobalListContents, registry_queue_init},
-    protocol::{wl_output::WlOutput, wl_registry::WlRegistry},
+    protocol::{wl_callback::WlCallback, wl_output::WlOutput, wl_registry::WlRegistry},
 };
 use wayland_protocols_plasma::screencast::v1::client::{
     zkde_screencast_stream_unstable_v1::{self, ZkdeScreencastStreamUnstableV1},
@@ -40,6 +51,41 @@ pub type SizeHint = pw::channel::Sender<(u32, u32)>;
 
 /// Cursor drawn into the frames for now; cursor metadata → RDP pointer updates comes later.
 const POINTER_EMBEDDED: u32 = 2;
+
+/// The name KWin gives the virtual output of a seat session's stream (`Virtual-<name>`).
+pub const VIRTUAL_OUTPUT: &str = "plsrdp";
+pub const VIRTUAL_OUTPUT_NAME: &str = "Virtual-plsrdp";
+
+/// What to stream.
+#[derive(Debug, Clone, Copy)]
+pub enum Source {
+    /// The compositor's first output (KWin's virtual backend has exactly one).
+    FirstOutput,
+    /// A new virtual output of this size, for as long as the capture runs.
+    VirtualOutput { width: u32, height: u32 },
+}
+
+/// A running capture. Dropping it ends the stream (and removes a virtual output).
+pub struct Capture {
+    pub frames: FrameRx,
+    pub hint: SizeHint,
+    stopping: Arc<AtomicBool>,
+    wake: (Connection, QueueHandle<WlState>),
+}
+
+impl Drop for Capture {
+    fn drop(&mut self) {
+        self.stopping.store(true, Ordering::SeqCst);
+        // Wake the Wayland thread, which closes the stream, and quit PipeWire's loop.
+        let (conn, qh) = &self.wake;
+        conn.display().sync(qh, ());
+        let _ = conn.flush();
+        let _ = self.hint.send(STOP);
+    }
+}
+
+/// Sent on the size-hint channel: quit PipeWire's loop.
+const STOP: (u32, u32) = (0, 0);
 
 #[derive(Default)]
 struct WlState {
@@ -85,6 +131,18 @@ impl Dispatch<WlOutput, ()> for WlState {
     }
 }
 
+impl Dispatch<WlCallback, ()> for WlState {
+    fn event(
+        _: &mut Self,
+        _: &WlCallback,
+        _: <WlCallback as wayland_client::Proxy>::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
+}
+
 impl Dispatch<ZkdeScreencastUnstableV1, ()> for WlState {
     fn event(
         _: &mut Self,
@@ -115,12 +173,16 @@ impl Dispatch<ZkdeScreencastStreamUnstableV1, ()> for WlState {
     }
 }
 
-/// Ask KWin to stream the first output; returns the PipeWire node id and the output size.
-/// The returned queue and stream must be kept alive (and dispatched) for the stream to persist.
+/// Ask KWin for the stream; returns the PipeWire node id and the output size. The
+/// returned connection, queue and stream must be kept alive (and the queue dispatched)
+/// for the stream to persist.
 #[allow(clippy::type_complexity)]
-fn request_stream() -> anyhow::Result<(
+fn request_stream(
+    source: Source,
+) -> anyhow::Result<(
     u32,
     (u32, u32),
+    Connection,
     EventQueue<WlState>,
     WlState,
     ZkdeScreencastStreamUnstableV1,
@@ -128,19 +190,38 @@ fn request_stream() -> anyhow::Result<(
     let conn = Connection::connect_to_env().context("connecting to the Wayland compositor")?;
     let (globals, mut queue) = registry_queue_init::<WlState>(&conn).context("reading Wayland globals")?;
     let qh = queue.handle();
-    let output: WlOutput = globals.bind(&qh, 1..=4, ()).context("no wl_output")?;
-    let screencast: ZkdeScreencastUnstableV1 = globals
-        .bind(&qh, 1..=4, ())
-        .context("KWin does not offer zkde_screencast_unstable_v1 to us")?;
     let mut state = WlState::default();
-    // The mode events of the freshly bound output arrive with this roundtrip.
-    queue.roundtrip(&mut state).context("Wayland roundtrip")?;
-    let size = state
-        .output_size
-        .and_then(|(w, h)| Some((u32::try_from(w).ok()?, u32::try_from(h).ok()?)))
-        .filter(|&(w, h)| w > 0 && h > 0)
-        .context("the output reported no current mode")?;
-    let stream = screencast.stream_output(&output, POINTER_EMBEDDED, &qh, ());
+    let (stream, size) = match source {
+        Source::FirstOutput => {
+            let output: WlOutput = globals.bind(&qh, 1..=4, ()).context("no wl_output")?;
+            let screencast: ZkdeScreencastUnstableV1 = globals
+                .bind(&qh, 1..=4, ())
+                .context("KWin does not offer zkde_screencast_unstable_v1 to us")?;
+            // The mode events of the freshly bound output arrive with this roundtrip.
+            queue.roundtrip(&mut state).context("Wayland roundtrip")?;
+            let size = state
+                .output_size
+                .and_then(|(w, h)| Some((u32::try_from(w).ok()?, u32::try_from(h).ok()?)))
+                .filter(|&(w, h)| w > 0 && h > 0)
+                .context("the output reported no current mode")?;
+            (screencast.stream_output(&output, POINTER_EMBEDDED, &qh, ()), size)
+        }
+        Source::VirtualOutput { width, height } => {
+            let screencast: ZkdeScreencastUnstableV1 = globals
+                .bind(&qh, 2..=4, ())
+                .context("KWin does not offer zkde_screencast_unstable_v1 version 2+ to us")?;
+            let stream = screencast.stream_virtual_output(
+                VIRTUAL_OUTPUT.into(),
+                i32::try_from(width).context("width")?,
+                i32::try_from(height).context("height")?,
+                1.0,
+                POINTER_EMBEDDED,
+                &qh,
+                (),
+            );
+            (stream, (width, height))
+        }
+    };
     while state.node.is_none() {
         queue.blocking_dispatch(&mut state).context("Wayland dispatch")?;
         if let Some(e) = state.failed.take() {
@@ -150,7 +231,7 @@ fn request_stream() -> anyhow::Result<(
             bail!("KWin closed the screencast stream");
         }
     }
-    Ok((state.node.unwrap_or_default(), size, queue, state, stream))
+    Ok((state.node.unwrap_or_default(), size, conn, queue, state, stream))
 }
 
 fn spa_to_pixel_format(f: spa::param::video::VideoFormat) -> Option<PixelFormat> {
@@ -238,6 +319,7 @@ fn run_pipewire(
     size: (u32, u32),
     tx: watch::Sender<Option<Arc<Frame>>>,
     hints: pw::channel::Receiver<(u32, u32)>,
+    stopping: Arc<AtomicBool>,
 ) -> anyhow::Result<()> {
     pw::init();
     let mainloop = pw::main_loop::MainLoopRc::new(None)?;
@@ -329,7 +411,12 @@ fn run_pipewire(
         &mut pods,
     )?;
     let weak = stream.downgrade();
+    let quit = mainloop.clone();
     let _hints = hints.attach(mainloop.loop_(), move |size| {
+        if size == STOP {
+            quit.quit();
+            return;
+        }
         let Some(stream) = weak.upgrade() else { return };
         let r = format_params(size).and_then(|params| {
             let pod = spa::pod::Pod::from_bytes(&params).context("format pod")?;
@@ -342,18 +429,31 @@ fn run_pipewire(
         }
     });
     mainloop.run();
+    if stopping.load(Ordering::SeqCst) {
+        let _ = stream.disconnect();
+        return Ok(());
+    }
     bail!("PipeWire main loop exited")
 }
 
 /// Start capturing. Returns once KWin has created the stream; frames arrive on the receiver.
-pub fn start() -> anyhow::Result<(FrameRx, SizeHint)> {
-    let (node, size, mut queue, mut state, stream) = request_stream()?;
-    tracing::info!(node, ?size, "KWin screencast stream created");
+pub fn start(source: Source) -> anyhow::Result<Capture> {
+    let (node, size, conn, mut queue, mut state, stream) = request_stream(source)?;
+    tracing::info!(node, ?size, ?source, "KWin screencast stream created");
+    let stopping = Arc::new(AtomicBool::new(false));
+    let wake = (conn.clone(), queue.handle());
 
+    let stop = stopping.clone();
     thread::Builder::new().name("wayland".into()).spawn(move || {
-        let _stream = stream;
         loop {
-            if let Err(e) = queue.blocking_dispatch(&mut state) {
+            let r = queue.blocking_dispatch(&mut state);
+            if stop.load(Ordering::SeqCst) {
+                stream.close();
+                let _ = conn.flush();
+                tracing::info!("screencast stream closed");
+                return;
+            }
+            if let Err(e) = r {
                 crate::fatal(format!("Wayland connection lost: {e}"));
                 return;
             }
@@ -366,12 +466,18 @@ pub fn start() -> anyhow::Result<(FrameRx, SizeHint)> {
 
     let (tx, rx) = watch::channel(None);
     let (hint_tx, hint_rx) = pw::channel::channel();
+    let stop = stopping.clone();
     thread::Builder::new().name("pipewire".into()).spawn(move || {
-        if let Err(e) = run_pipewire(node, size, tx, hint_rx) {
+        if let Err(e) = run_pipewire(node, size, tx, hint_rx, stop) {
             crate::fatal(format!("capture failed: {e:#}"));
         }
     })?;
-    Ok((rx, hint_tx))
+    Ok(Capture {
+        frames: rx,
+        hint: hint_tx,
+        stopping,
+        wake,
+    })
 }
 
 #[cfg(test)]

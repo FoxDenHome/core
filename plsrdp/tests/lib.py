@@ -183,3 +183,43 @@ def collect(machine, tag=None):
         machine.screenshot(f"{p}-console")
     except Exception as e:  # noqa: BLE001  # screenshots are best effort
         machine.log(f"screenshot failed: {e}")
+
+
+def fgconsole(machine):
+    """The VT in front."""
+    return int(machine.succeed("fgconsole").strip())
+
+
+def session_prop(machine, sid, prop):
+    return machine.succeed(f"loginctl show-session {sid} -p {prop} --value").strip()
+
+
+def desktop_of(machine, user):
+    """ID of user's graphical (wayland) session that is not closing, or None."""
+    for s in user_sessions(machine, user):
+        p = session_props(machine, s["session"])
+        if p["Type"] == "wayland" and p["State"] != "closing":
+            return s["session"]
+    return None
+
+
+def guard_log(machine, pattern):
+    return machine.execute(f"journalctl -b -u plsrdp-guard.service -o cat | grep -E {shlex.quote(pattern)}")[0] == 0
+
+
+def assert_seat_held(machine, sid, guard_vt):
+    """Nothing at the machine gets to session sid while plsrdp-guard holds the seat."""
+    vt = int(session_prop(machine, sid, "VTNr"))
+    for key in ["ctrl-alt-f1", "alt-f1", f"ctrl-alt-f{vt}", f"alt-f{vt}", "alt-left", "alt-right"]:
+        machine.send_key(key)
+        machine.sleep(0.5)
+    machine.execute(f"timeout 5 chvt {vt}")
+    machine.execute(f"timeout 5 loginctl activate {sid}")
+    machine.sleep(2)
+    assert fgconsole(machine) == guard_vt, f"VT {fgconsole(machine)} came to the front"
+    assert session_prop(machine, sid, "Active") == "no"
+
+
+def seat_marked_held(machine):
+    """Whether plsrdp-guard's mark is there (Ctrl+Alt+Del does not reboot then)."""
+    return machine.execute("test -e /run/plsrdp-guard/holding")[0] == 0

@@ -1,14 +1,19 @@
-//! plsrdp-pam-hook: run by `pam_exec` in the account phase of SDDM's PAM service, as
-//! root, after the user typed the right password at the greeter.
+//! plsrdp-pam-hook: run by `pam_exec` in the account phase of the display manager's PAM
+//! service (SDDM, or its fork Plasma Login Manager), as root, after the user typed the
+//! right password at the greeter.
 //!
-//! If that user has a plsrdp session, it is ended before SDDM starts Plasma: both would
-//! run in the same systemd user manager, which cannot hold two Plasma sessions (S4), and
-//! a plsrdp session runs on KWin's virtual backend, so it cannot move to the monitors.
-//! Logging in at the machine always wins; unsaved work in the remote session is lost, as
-//! with any logout.
+//! The display manager would start a second Plasma for a user who already has one, in
+//! the same systemd user manager, which cannot hold two (S4). So:
 //!
-//! The exit status is always 0: a broken plsrdp must never keep anyone from logging in
-//! at the machine.
+//! - A session of the user on the seat that the display manager will not reuse itself (a
+//!   plsrdp seat session, or an autologin session) is brought to the front and unlocked,
+//!   and the login is refused: the user is back in their desktop (docs/spikes/S7.md).
+//! - A plsrdp session without a seat runs on KWin's virtual backend and cannot move to
+//!   the monitors: it is ended before the display manager starts Plasma. Logging in at the machine
+//!   wins; unsaved work in the remote session is lost, as with any logout.
+//!
+//! Otherwise the exit status is 0: a broken plsrdp must never keep anyone from logging in
+//! at the machine. The login is refused only once the user's own session is in front.
 
 use std::{
     fs::OpenOptions,
@@ -61,9 +66,21 @@ struct Args {
 fn remote_sessions(sessions: &[SessionInfo]) -> Vec<String> {
     sessions
         .iter()
-        .filter(|s| s.is_graphical_user() && s.is_ours())
+        .filter(|s| s.is_graphical_user() && s.is_ours() && !s.on_seat())
         .map(|s| s.id.clone())
         .collect()
+}
+
+/// The user's session on the seat to bring back instead of a new one: the display
+/// manager reuses only sessions it started from a password login (`ReuseSession`, PAM
+/// service `sddm` or `plasmalogin`), not autologin ones (`*-autologin`) or ours.
+fn seat_session(sessions: &[SessionInfo]) -> Option<&SessionInfo> {
+    sessions.iter().find(|s| {
+        s.is_graphical_user()
+            && s.on_seat()
+            && !s.active
+            && (s.is_ours() || s.service.ends_with("-autologin"))
+    })
 }
 
 fn main() {
@@ -76,14 +93,17 @@ fn main() {
         say!("PAM_USER is not set");
         return;
     };
-    if let Err(e) = run(&args, &user) {
-        say!("{user}: {e:#}");
+    match run(&args, &user) {
+        Ok(true) => std::process::exit(1),
+        Ok(false) => {}
+        Err(e) => say!("{user}: {e:#}"),
     }
 }
 
-fn run(args: &Args, username: &str) -> anyhow::Result<()> {
+/// Whether to refuse the login (because the user's own session is in front now).
+fn run(args: &Args, username: &str) -> anyhow::Result<bool> {
     let Some(user) = User::from_name(username)? else {
-        return Ok(());
+        return Ok(false);
     };
     let uid = user.uid.as_raw();
     // Serialise with plsrdp-helper starting a session for the same user right now.
@@ -97,11 +117,37 @@ fn run(args: &Args, username: &str) -> anyhow::Result<()> {
     } else {
         None
     };
-    let ids = remote_sessions(&logind::sessions_of(&args.loginctl, uid)?);
+    let sessions = logind::sessions_of(&args.loginctl, uid)?;
+    if let Some(s) = seat_session(&sessions) {
+        say!("{} logs in locally; bringing back session {}", user.name, s.id);
+        if bring_back(&args.loginctl, &s.id)? {
+            say!(
+                "session {} of {} is in front; refusing the display manager's login",
+                s.id,
+                user.name
+            );
+            return Ok(true);
+        }
+        say!("session {} of {} did not come to the front", s.id, user.name);
+        return Ok(false);
+    }
+    let ids = remote_sessions(&sessions);
     if !ids.is_empty() {
         end_remote(&args.loginctl, &args.systemctl, &user, &ids)?;
     }
-    Ok(())
+    Ok(false)
+}
+
+/// Activate session `id` and unlock it (the user just typed their password).
+fn bring_back(loginctl: &Path, id: &str) -> anyhow::Result<bool> {
+    logind::activate(loginctl, id)?;
+    if !logind::wait_for(loginctl, id, Duration::from_secs(10), |s| s.active)? {
+        return Ok(false);
+    }
+    if let Err(e) = logind::unlock(loginctl, id) {
+        say!("unlocking session {id}: {e:#}");
+    }
+    Ok(true)
 }
 
 /// Log the plsrdp sessions out and wait until their Plasma is gone.
@@ -178,29 +224,50 @@ fn program_name(file: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use logind::PAM_SERVICE;
-
-    fn s(id: &str, class: &str, kind: &str, state: &str, service: &str) -> SessionInfo {
-        SessionInfo {
-            id: id.into(),
-            class: class.into(),
-            kind: kind.into(),
-            state: state.into(),
-            service: service.into(),
-        }
-    }
+    use logind::{PAM_SERVICE, SEAT, tests::s};
 
     #[test]
-    fn only_live_plsrdp_desktops_are_ended() {
+    fn only_live_virtual_plsrdp_desktops_are_ended() {
+        let mut closing = s("6", 1000, "user", "wayland", PAM_SERVICE, "", false);
+        closing.state = "closing".into();
         let v = [
-            s("1", "user", "tty", "active", "login"),
-            s("2", "manager", "unspecified", "active", "systemd-user"),
-            s("3", "user", "wayland", "online", "sddm"),
-            s("5", "user", "wayland", "online", PAM_SERVICE),
-            s("6", "user", "wayland", "closing", PAM_SERVICE),
+            s("1", 1000, "user", "tty", "login", SEAT, true),
+            s("2", 1000, "manager", "unspecified", "systemd-user", "", false),
+            s("3", 1000, "user", "wayland", "sddm", SEAT, false),
+            s("5", 1000, "user", "wayland", PAM_SERVICE, "", false),
+            closing,
+            s("7", 1000, "user", "wayland", PAM_SERVICE, SEAT, false),
         ];
         assert_eq!(remote_sessions(&v), vec!["5".to_string()]);
         assert!(remote_sessions(&[]).is_empty());
+    }
+
+    #[test]
+    fn seat_sessions_the_display_manager_does_not_reuse_are_brought_back() {
+        let ours = s("7", 1000, "user", "wayland", PAM_SERVICE, SEAT, false);
+        let auto = s("8", 1000, "user", "wayland", "sddm-autologin", SEAT, false);
+        let plm = s(
+            "10",
+            1000,
+            "user",
+            "wayland",
+            "plasmalogin-autologin",
+            SEAT,
+            false,
+        );
+        assert_eq!(seat_session(&[plm]).map(|s| s.id.as_str()), Some("10"));
+        let sddm = s("9", 1000, "user", "wayland", "sddm", SEAT, false);
+        let virt = s("5", 1000, "user", "wayland", PAM_SERVICE, "", false);
+        assert_eq!(
+            seat_session(std::slice::from_ref(&ours)).map(|s| s.id.as_str()),
+            Some("7")
+        );
+        assert_eq!(seat_session(&[auto]).map(|s| s.id.as_str()), Some("8"));
+        assert_eq!(seat_session(&[sddm]), None);
+        assert_eq!(seat_session(&[virt]), None);
+        let mut active = ours;
+        active.active = true;
+        assert_eq!(seat_session(&[active]), None);
     }
 
     #[test]

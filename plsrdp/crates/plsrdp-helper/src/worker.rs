@@ -29,6 +29,7 @@ use crate::{
     Config, log,
     logind::{self, Decision},
     pam::{self, Pam, PamError},
+    seat,
 };
 
 pub fn run(cfg: &Config) -> anyhow::Result<()> {
@@ -94,8 +95,14 @@ pub fn run(cfg: &Config) -> anyhow::Result<()> {
         .open(&lock_path)?;
     let _lock = Flock::lock(lock_file, FlockArg::LockExclusive).map_err(|(_, e)| e)?;
 
-    let sessions = logind::sessions_of(&cfg.loginctl, uid)?;
-    match logind::decide(&sessions) {
+    let mine = logind::sessions_of(&cfg.loginctl, uid)?;
+    let seat = if cfg.takeover {
+        logind::seat_sessions(&cfg.loginctl)?
+    } else {
+        Vec::new()
+    };
+    let seat_ok = cfg.seat_sessions && cfg.takeover && logind::seat_can_graphical(&cfg.loginctl);
+    let on_seat = match logind::decide(&mine, &seat, cfg.takeover, seat_ok) {
         Decision::Conflict => {
             log!("{username:?} has a local graphical session; refusing");
             return reply(&mut conn, HelperResponse::LocalSessionConflict);
@@ -104,8 +111,18 @@ pub fn run(cfg: &Config) -> anyhow::Result<()> {
             log!("{username:?} reattaching to session {session_id}");
             return reply(&mut conn, HelperResponse::Ok { session_id, uid });
         }
-        Decision::Create => {}
-    }
+        Decision::Hold(session_id) => {
+            log!("{username:?} takes over session {session_id} on the seat");
+            return match seat::hold(cfg, &session_id) {
+                Ok(()) => reply(&mut conn, HelperResponse::Ok { session_id, uid }),
+                Err(e) => {
+                    log!("taking over session {session_id} failed: {e:#}");
+                    reply(&mut conn, HelperResponse::InternalError)
+                }
+            };
+        }
+        Decision::Create { seat } => seat,
+    };
 
     for (k, v) in [
         ("XDG_SESSION_TYPE", "wayland"),
@@ -116,6 +133,26 @@ pub fn run(cfg: &Config) -> anyhow::Result<()> {
         pam.putenv(k, v)
             .map_err(|e| anyhow::anyhow!("pam_putenv: {}", pam.strerror(e)))?;
     }
+    // A session on the seat: on a VT of its own, and local (it is shown at the machine
+    // once handed back; polkit and logind treat remote sessions differently).
+    let vt = if on_seat {
+        match seat::prepare(cfg) {
+            Ok(vt) => {
+                let n = vt.n.to_string();
+                pam.putenv("XDG_SEAT", logind::SEAT)
+                    .and_then(|()| pam.putenv("XDG_VTNR", &n))
+                    .and_then(|()| pam.clear_rhost())
+                    .map_err(|e| anyhow::anyhow!("PAM: {}", pam.strerror(e)))?;
+                Some(vt)
+            }
+            Err(e) => {
+                log!("cannot start {username:?} on the seat, starting a virtual session: {e:#}");
+                None
+            }
+        }
+    } else {
+        None
+    };
     if let Err(e) = pam.open_session() {
         log!("opening session for {username:?} failed: {}", pam.strerror(e));
         return reply(&mut conn, HelperResponse::InternalError);
@@ -125,8 +162,14 @@ pub fn run(cfg: &Config) -> anyhow::Result<()> {
         let _ = pam.close_session();
         return reply(&mut conn, HelperResponse::InternalError);
     };
+    if vt.is_some() {
+        // On screen before KWin starts: it needs DRM master once (S7). It starts locked.
+        if let Err(e) = logind::activate(&cfg.loginctl, &session_id) {
+            log!("bringing session {session_id} to the front: {e:#}");
+        }
+    }
 
-    let env = session_env(&pam, &user, width, height);
+    let env = session_env(&pam, &user, width, height, vt.is_some());
     // SAFETY: this worker is single-threaded, so fork is safe; the child only execs.
     let child = match unsafe { fork() } {
         Ok(ForkResult::Child) => exec_session(&user, &cfg.session_command, &env),
@@ -138,6 +181,21 @@ pub fn run(cfg: &Config) -> anyhow::Result<()> {
         }
     };
     log!("started session {session_id} for {username:?} ({width}x{height}), leader pid {child}");
+    if let Some(vt) = vt
+        && let Err(e) = seat::hold_new(cfg, &session_id, uid, vt)
+    {
+        // A session that did not come up locked, or that the guard could not take off the
+        // monitors, is ended rather than left on screen.
+        log!("session {session_id} did not come up on the seat, ending it: {e:#}");
+        let _ = logind::terminate(&cfg.loginctl, &session_id);
+        let _ = reply(&mut conn, HelperResponse::InternalError);
+        drop(conn);
+        drop(_lock);
+        let status = wait_for(child);
+        log!("session {session_id} ended ({status:?}); closing PAM session");
+        let _ = pam.close_session();
+        return Ok(());
+    }
     reply(
         &mut conn,
         HelperResponse::Ok {
@@ -176,7 +234,7 @@ fn map_auth_error(e: PamError) -> HelperResponse {
     }
 }
 
-fn session_env(pam: &Pam, user: &User, width: u16, height: u16) -> Vec<CString> {
+fn session_env(pam: &Pam, user: &User, width: u16, height: u16, on_seat: bool) -> Vec<CString> {
     let mut env = BTreeMap::new();
     let home = user.dir.to_string_lossy().into_owned();
     let shell = user.shell.to_string_lossy().into_owned();
@@ -194,6 +252,9 @@ fn session_env(pam: &Pam, user: &User, width: u16, height: u16) -> Vec<CString> 
         }
     }
     env.insert("PLSRDP_SESSION".to_string(), "1".to_string());
+    if on_seat {
+        env.insert("PLSRDP_SEAT".to_string(), "1".to_string());
+    }
     env.insert("PLSRDP_WIDTH".to_string(), width.to_string());
     env.insert("PLSRDP_HEIGHT".to_string(), height.to_string());
     env.into_iter()

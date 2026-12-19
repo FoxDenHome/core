@@ -136,6 +136,8 @@ function farewell(reason) {
   const r = String(reason || "");
   if (r.includes("logging off")) return ["You logged out.", false];
   if (r.includes("Another user connected")) return ["This session was opened in another window.", false];
+  // RpcInitiatedDisconnectByuser: the user logged in at the machine itself (takeover).
+  if (r.includes("in the user's session")) return ["You are using this desktop at the computer now. Log in here to take it back.", false];
   if (r.includes("administrative tool")) return ["The remote session service was restarted. Log in to reconnect.", false];
   if (r.includes("DWM")) return ["The remote desktop stopped unexpectedly. Log in to reconnect.", true];
   return [`Disconnected${r ? ": " + r : ""}. Log in to reconnect.`, false];
