@@ -163,7 +163,11 @@ in
               config.sops.secrets.devicecerts-radius.path
             ]
             ++ lib.optional (ownKey device) config.sops.secrets.devicecerts-acme.path;
-            Environment = [ "DEVICECERTS_USERNAME=devicecerts" ];
+            Environment = [
+              "DEVICECERTS_USERNAME=devicecerts"
+              # For lego (eaton, tinyden): the resolver security.acme uses
+              "LEGO_DNS_RESOLVERS=${config.security.acme.defaults.dnsResolver}"
+            ];
             ExecStart = [
               "${pkgs.devicecert}/bin/devicecert ${device.type} ${device.fqdn} ${
                 if ownKey device then "/var/lib/devicecerts/${name}" else "/var/lib/acme/${device.fqdn}"

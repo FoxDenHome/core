@@ -267,6 +267,11 @@ def sign_csr(fqdn: str, lego_dir: Path, csr: bytes) -> bytes:
             "--cert.name",
             fqdn,
             "--no-random-sleep",
+            # Like security.acme: only wait for the zone's authoritative
+            # servers. Resolvers (LEGO_DNS_RESOLVERS, a public one from
+            # devicecerts.nix) keep the NXDOMAIN of lego's CNAME lookup,
+            # made before the TXT exists, for the zone's negative TTL (1 h).
+            "--dns.propagation.disable-rns",
         ],
         check=True,
     )
