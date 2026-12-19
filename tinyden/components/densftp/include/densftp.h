@@ -39,6 +39,9 @@ typedef struct densftp_config {
     // finish is on both sticks.
     bool commit_on_close;
     unsigned idle_timeout_s; // 0: none
+    // Comma-separated ciphers to offer, kept by reference; NULL: wolfSSH's
+    // defaults.
+    const char *ciphers;
 } densftp_config;
 
 int densftp_init(const densftp_config *cfg, const densftp_ops *ops);

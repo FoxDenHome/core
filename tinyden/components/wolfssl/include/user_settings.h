@@ -24,11 +24,16 @@
 #define NO_MD5 // wolfSSH doesn't offer hmac-md5
 #define HAVE_HASHDRBG
 
-// Ciphers: aes*-gcm@openssh.com and aes*-ctr with hmac-sha2
+// Ciphers: aes*-gcm@openssh.com, chacha20-poly1305@openssh.com and aes*-ctr
+// with hmac-sha2. The firmware does AES-GCM on the P4's AES engine
+// (src/hwcrypto.c) and then offers only that; ChaCha20-Poly1305 is the
+// cheapest of the software ciphers for when it can't.
 #define HAVE_AESGCM
 #define GCM_TABLE_4BIT
 #define WOLFSSL_AES_COUNTER
 #define WOLFSSL_AES_DIRECT
+#define HAVE_CHACHA
+#define HAVE_POLY1305
 #define NO_DES3
 #define NO_RC4
 #define NO_DSA
@@ -61,8 +66,12 @@
 #include <pthread.h> // wolfSSL's ESP-IDF thread types use it without including it
 #define WOLFSSL_ESPIDF
 #define FREERTOS
-// The P4's SHA/AES accelerators aren't supported by wolfSSL's Espressif port
-// yet; use the portable code.
+// wolfSSL's Espressif port doesn't know the P4, so it stays off. AES-GCM goes
+// to the P4's AES engine through a crypto callback device instead
+// (src/hwcrypto.c). wolfSSH asks for no device, so a find-device callback
+// picks it.
+#define WOLF_CRYPTO_CB
+#define WOLF_CRYPTO_CB_FIND
 #define NO_ESP32_CRYPT
 #define NO_WOLFSSL_ESP32_CRYPT_HASH
 #define NO_WOLFSSL_ESP32_CRYPT_AES

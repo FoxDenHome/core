@@ -145,7 +145,8 @@ each member's state and error counters, scrub progress and results, and
 counts of SFTP sessions, rejected keys and Kanidm errors. Useful alerts:
 `tinyden_degraded == 1`, `tinyden_mounted == 0`,
 `increase(tinyden_member_checksum_errors_total[1d]) > 0` (a stick is going
-bad), and `tinyden_scrub_last_unrecoverable > 0`.
+bad), `tinyden_scrub_last_unrecoverable > 0`, and `tinyden_hw_aes_gcm == 0`
+(SSH is back to software ciphers).
 
 ## Limits and caveats
 
@@ -154,10 +155,14 @@ bad), and `tinyden_scrub_last_unrecoverable > 0`.
   short by power loss falls back to the previous superblock, and the other
   stick has a copy. Still, use sticks from a reputable brand, and consider a
   small UPS.
-- **Throughput.** The P4's AES and SHA accelerators aren't used yet;
-  wolfCrypt runs in software. Software AES-GCM on the P4 will likely cap
-  transfers well below USB 2.0 speed. This hasn't been measured on hardware
-  yet.
+- **Throughput.** Ciphers set the pace: in software, AES-GCM capped SFTP at
+  about 1 MiB/s, whatever the cipher. So AES-GCM runs on the P4's AES engine,
+  GHASH included (`src/hwcrypto.c`), and SSH then offers only
+  `aes128-gcm@openssh.com` and `aes256-gcm@openssh.com`, since clients choose
+  by their own preference and OpenSSH prefers ChaCha20-Poly1305.
+  Clients without AES-GCM (OpenSSH 6.2 and later have it) can't connect.
+  If the engine fails its self-test at boot (`tinyden_hw_aes_gcm 0`), all
+  ciphers are offered in software, ChaCha20-Poly1305 being the fastest.
 - **Time.** Scrub times are kept in RAM, so every boot starts a scrub.
 - **Kanidm.** Kanidm is asked at login, so it has to be reachable to log in.
   A revoked key or group membership takes up to a minute
@@ -171,7 +176,7 @@ bad), and `tinyden_scrub_last_unrecoverable > 0`.
 
 - Native Syncthing integration: the vault as a Syncthing device, so folders
   sync to it without an SFTP client.
-- The P4's crypto accelerators for SSH.
+- The P4's SHA accelerator for the key exchange and hmac-sha2.
 - Keeping scrub schedules across reboots.
 
 ## Layout

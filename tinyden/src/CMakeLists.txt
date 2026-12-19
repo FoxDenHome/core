@@ -9,6 +9,7 @@ idf_component_register(
         "sftp.c"
         "metrics.c"
         "ota.c"
+        "hwcrypto.c"
     INCLUDE_DIRS "."
     REQUIRES
         esp_eth
@@ -27,6 +28,7 @@ idf_component_register(
         lwip
         denfs
         densftp
+        wolfssl
 )
 
 # Secrets, baked in at build time (CI passes them). See secrets.c.

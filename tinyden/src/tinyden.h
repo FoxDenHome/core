@@ -54,6 +54,10 @@ bool td_kanidm_authorize(const char *user, const uint8_t *key, size_t key_len);
 void td_sftp_start(void);
 const char *td_sftp_host_key_fingerprint(void);
 
+/* hwcrypto.c: AES-GCM on the AES engine, for wolfCrypt (and so SSH) */
+void td_hwcrypto_start(void);
+bool td_hwcrypto_active(void);
+
 /* metrics.c */
 void td_metrics_start(void);
 

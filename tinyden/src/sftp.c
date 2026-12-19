@@ -162,6 +162,10 @@ void td_sftp_start(void)
         .home_dirs = HOME_DIRS,
         .commit_on_close = true,
         .idle_timeout_s = CONFIG_TD_SFTP_IDLE_TIMEOUT_S,
+        /* Clients pick the cipher by their own preference, and OpenSSH puts
+         * ChaCha20-Poly1305 first: offer only what the AES engine
+         * does (not AES-192), or it would never be used. */
+        .ciphers = td_hwcrypto_active() ? "aes128-gcm@openssh.com,aes256-gcm@openssh.com" : NULL,
     };
     const densftp_ops ops = {acquire, release, authorize, slog, NULL};
     if (densftp_init(&cfg, &ops) != 0) {

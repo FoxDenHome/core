@@ -171,6 +171,10 @@ int densftp_init(const densftp_config *cfg, const densftp_ops *ops) {
     if (!s_ctx) return -ENOMEM;
     wolfSSH_SetUserAuth(s_ctx, user_auth);
     wolfSSH_SetUserAuthTypes(s_ctx, auth_types);
+    if (cfg->ciphers && wolfSSH_CTX_SetAlgoListCipher(s_ctx, cfg->ciphers) != WS_SUCCESS) {
+        dsf_log(DENFS_LOG_ERR, "bad cipher list");
+        return -EINVAL;
+    }
     if (wolfSSH_CTX_UsePrivateKey_buffer(s_ctx, cfg->host_key, (word32)cfg->host_key_len, WOLFSSH_FORMAT_ASN1) !=
         WS_SUCCESS) {
         dsf_log(DENFS_LOG_ERR, "host key rejected");

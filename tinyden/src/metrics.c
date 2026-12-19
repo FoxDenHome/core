@@ -123,6 +123,8 @@ static esp_err_t metrics_get(httpd_req_t *req)
     metric(&o, "sftp_sessions_refused_total", "counter", "SSH connections refused (too many)",
            s.sftp_sessions_refused);
     metric(&o, "ssh_keys_rejected_total", "counter", "Public keys offered at login and refused", s.keys_rejected);
+    metric(&o, "hw_aes_gcm", "gauge", "SSH's AES-GCM runs on the AES engine (passed its self-test at boot)",
+           td_hwcrypto_active());
     metric(&o, "kanidm_requests_total", "counter", "Requests to Kanidm", s.kanidm_requests);
     metric(&o, "kanidm_errors_total", "counter", "Requests to Kanidm that failed", s.kanidm_errors);
     fs_metrics(&o);

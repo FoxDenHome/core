@@ -9,6 +9,11 @@ CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
 
 CONFIG_FREERTOS_HZ=1000
+
+# -O2 rather than ESP-IDF's default -Og: software crypto (the SSH key
+# exchange, and ciphers when the AES engine can't be used) and the denfs
+# checksums run about 1.4 times as fast
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
 # Makes the SSH host key at first boot
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
 
@@ -53,3 +58,8 @@ CONFIG_LWIP_SNTP_MAX_SERVERS=3
 # tinyden's IPv6 address in nix (landevices/devices.nix), which DNS points
 # at. lwIP has no stateful DHCPv6, so it is set here next to SLAAC's.
 CONFIG_TD_STATIC_IP6="fd2c:f4cb:63be:5::a03"
+
+# SSH's AES-GCM on the AES engine (src/hwcrypto.c), GHASH included. Both are
+# ESP-IDF's defaults on the P4; set here because tinyden depends on them.
+CONFIG_MBEDTLS_HARDWARE_AES=y
+CONFIG_MBEDTLS_HARDWARE_GCM=y

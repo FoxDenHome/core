@@ -53,6 +53,7 @@ void app_main(void)
         ESP_LOGW(TAG, "waiting for Ethernet link");
     }
     td_kanidm_init();
+    td_hwcrypto_start(); /* before SFTP, which offers AES-GCM only if it works */
     td_sftp_start();
     td_metrics_start();
     /* Network and HTTP are up, so a bad image can still be replaced: keep it. */
