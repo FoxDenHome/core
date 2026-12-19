@@ -40,14 +40,10 @@ target_link_libraries(denfs-test denfs-posix)
 add_test(NAME denfs-test COMMAND denfs-test)
 
 # denfs-sftpd: the firmware's SFTP server on Linux, for testing with real SSH
-# clients. Builds wolfSSL and wolfSSH from the submodules
-# (git submodule update --init) with the firmware's settings.
-if(EXISTS ${CMAKE_CURRENT_LIST_DIR}/../../components/wolfssh/wolfssh/src/ssh.c)
-    add_subdirectory(../../components/wolfssl wolfssl-lib)
-    add_subdirectory(../../components/wolfssh wolfssh-lib)
-    add_subdirectory(../../components/densftp densftp-lib)
-    add_executable(denfs-sftpd sftpd.c)
-    target_link_libraries(denfs-sftpd denfs-posix densftp)
-else()
-    message(STATUS "wolfSSH submodule missing: not building denfs-sftpd")
-endif()
+# clients. Builds wolfSSL and wolfSSH (fetched, see cmake/deps.cmake) with
+# the firmware's settings.
+add_subdirectory(../../components/wolfssl wolfssl-lib)
+add_subdirectory(../../components/wolfssh wolfssh-lib)
+add_subdirectory(../../components/densftp densftp-lib)
+add_executable(denfs-sftpd sftpd.c)
+target_link_libraries(denfs-sftpd denfs-posix densftp)

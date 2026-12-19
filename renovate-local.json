@@ -1,9 +1,15 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "git-submodules": {
-    "enabled": true
-  },
   "customManagers": [
+    {
+      "customType": "regex",
+      "description": "tinyden's wolfSSL and wolfSSH: a set(TD_…_REF …) line that follows a '# renovate: datasource=… depName=…' comment, holding a tag or (datasource git-refs) a commit of a branch",
+      "managerFilePatterns": ["/^tinyden/cmake/deps\\.cmake$/"],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>github-tags) depName=(?<depName>\\S+) versioning=(?<versioning>\\S+)\\s+set\\(\\w+ (?<currentValue>[^)\\s]+)\\)",
+        "# renovate: datasource=(?<datasource>git-refs) depName=(?<depName>\\S+) packageName=(?<packageName>\\S+) branch=(?<currentValue>\\S+)\\s+set\\(\\w+ (?<currentDigest>[0-9a-f]{40})\\)"
+      ]
+    },
     {
       "customType": "regex",
       "description": "Nix version lines (version = or fooVersion =) that follow a '# renovate: datasource=… depName=…' comment",

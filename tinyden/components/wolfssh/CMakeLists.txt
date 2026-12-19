@@ -1,7 +1,9 @@
-# wolfSSH from the wolfssh submodule. Settings come from wolfssl's
+# wolfSSH (fetched, see cmake/deps.cmake). Settings come from wolfssl's
 # user_settings.h; file access goes through densftp's myFilesystem.h.
-file(GLOB WOLFSSH_SRCS ${CMAKE_CURRENT_LIST_DIR}/wolfssh/src/*.c)
-set(WOLFSSH_INCS wolfssh ../densftp/include)
+include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/deps.cmake)
+td_fetch(wolfssh ${TD_WOLFSSH_REF} WOLFSSH_DIR)
+file(GLOB WOLFSSH_SRCS ${WOLFSSH_DIR}/src/*.c)
+set(WOLFSSH_INCS ${WOLFSSH_DIR} ${CMAKE_CURRENT_LIST_DIR}/../densftp/include)
 
 if(ESP_PLATFORM)
     idf_component_register(SRCS ${WOLFSSH_SRCS}

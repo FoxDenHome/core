@@ -32,6 +32,7 @@
 #include <wolfssl/wolfcrypt/aes.h>
 #include <wolfssl/wolfcrypt/cryptocb.h>
 #include <wolfssl/wolfcrypt/error-crypt.h>
+#include <wolfssl/wolfcrypt/wc_port.h>
 
 #include "tinyden.h"
 
@@ -178,6 +179,15 @@ static bool self_test(bool hw, uint8_t (*ct)[1037], uint8_t (*tags)[16])
 void td_hwcrypto_start(void)
 {
     static uint8_t ct[2][1037], tags[2][16];
+    /* Before anything here: wolfCrypt_Init() sets up the crypto callback
+     * device table (every slot INVALID_DEVID), and until then registering
+     * finds no free slot. wolfSSH_Init() calls it too, but only later, in
+     * td_sftp_start(); it's refcounted, so that call won't clear the table. */
+    int ret = wolfCrypt_Init();
+    if (ret != 0) {
+        ESP_LOGE(TAG, "wolfCrypt_Init: %d; AES-GCM stays in software", ret);
+        return;
+    }
     s_lock = xSemaphoreCreateMutex();
     s_buf = heap_caps_aligned_alloc(64, BOUNCE_LEN, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
     s_aad = heap_caps_aligned_alloc(64, AAD_LEN, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
@@ -189,8 +199,9 @@ void td_hwcrypto_start(void)
         ESP_LOGE(TAG, "software AES-GCM failed; AES-GCM stays in software");
         return;
     }
-    if (wc_CryptoCb_RegisterDevice(DEV_ID, device, NULL) != 0) {
-        ESP_LOGE(TAG, "can't register the device; AES-GCM stays in software");
+    ret = wc_CryptoCb_RegisterDevice(DEV_ID, device, NULL);
+    if (ret != 0) {
+        ESP_LOGE(TAG, "can't register the device (%d); AES-GCM stays in software", ret);
         return;
     }
     wc_CryptoCb_SetDeviceFindCb(find_device);

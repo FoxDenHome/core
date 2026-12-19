@@ -22,6 +22,9 @@ compile_commands.json
 *.swp
 *~
 
+# wolfSSL and wolfSSH sources (cmake/deps.cmake)
+/.deps/
+
 # Linux tool builds (cmake -B build)
 /build*/
 result

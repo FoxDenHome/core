@@ -1,10 +1,13 @@
-# wolfCrypt from the wolfssl submodule, configured by include/user_settings.h.
-# An ESP-IDF component in the firmware, a static library on Linux.
-set(WC ${CMAKE_CURRENT_LIST_DIR}/wolfssl/wolfcrypt/src)
+# wolfCrypt from wolfSSL (fetched, see cmake/deps.cmake), configured by
+# include/user_settings.h. An ESP-IDF component in the firmware, a static
+# library on Linux.
+include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/deps.cmake)
+td_fetch(wolfssl ${TD_WOLFSSL_REF} WOLFSSL_DIR)
+set(WC ${WOLFSSL_DIR}/wolfcrypt/src)
 file(GLOB WOLFCRYPT_SRCS ${WC}/*.c)
 # Included by other files, not built on their own
 list(REMOVE_ITEM WOLFCRYPT_SRCS ${WC}/misc.c ${WC}/evp.c)
-set(WOLFSSL_INCS include wolfssl)
+set(WOLFSSL_INCS ${CMAKE_CURRENT_LIST_DIR}/include ${WOLFSSL_DIR})
 
 if(ESP_PLATFORM)
     idf_component_register(SRCS ${WOLFCRYPT_SRCS}

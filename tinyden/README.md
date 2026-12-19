@@ -45,7 +45,6 @@ people already have in Kanidm.
 ### 1. Format the sticks on Linux
 
 ```sh
-git submodule update --init
 nix shell nixpkgs#cmake nixpkgs#pkg-config nixpkgs#fuse3 nixpkgs#openssh
 cmake -S tools/denfs -B build && cmake --build build -j
 
@@ -185,7 +184,7 @@ bad), `tinyden_scrub_last_unrecoverable > 0`, and `tinyden_hw_aes_gcm == 0`
 |---|---|
 | `components/denfs` | The filesystem (portable C, used by the firmware and the Linux tool) |
 | `components/densftp` | SFTP server on wolfSSH, serving denfs; per-user directories |
-| `components/wolfssl`, `components/wolfssh` | Submodules plus build glue; one shared `user_settings.h` |
+| `components/wolfssl`, `components/wolfssh` | Build glue for wolfSSL and wolfSSH, which the build fetches into `.deps/` at the versions in `cmake/deps.cmake`; one shared `user_settings.h` |
 | `src/` | Firmware: Ethernet, USB storage, Kanidm, SFTP listener, metrics, OTA |
 | `tools/denfs` | Linux tool, FUSE mount, test server, tests (`tests/`) |
 | `docs/denfs.md` | On-disk format |

@@ -42,9 +42,6 @@ jobs:
         working-directory: tinyden
     steps:
       - uses: https://data.forgejo.org/actions/checkout@v7
-        with:
-          # wolfSSL and wolfSSH
-          submodules: true
       - id: cache
         uses: https://data.forgejo.org/actions/cache/restore@v6
         with:
@@ -74,8 +71,6 @@ jobs:
         working-directory: tinyden
     steps:
       - uses: https://data.forgejo.org/actions/checkout@v7
-        with:
-          submodules: true
       - uses: https://data.forgejo.org/actions/cache/restore@v6
         with:
           path: |
@@ -103,8 +98,6 @@ jobs:
         working-directory: tinyden
     steps:
       - uses: https://data.forgejo.org/actions/checkout@v7
-        with:
-          submodules: true
       - name: Build with sanitizers
         run: |
           cmake -S tools/denfs -B build -DDENFS_SANITIZE=ON -DCMAKE_BUILD_TYPE=RelWithDebInfo
