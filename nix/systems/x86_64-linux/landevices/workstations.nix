@@ -36,19 +36,6 @@
           "10.2.10.4/16"
         ];
       });
-      crossfox = {
-        ssh = true;
-      }
-      // (mkIntf {
-        dns = {
-          fqdns = [ "crossfox.foxden.network" ];
-        };
-        mac = "B8:27:EB:ED:0F:4B";
-        addresses = [
-          "10.5.10.3/16"
-          "fd2c:f4cb:63be:5::a03/64"
-        ];
-      });
       fennec = {
         ssh = true;
       }

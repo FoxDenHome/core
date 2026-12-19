@@ -57,11 +57,12 @@ menu "tinyden"
                 Added next to the SLAAC and link-local addresses.
 
         config TD_NTP_SERVER
-            string "NTP server"
-            default "10.1.0.123"
+            string "NTP server (empty: the ones DHCP hands out)"
+            default ""
             help
                 File timestamps and Kanidm's TLS certificate check need the
-                time. The default is tinytime.
+                time. By default tinyden uses the NTP servers from DHCP (the
+                gateway's ntpd on every VLAN).
     endmenu
 
     menu "Storage"
@@ -129,7 +130,7 @@ menu "tinyden"
 
         config TD_KANIDM_GROUP
             string "Group allowed to log in (empty: any person with SSH keys)"
-            default "tinyden_users"
+            default "login-users"
             help
                 Matched against the person's memberof attribute, which
                 includes nested groups.

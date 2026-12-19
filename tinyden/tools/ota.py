@@ -35,7 +35,7 @@ def image_version(image: bytes) -> str:
 def running_version(base: str) -> str | None:
     try:
         with urllib.request.urlopen(f"{base}/metrics", timeout=5) as r:
-            m = re.search(r'tinyden_build_info\{version="([^"]*)"\}', r.read().decode())
+            m = re.search(r'tinyden_build_info\{version="([^"]*)"', r.read().decode())
             return m.group(1) if m else None
     except (OSError, urllib.error.URLError):
         return None

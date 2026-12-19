@@ -41,16 +41,15 @@ let
       ];
       ports = [ 80 ];
     }
-    # The deploy job of FoxDen/crossfox SSHes in as abflash to flash the image
-    # it just built
+    # The deploy job of tinyden.yml pushes firmware over HTTP (tinyden/tools/ota.py)
     {
-      name = "crossfox";
-      comment = "ci-deploy-crossfox";
+      name = "tinyden";
+      comment = "ci-deploy-tinyden";
       addresses = [
         "10.5.10.3"
         "fd2c:f4cb:63be:5::a03"
       ];
-      ports = [ 22 ];
+      ports = [ 80 ];
     }
   ];
 in

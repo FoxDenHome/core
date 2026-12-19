@@ -47,11 +47,11 @@ void app_main(void)
     ESP_ERROR_CHECK(esp_event_loop_create_default());
 
     td_storage_start(); /* sticks settle while the network comes up */
+    td_clock_start();   /* before DHCP, so it asks for NTP servers */
     ESP_ERROR_CHECK(td_eth_start());
     while (td_eth_wait_link(10000) != ESP_OK) {
         ESP_LOGW(TAG, "waiting for Ethernet link");
     }
-    td_clock_start();
     td_kanidm_init();
     td_sftp_start();
     td_metrics_start();

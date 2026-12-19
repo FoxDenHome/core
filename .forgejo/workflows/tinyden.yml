@@ -1,5 +1,5 @@
-# Builds tinyden/ (ESP32-P4 firmware) and tests its filesystem and SFTP server
-# on Linux. It doesn't deploy yet.
+# Builds tinyden/ (ESP32-P4 firmware), tests its filesystem and SFTP server on
+# Linux and, on main, flashes it over OTA.
 name: tinyden
 
 on:
@@ -22,6 +22,9 @@ concurrency:
   group: tinyden-${{ github.ref }}
 
 env:
+  # tinyden's address (landevices/devices.nix). ci-firewall.nix (landevices)
+  # lets the runners reach its port 80.
+  TARGET: 10.5.10.3
   PLATFORMIO_VERSION: 6.2.0
   # Its packages, platforms and download cache are cached between runs (see
   # tinytime.yml for why penv is not).
@@ -61,6 +64,37 @@ jobs:
             /home/runner/cache/platformio/platforms
             /home/runner/cache/platformio/.cache
           key: platformio-tinyden-v1-${{ matrix.env }}-${{ hashFiles('tinyden/platformio.ini') }}
+
+  deploy:
+    needs: [build, linux]
+    if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-26.04
+    defaults:
+      run:
+        working-directory: tinyden
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@v7
+        with:
+          submodules: true
+      - uses: https://data.forgejo.org/actions/cache/restore@v6
+        with:
+          path: |
+            /home/runner/cache/platformio/packages
+            /home/runner/cache/platformio/platforms
+            /home/runner/cache/platformio/.cache
+          key: platformio-tinyden-v1-p4-${{ hashFiles('tinyden/platformio.ini') }}
+      # Built again rather than passed from the build job, so the image with
+      # the OTA password baked in never leaves this job
+      - name: Build with the OTA password
+        env:
+          TD_OTA_PASSWORD: ${{ secrets.TD_OTA_PASSWORD }}
+        run: uvx --from "platformio==$PLATFORMIO_VERSION" pio run -e p4
+      - name: Flash over OTA
+        env:
+          TD_OTA_PASSWORD: ${{ secrets.TD_OTA_PASSWORD }}
+        # Waits until /metrics reports the new version. A new image that dies
+        # before it is marked valid rolls back, which fails this step.
+        run: python3 tools/ota.py "$TARGET" .pio/build/p4/firmware.bin --timeout 300
 
   linux:
     runs-on: ubuntu-26.04

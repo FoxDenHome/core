@@ -25,6 +25,15 @@ CONFIG_LWIP_IPV6=y
 CONFIG_LWIP_IPV6_AUTOCONFIG=y
 
 # TCP windows for bulk transfers
+# 64 KiB windows arrive in bursts at 100 Mbit/s. With the default 20 RX DMA
+# buffers of 512 bytes (~7 frames) the MAC dropped frames, and keeping only
+# 4 out-of-order segments without SACK meant resending most of the window:
+# SFTP uploads crawled along on retransmit timeouts. 30 (the most) full-frame
+# buffers, unlimited out-of-order segments and SACK fix that.
+CONFIG_ETH_DMA_BUFFER_SIZE=1536
+CONFIG_ETH_DMA_RX_BUFFER_NUM=30
+CONFIG_LWIP_TCP_OOSEQ_MAX_PBUFS=0
+CONFIG_LWIP_TCP_SACK_OUT=y
 CONFIG_LWIP_TCP_SND_BUF_DEFAULT=65535
 CONFIG_LWIP_TCP_WND_DEFAULT=65535
 CONFIG_LWIP_TCP_RECVMBOX_SIZE=64
@@ -36,3 +45,7 @@ CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
 CONFIG_ESP_HTTP_CLIENT_ENABLE_HTTPS=y
 
 CONFIG_HTTPD_MAX_REQ_HDR_LEN=1024
+
+# NTP servers from DHCP (clock.c): up to three, as the gateway hands out
+CONFIG_LWIP_DHCP_GET_NTP_SRV=y
+CONFIG_LWIP_SNTP_MAX_SERVERS=3

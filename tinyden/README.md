@@ -25,9 +25,15 @@ people already have in Kanidm.
 
 ## Hardware
 
-- Waveshare **ESP32-P4-Module-DEV-KIT** (the Raspberry-Pi-shaped board). Its
-  high-speed USB port feeds an on-board hub with three USB-A ports. Set the
-  board's USB mode jumper to **host**; see Waveshare's wiki for the board.
+- Waveshare **ESP32-P4-Module-DEV-KIT** (the Raspberry-Pi-shaped board). An
+  FSUSB42 switch sends the P4's high-speed USB either straight to the lower
+  port of one USB-A stack (J8) or to an on-board CH334F hub, which feeds the
+  other three USB-A ports (its fourth only reaches test points). The `USB_SEL`
+  header (H3) picks: pulled up by default it is the direct port, so jumper it
+  low for the hub, and use the three hub ports. A stick that enumerates at
+  USB address 1 (`usb1-...` in the log) is on the direct port: behind the
+  hub, the hub is address 1. Also set the board's USB mode jumper to
+  **host**; see Waveshare's wiki for the board.
 - Two or more USB sticks that run at high speed (any USB 2.0 or 3.x stick).
   The hub has no transaction translator, so full-speed-only devices don't
   work behind it.
@@ -49,22 +55,16 @@ sudo build/denfs status /dev/sdX /dev/sdY
 
 ### 2. Kanidm
 
-Make a service account that can read people's SSH keys, give it an API
-token, and make a group for the people who may use the vault:
+Nothing to set up. Like kanidm-unixd on the servers, tinyden logs in to
+Kanidm as `anonymous`, which may read people's SSH keys and groups. Members
+of `login-users` (`CONFIG_TD_KANIDM_GROUP`; nested groups count) may log in.
+Groups are provisioned from nix (`nix/modules/nixos/services/auth/kanidm/server.nix`).
 
-```sh
-kanidm service-account create tinyden "tinyden vault" idm_admins
-kanidm group add-members idm_unix_authentication_read tinyden
-kanidm service-account api-token generate tinyden firmware
-kanidm group create tinyden_users
-kanidm group add-members tinyden_users alice bob
-```
-
-The token also needs to read `memberof`. Check that it can with
-`curl -H "Authorization: Bearer $TOKEN" https://auth.foxden.network/v1/person/alice/_attr/memberof`.
-Kanidm answers with an empty list, not an error, when the token lacks
-access. tinyden then refuses everyone, so check the keys endpoint
-(`/_ssh_pubkeys`) the same way.
+To use an API token instead (if anonymous reads are ever locked down), build
+with `TD_KANIDM_TOKEN` from a service account in
+`idm_unix_authentication_read`. Kanidm answers an empty list, not an error,
+when a token may not read `memberof` or `_ssh_pubkeys`, and tinyden then
+refuses everyone.
 
 People add keys as usual, with `kanidm person ssh add-publickey`. Log in with
 the Kanidm user name, lowercase: `sftp alice@tinyden`.
@@ -72,13 +72,14 @@ the Kanidm user name, lowercase: `sftp alice@tinyden`.
 ### 3. Build and flash
 
 ```sh
-TD_KANIDM_TOKEN=... TD_OTA_PASSWORD=... pio run -e p4 -t upload
+TD_OTA_PASSWORD=... pio run -e p4 -t upload
 ```
 
-Both secrets are compiled into the image and saved to NVS on first boot.
+The OTA password (and `TD_KANIDM_TOKEN`, if set) is compiled into the image and saved to NVS on first boot.
 Later builds without them keep the saved values. The image is for ESP32-P4
-chips of revision 3.0 or later. After that, update over the network with
-`TD_OTA_PASSWORD=... tools/ota.py tinyden`.
+chips of revision 3.0 or later. After that, merging to `main` updates it over the network
+(`.forgejo/workflows/tinyden.yml`, Forgejo secret `TD_OTA_PASSWORD`), or by hand
+with `TD_OTA_PASSWORD=... tools/ota.py tinyden`.
 
 On first boot tinyden makes an Ed25519 host key and logs its fingerprint.
 `/metrics` also shows it, in `tinyden_build_info{host_key=...}`.
