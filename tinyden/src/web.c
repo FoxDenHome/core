@@ -488,9 +488,12 @@ static esp_err_t callback_get(httpd_req_t *req)
         g_td.web_logins_refused++;
         return message_page(req, "403 Forbidden", "Kanidm didn't log you in.");
     }
-    char state[TOKEN_LEN + 2], cookie[TOKEN_LEN + 2], *code = malloc(512);
+    /* Kanidm's codes are encrypted tokens (JWE), of no fixed length: as long
+     * as the whole query at most */
+    size_t code_cap = httpd_req_get_url_query_len(req) + 1;
+    char state[TOKEN_LEN + 2], cookie[TOKEN_LEN + 2], *code = malloc(code_cap);
     size_t clen = sizeof(cookie);
-    if (!code || !query_param(req, "code", code, 512) || !query_param(req, "state", state, sizeof(state)) ||
+    if (!code || !query_param(req, "code", code, code_cap) || !query_param(req, "state", state, sizeof(state)) ||
         httpd_req_get_cookie_val(req, "td_login", cookie, &clen) != ESP_OK || strlen(state) != TOKEN_LEN ||
         strcmp(state, cookie) != 0) {
         free(code);

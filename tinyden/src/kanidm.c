@@ -435,12 +435,16 @@ bool td_kanidm_allowed(const char *user)
 
 /* ---- OAuth2 --------------------------------------------------------------------------- */
 
-/* Appends s to out, percent-encoding all but RFC 3986's unreserved characters. */
-static void form_append(char *out, size_t cap, const char *s)
+/* Appends s to out, percent-encoding all but RFC 3986's unreserved
+ * characters. False if it didn't fit. */
+static bool form_append(char *out, size_t cap, const char *s)
 {
     static const char hex[] = "0123456789ABCDEF";
     size_t o = strlen(out);
-    for (; *s && o + 4 < cap; s++) {
+    for (; *s; s++) {
+        if (o + 4 > cap) {
+            return false;
+        }
         unsigned char c = (unsigned char)*s;
         if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '.' ||
             c == '_' || c == '~') {
@@ -452,6 +456,7 @@ static void form_append(char *out, size_t cap, const char *s)
         }
     }
     out[o] = '\0';
+    return true;
 }
 
 /* After `"key":` in a flat JSON object: the start of the value, or NULL. */
@@ -572,18 +577,26 @@ static char *jwt_claims(const char *jwt)
 bool td_kanidm_oauth_login(const char *code, const char *verifier, const char *redirect_uri, const char *nonce,
                            char *user, size_t cap)
 {
-    char *form = malloc(2048);
+    /* Each value percent-encoded at most triples */
+    size_t form_cap =
+        128 + 3 * (strlen(CONFIG_TD_WEB_OAUTH_CLIENT) + strlen(code) + strlen(verifier) + strlen(redirect_uri));
+    char *form = malloc(form_cap);
     if (!form) {
         return false;
     }
     strcpy(form, "grant_type=authorization_code&client_id=");
-    form_append(form, 2048, CONFIG_TD_WEB_OAUTH_CLIENT);
-    strlcat(form, "&code=", 2048);
-    form_append(form, 2048, code);
-    strlcat(form, "&code_verifier=", 2048);
-    form_append(form, 2048, verifier);
-    strlcat(form, "&redirect_uri=", 2048);
-    form_append(form, 2048, redirect_uri);
+    bool fits = form_append(form, form_cap, CONFIG_TD_WEB_OAUTH_CLIENT);
+    strlcat(form, "&code=", form_cap);
+    fits = fits && form_append(form, form_cap, code);
+    strlcat(form, "&code_verifier=", form_cap);
+    fits = fits && form_append(form, form_cap, verifier);
+    strlcat(form, "&redirect_uri=", form_cap);
+    fits = fits && form_append(form, form_cap, redirect_uri);
+    if (!fits) {
+        ESP_LOGE(TAG, "OAuth2 token request too long");
+        free(form);
+        return false;
+    }
     char *body = NULL;
     int status = request("/oauth2/token", form, "application/x-www-form-urlencoded", NULL, &body);
     free(form);
