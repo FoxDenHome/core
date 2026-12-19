@@ -16,11 +16,19 @@
  *   - A member that comes back while mounted read-write is attached and
  *     resilvered. If the mount is read-only because it was missing, remount.
  *   - A member that is pulled is detached; the last one unmounts.
+ *
+ * No-sticks watchdog: the hub or the sticks can come up stuck, with nothing
+ * enumerating. If no stick is present for CONFIG_TD_NO_STICKS_RESTART_S, the
+ * device restarts. A restart doesn't power-cycle the hub or the sticks, so it
+ * may not help: each restart in a row by the watchdog doubles the wait (up to
+ * 64 times), and a stick turning up, or a power-on, starts over.
  */
 #include <string.h>
 #include <sys/time.h>
 
+#include "esp_attr.h"
 #include "esp_log.h"
+#include "esp_system.h"
 #include "esp_random.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -68,6 +76,13 @@ static denfs *s_fs;
 static int64_t s_last_change_us;
 static bool s_mount_failed; /* don't retry until the set of sticks changes */
 static int64_t s_next_scrub;  /* wall clock */
+
+#define WD_MAGIC 0x74644e53u /* "tdNS" */
+#define WD_MAX_SHIFT 6
+/* Kept through esp_restart(), garbage after power-on: valid with the magic */
+static RTC_NOINIT_ATTR uint32_t s_wd_magic;
+static RTC_NOINIT_ATTR uint32_t s_wd_restarts;
+static int64_t s_no_sticks_since; /* boot counts as the start */
 
 /* ---- denfs environment ---------------------------------------------------------- */
 
@@ -421,10 +436,35 @@ static void housekeeping_locked(bool *scrubbing)
     }
 }
 
+/* Restarts if no stick has been present for too long; see the top. */
+static void no_sticks_watchdog(void)
+{
+#if CONFIG_TD_NO_STICKS_RESTART_S > 0
+    int64_t now = esp_timer_get_time();
+    if (g_td.sticks_attached > 0) {
+        s_no_sticks_since = -1;
+        s_wd_restarts = 0;
+        return;
+    }
+    if (s_no_sticks_since < 0) {
+        s_no_sticks_since = now;
+    }
+    uint32_t shift = s_wd_restarts < WD_MAX_SHIFT ? s_wd_restarts : WD_MAX_SHIFT;
+    int64_t wait_s = (int64_t)CONFIG_TD_NO_STICKS_RESTART_S << shift;
+    if (now - s_no_sticks_since >= wait_s * 1000000) {
+        s_wd_restarts++;
+        ESP_LOGE(TAG, "no USB stick for %llds; restarting (%lu in a row)", (long long)wait_s,
+                 (unsigned long)s_wd_restarts);
+        esp_restart();
+    }
+#endif
+}
+
 static void storage_task(void *arg)
 {
     bool scrubbing = false;
     for (;;) {
+        no_sticks_watchdog();
         usb_event_t ev;
         /* While scrubbing, come back right away; SFTP gets the lock in between. */
         if (xQueueReceive(s_events, &ev, scrubbing ? pdMS_TO_TICKS(2) : pdMS_TO_TICKS(1000)) == pdTRUE) {
@@ -455,8 +495,24 @@ void td_storage_unlock(void)
     xSemaphoreGive(s_lock);
 }
 
+uint32_t td_storage_watchdog_restarts(void)
+{
+    return s_wd_restarts;
+}
+
+int td_storage_usb_devices(void)
+{
+    uint8_t addrs[8];
+    int n = 0;
+    return usb_host_device_addr_list_fill(sizeof(addrs), addrs, &n) == ESP_OK ? n : -1;
+}
+
 void td_storage_start(void)
 {
+    if (s_wd_magic != WD_MAGIC || esp_reset_reason() == ESP_RST_POWERON) {
+        s_wd_magic = WD_MAGIC;
+        s_wd_restarts = 0;
+    }
     s_lock = xSemaphoreCreateMutex();
     s_events = xQueueCreate(8, sizeof(usb_event_t));
 

@@ -83,6 +83,16 @@ menu "tinyden"
                 written separately. Replace the stick (denfs replace, on
                 Linux) to make the vault writable again.
 
+        config TD_NO_STICKS_RESTART_S
+            int "Restart after this many seconds without a USB stick (0: never)"
+            default 300
+            help
+                For a hub or stick that comes up stuck. Each restart in a
+                row by this watchdog doubles the wait, up to 64 times; a
+                stick turning up, or a power-on, starts over. A restart
+                doesn't power-cycle the USB devices, so it may not help:
+                then power-cycle the board.
+
         config TD_COMMIT_INTERVAL_S
             int "Commit buffered writes after this many seconds"
             default 5

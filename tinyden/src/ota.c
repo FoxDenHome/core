@@ -5,6 +5,9 @@
  *   POST /ota         body: the app image (firmware.bin)
  *                     X-Tinyden-Nonce: the nonce
  *                     X-Tinyden-Auth:  hex HMAC-SHA256(password, nonce ":" hex SHA-256(body))
+ *   POST /restart     restarts the device; same headers, with
+ *                     X-Tinyden-Auth:  hex HMAC-SHA256(password, nonce ":restart")
+ *                     (never a SHA-256 in hex, so neither request passes for the other)
  *
  * The password never crosses the network, and a captured request cannot be
  * replayed: the nonce is consumed by the first POST that names it. The image
@@ -147,7 +150,7 @@ static bool consume_nonce(const char *nonce)
 
 static esp_err_t fail(httpd_req_t *req, const char *status, const char *msg)
 {
-    ESP_LOGW(TAG, "update rejected: %s", msg);
+    ESP_LOGW(TAG, "%s rejected: %s", req->uri, msg);
     httpd_resp_set_status(req, status);
     httpd_resp_set_type(req, "text/plain");
     return httpd_resp_sendstr(req, msg);
@@ -159,20 +162,67 @@ static void restart_task(void *arg)
     esp_restart();
 }
 
+/* Reads the nonce and auth headers and takes the nonce. On failure the
+ * response is sent: return *err. */
+static bool take_auth_headers(httpd_req_t *req, char nonce[NONCE_BYTES * 2 + 1], char auth[SHA256_LEN * 2 + 1],
+                              esp_err_t *err)
+{
+    if (!s_password[0]) {
+        *err = fail(req, "403 Forbidden", "no OTA password configured");
+        return false;
+    }
+    if (httpd_req_get_hdr_value_str(req, "X-Tinyden-Nonce", nonce, NONCE_BYTES * 2 + 1) != ESP_OK ||
+        httpd_req_get_hdr_value_str(req, "X-Tinyden-Auth", auth, SHA256_LEN * 2 + 1) != ESP_OK ||
+        strlen(auth) != SHA256_LEN * 2) {
+        *err = fail(req, "400 Bad Request", "missing nonce or auth header");
+        return false;
+    }
+    if (!consume_nonce(nonce)) {
+        *err = fail(req, "403 Forbidden", "stale or unknown nonce");
+        return false;
+    }
+    return true;
+}
+
+/* Is auth HMAC-SHA256(password, nonce ":" msg) in hex? */
+static bool auth_ok(const char *nonce, const char *msg, const char *auth)
+{
+    uint8_t mac[SHA256_LEN];
+    char mac_hex[SHA256_LEN * 2 + 1];
+    char prefix[NONCE_BYTES * 2 + 2];
+    snprintf(prefix, sizeof(prefix), "%s:", nonce);
+    if (!hmac_sha256(s_password, prefix, strlen(prefix), msg, strlen(msg), mac)) {
+        return false;
+    }
+    to_hex(mac, sizeof(mac), mac_hex);
+    return equal_ct(mac_hex, auth, sizeof(mac_hex) - 1);
+}
+
+static esp_err_t restart_post(httpd_req_t *req)
+{
+    char nonce[NONCE_BYTES * 2 + 1] = {0};
+    char auth[SHA256_LEN * 2 + 1] = {0};
+    esp_err_t err;
+    if (!take_auth_headers(req, nonce, auth, &err)) {
+        return err;
+    }
+    if (!auth_ok(nonce, "restart", auth)) {
+        return fail(req, "403 Forbidden", "bad auth");
+    }
+    ESP_LOGW(TAG, "restart requested over HTTP");
+    httpd_resp_set_type(req, "text/plain");
+    httpd_resp_sendstr(req, "ok, restarting\n");
+    xTaskCreate(restart_task, "restart", 2048, NULL, 5, NULL);
+    return ESP_OK;
+}
+
 static esp_err_t ota_post(httpd_req_t *req)
 {
     char nonce[NONCE_BYTES * 2 + 1] = {0};
     char auth[SHA256_LEN * 2 + 1] = {0};
-    if (!s_password[0]) {
-        return fail(req, "403 Forbidden", "no OTA password configured");
-    }
-    if (httpd_req_get_hdr_value_str(req, "X-Tinyden-Nonce", nonce, sizeof(nonce)) != ESP_OK ||
-        httpd_req_get_hdr_value_str(req, "X-Tinyden-Auth", auth, sizeof(auth)) != ESP_OK ||
-        strlen(auth) != SHA256_LEN * 2) {
-        return fail(req, "400 Bad Request", "missing nonce or auth header");
-    }
-    if (!consume_nonce(nonce)) {
-        return fail(req, "403 Forbidden", "stale or unknown nonce");
+    esp_err_t err;
+    if (!take_auth_headers(req, nonce, auth, &err)) {
+        return err;
     }
 
     const esp_partition_t *part = esp_ota_get_next_update_partition(NULL);
@@ -202,22 +252,15 @@ static esp_err_t ota_post(httpd_req_t *req)
         remaining -= n;
     }
 
-    uint8_t digest[SHA256_LEN], mac[SHA256_LEN];
+    uint8_t digest[SHA256_LEN];
     size_t hlen;
-    char digest_hex[SHA256_LEN * 2 + 1], mac_hex[SHA256_LEN * 2 + 1];
+    char digest_hex[SHA256_LEN * 2 + 1];
     if (psa_hash_finish(&hash, digest, sizeof(digest), &hlen) != PSA_SUCCESS) {
         esp_ota_abort(ota);
         return fail(req, "500 Internal Server Error", "hash failed");
     }
     to_hex(digest, sizeof(digest), digest_hex);
-    char prefix[NONCE_BYTES * 2 + 2];
-    snprintf(prefix, sizeof(prefix), "%s:", nonce);
-    if (!hmac_sha256(s_password, prefix, strlen(prefix), digest_hex, strlen(digest_hex), mac)) {
-        esp_ota_abort(ota);
-        return fail(req, "500 Internal Server Error", "hmac failed");
-    }
-    to_hex(mac, sizeof(mac), mac_hex);
-    if (!equal_ct(mac_hex, auth, sizeof(mac_hex) - 1)) {
+    if (!auth_ok(nonce, digest_hex, auth)) {
         esp_ota_abort(ota);
         return fail(req, "403 Forbidden", "bad auth");
     }
@@ -274,6 +317,8 @@ void td_ota_register(httpd_handle_t server)
 {
     const httpd_uri_t nonce = {.uri = "/ota/nonce", .method = HTTP_GET, .handler = nonce_get};
     const httpd_uri_t post = {.uri = "/ota", .method = HTTP_POST, .handler = ota_post};
+    const httpd_uri_t restart = {.uri = "/restart", .method = HTTP_POST, .handler = restart_post};
     httpd_register_uri_handler(server, &nonce);
     httpd_register_uri_handler(server, &post);
+    httpd_register_uri_handler(server, &restart);
 }

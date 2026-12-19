@@ -102,6 +102,23 @@ static void fs_metrics(out_t *o)
     free(st);
 }
 
+static const char *reset_reason(void)
+{
+    switch (esp_reset_reason()) {
+    case ESP_RST_POWERON: return "poweron";
+    case ESP_RST_EXT: return "external";
+    case ESP_RST_SW: return "software";
+    case ESP_RST_PANIC: return "panic";
+    case ESP_RST_INT_WDT: return "int_wdt";
+    case ESP_RST_TASK_WDT: return "task_wdt";
+    case ESP_RST_WDT: return "wdt";
+    case ESP_RST_DEEPSLEEP: return "deepsleep";
+    case ESP_RST_BROWNOUT: return "brownout";
+    case ESP_RST_SDIO: return "sdio";
+    default: return "unknown";
+    }
+}
+
 static esp_err_t metrics_get(httpd_req_t *req)
 {
     out_t o = {malloc(BUF_LEN), 0};
@@ -116,6 +133,11 @@ static esp_err_t metrics_get(httpd_req_t *req)
     metric(&o, "uptime_seconds", "gauge", "Seconds since boot", esp_timer_get_time() / 1e6);
     metric(&o, "free_heap_bytes", "gauge", "Free heap", esp_get_free_heap_size());
     metric(&o, "usb_sticks", "gauge", "USB mass storage devices attached", s.sticks_attached);
+    metric(&o, "usb_devices", "gauge", "Devices on the USB bus, the hub included", td_storage_usb_devices());
+    metric(&o, "usb_watchdog_restarts", "gauge", "Restarts in a row because no USB stick turned up",
+           td_storage_watchdog_restarts());
+    outf(&o, "# HELP tinyden_reset_reason Why the device last started\n# TYPE tinyden_reset_reason gauge\n"
+             "tinyden_reset_reason{reason=\"%s\"} 1\n", reset_reason());
     metric(&o, "usb_io_errors_total", "counter", "Failed USB reads and writes", s.stick_io_errors);
     metric(&o, "mounts_total", "counter", "Times the filesystem was mounted", s.mounts);
     metric(&o, "sftp_sessions", "gauge", "Open SSH connections", s.sftp_sessions_active);
@@ -153,5 +175,5 @@ void td_metrics_start(void)
     const httpd_uri_t uri = {.uri = "/metrics", .method = HTTP_GET, .handler = metrics_get};
     httpd_register_uri_handler(server, &uri);
     td_ota_register(server);
-    ESP_LOGI(TAG, "serving /metrics and /ota on port %d", CONFIG_TD_METRICS_PORT);
+    ESP_LOGI(TAG, "serving /metrics, /ota and /restart on port %d", CONFIG_TD_METRICS_PORT);
 }

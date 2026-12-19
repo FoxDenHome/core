@@ -44,6 +44,10 @@ void td_storage_start(void);
  * with every mount. */
 denfs *td_storage_lock(uint32_t *mount_id);
 void td_storage_unlock(void);
+/* Restarts in a row by the no-sticks watchdog */
+uint32_t td_storage_watchdog_restarts(void);
+/* Devices on the USB bus, the hub included; -1 if unknown */
+int td_storage_usb_devices(void);
 
 /* kanidm.c */
 void td_kanidm_init(void);

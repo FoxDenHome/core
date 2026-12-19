@@ -20,7 +20,7 @@ people already have in Kanidm.
                                      │
  SSH clients ── sftp.c (wolfSSH) ── densftp ── keys and groups from Kanidm
                                      │
-             HTTP :80 ── /metrics (Prometheus), /ota
+             HTTP :80 ── /metrics (Prometheus), /ota, /restart
 ```
 
 ## Hardware
@@ -78,7 +78,8 @@ The OTA password (and `TD_KANIDM_TOKEN`, if set) is compiled into the image and 
 Later builds without them keep the saved values. The image is for ESP32-P4
 chips of revision 3.0 or later. After that, merging to `main` updates it over the network
 (`.forgejo/workflows/tinyden.yml`, Forgejo secret `TD_OTA_PASSWORD`), or by hand
-with `TD_OTA_PASSWORD=... tools/ota.py tinyden`.
+with `TD_OTA_PASSWORD=... tools/ota.py tinyden`. `tools/ota.py tinyden --restart`
+only restarts it, with the same password.
 
 On first boot tinyden makes an Ed25519 host key and logs its fingerprint.
 `/metrics` also shows it, in `tinyden_build_info{host_key=...}`.
@@ -142,10 +143,25 @@ and UBSan.
 `GET /metrics` shows whether the vault is mounted, read-only or degraded,
 each member's state and error counters, scrub progress and results, and
 counts of SFTP sessions, rejected keys and Kanidm errors. Useful alerts:
-`tinyden_degraded == 1`, `tinyden_mounted == 0`,
+`tinyden_degraded == 1`, `tinyden_mounted == 0`, `tinyden_usb_sticks < 2`,
 `increase(tinyden_member_checksum_errors_total[1d]) > 0` (a stick is going
 bad), `tinyden_scrub_last_unrecoverable > 0`, and `tinyden_hw_aes_gcm == 0`
 (SSH is back to software ciphers).
+
+### Sticks that don't come back
+
+A stick can hang so that it no longer answers a USB reset: the hub sees it
+plugged in, but it never enumerates (`tinyden_usb_devices` counts the hub
+too, so hub-but-no-sticks is `tinyden_usb_devices 1`). It has happened after
+soft restarts, more so after several in a row. Only cutting the sticks'
+power clears that, and the board can't: the hub's port power switching
+doesn't reach them. Power-cycle the board (PoE).
+
+If no stick turns up for 5 minutes (`CONFIG_TD_NO_STICKS_RESTART_S`), tinyden
+restarts, which sometimes helps. Each restart in a row by this watchdog
+doubles the wait, up to 64 times (5 min, 10 min, … about 5 h); a stick
+turning up, or a power-on, starts over. `tinyden_usb_watchdog_restarts` is
+the count, and `tinyden_reset_reason` says why it last started.
 
 ## Limits and caveats
 
