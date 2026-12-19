@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from . import networks, sync
-from .api import Client
+from .api import Console
 
 KIND = "content filter"
 RESOURCE = "content-filtering"
@@ -90,7 +90,7 @@ def check(rules: dict[str, Rule]) -> None:
 
 
 def plan(
-    client: Client, routers_plan: dict[str, Any], rules: dict[str, Rule] = RULES
+    client: Console, routers_plan: dict[str, Any], rules: dict[str, Rule] = RULES
 ) -> sync.Plan:
     check(rules)
     p = sync.Plan()
@@ -124,7 +124,7 @@ def plan(
     return p
 
 
-def apply(client: Client, change: sync.Change) -> None:
+def apply(client: Console, change: sync.Change) -> None:
     if change.action == sync.CREATE:
         client.v2("POST", f"{RESOURCE}/create", change.body)
     elif change.action == sync.UPDATE:

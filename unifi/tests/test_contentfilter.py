@@ -41,9 +41,9 @@ class TestContentFilter(unittest.TestCase):
     def converge(
         self, client: FakeClient, rules: dict[str, Rule] = contentfilter.RULES
     ) -> sync.Plan:
-        p = contentfilter.plan(client, routers_plan(), rules)  # type: ignore[arg-type]
+        p = contentfilter.plan(client, routers_plan(), rules)
         for change in p.changes:
-            contentfilter.apply(client, change)  # type: ignore[arg-type]
+            contentfilter.apply(client, change)
         return p
 
     def test_rules_per_network(self) -> None:

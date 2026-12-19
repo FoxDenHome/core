@@ -127,12 +127,12 @@ class TestPlan(unittest.TestCase):
                 },
             )
         data = dns_json({"foxden.network": [rec("host", "A", "10.2.0.5")]})
-        result = dns.plan(client, data)  # type: ignore[arg-type]
+        result = dns.plan(client, data)
         self.assertEqual(result.count(sync.UPDATE), 1)  # the TTL
         self.assertEqual(result.count(sync.DELETE), 1)  # old
         for change in result.changes:
-            dns.apply(client, change)  # type: ignore[arg-type]
-        self.assertEqual(dns.plan(client, data).changes, [])  # type: ignore[arg-type]
+            dns.apply(client, change)
+        self.assertEqual(dns.plan(client, data).changes, [])
         names = {r["key"] for r in client.rows(dns.RESOURCE)}
         self.assertIn("host.foxden.network", names)
         self.assertNotIn("old.foxden.network", names)
@@ -170,7 +170,7 @@ class TestPlan(unittest.TestCase):
                 ]
             }
         )
-        result = dns.plan(client, data)  # type: ignore[arg-type]
+        result = dns.plan(client, data)
         self.assertFalse(
             [c for c in result.changes if c.body and c.body["key"].startswith("*.")]
         )

@@ -1,18 +1,42 @@
 # Shared helpers, prepended to every VM test script.
+import datetime as dt
 import json
 import os
 import shlex
+from typing import Any, Literal, Protocol, TypedDict, overload
 
 OUT = os.environ.get("out", ".")
 SW = "/run/current-system/sw/bin"
 
 
-def save(name, text):
+class GuestMachine(Protocol):
+    """What these helpers use of the test driver's Machine (QemuMachine satisfies it)."""
+
+    @property
+    def name(self) -> str: ...
+    def succeed(self, command: str, /) -> str: ...
+    def execute(self, command: str, /) -> tuple[int, str]: ...
+    def wait_until_succeeds(self, command: str, /, *, timeout: int) -> str: ...
+    def sleep(self, secs: int | dt.timedelta, /) -> None: ...
+    def log(self, msg: str, /) -> None: ...
+    def send_key(self, key: str, /) -> None: ...
+    def screenshot(self, filename: str, /) -> None: ...
+    def copy_from_machine(self, source: str, /) -> None: ...
+
+
+# An entry of `loginctl list-sessions --json=short`, as far as these tests read it
+# ("class" is a keyword, hence the functional form)
+LoginSession = TypedDict("LoginSession", {"session": str, "uid": int, "user": str, "class": str})
+
+
+def save(name: str, text: object) -> None:
     with open(os.path.join(OUT, name), "w") as f:
         f.write(text if isinstance(text, str) else repr(text))
 
 
-def login(machine, user, password, width=1280, height=800, host="localhost"):
+def login(
+    machine: GuestMachine, user: str, password: str, width: int = 1280, height: int = 800, host: str = "localhost"
+) -> tuple[int, dict[str, Any]]:
     """POST /login; returns (http_status, json_body)."""
     cmd = (
         f"curl -sk -o /tmp/login.json -w '%{{http_code}}' https://{host}/login"
@@ -23,22 +47,23 @@ def login(machine, user, password, width=1280, height=800, host="localhost"):
     code = int(machine.succeed(cmd).strip())
     body = machine.succeed("cat /tmp/login.json")
     try:
-        parsed = json.loads(body) if body.strip() else {}
+        parsed: dict[str, Any] = json.loads(body) if body.strip() else {}
     except json.JSONDecodeError:
         parsed = {"raw": body}
     machine.log(f"login {user}: {code} {parsed}")
     return code, parsed
 
 
-def token_for(machine, user, password):
+def token_for(machine: GuestMachine, user: str, password: str) -> str:
     """Log in (reusing the session if it exists) and return a fresh one-time RDP token."""
     code, body = login(machine, user, password)
     assert code == 200 and body.get("status") == "ok", (code, body)
     assert body["username"] == user and len(body["token"]) == 64, body
-    return body["token"]
+    token: str = body["token"]
+    return token
 
 
-def wait_for_agent(machine, user):
+def wait_for_agent(machine: GuestMachine, user: str) -> None:
     """Wait until user's session agent has registered with plsrdpd."""
     uid = machine.succeed(f"id -u {user}").strip()
     machine.wait_until_succeeds(f"systemctl --user -M {user}@ is-active plsrdp-agent.service", timeout=90)
@@ -48,10 +73,15 @@ def wait_for_agent(machine, user):
 
 
 def rdp(
-    machine, token, user, out, seconds=5, min_updates=1, actions="", password=None, check=True, width=1280, height=800,
-    audio=False, scale=0,
-):
-    """Run plsrdp-testclient through the gateway. Returns (exit status, stats or None, stderr)."""
+    machine: GuestMachine, token: str, user: str, out: str, seconds: int = 5, min_updates: int = 1, actions: str = "",
+    password: str | None = None, check: bool = True, width: int = 1280, height: int = 800, audio: bool = False,
+    scale: int = 0,
+) -> tuple[int, Any, str]:
+    """Run plsrdp-testclient through the gateway. Returns (exit status, stats or None, stderr).
+
+    The stats are the testclient's JSON, left as Any: the tests index them straight away,
+    relying on check (or the exit status) to rule out the None.
+    """
     cmd = (
         f"timeout {seconds + 120} plsrdp-testclient gateway --host localhost:443"
         f" --token {shlex.quote(token)} --username {shlex.quote(user)}"
@@ -72,11 +102,12 @@ def rdp(
     return status, stats, err
 
 
-def plsrdp_sessions(machine, user):
+def plsrdp_sessions(machine: GuestMachine, user: str) -> list[str]:
     """IDs of user's logind sessions created by plsrdp (PAM service plsrdp), not closing."""
     out = machine.succeed("loginctl list-sessions --json=short")
-    ids = [s["session"] for s in json.loads(out) if s["user"] == user]
-    mine = []
+    listed: list[LoginSession] = json.loads(out)
+    ids = [s["session"] for s in listed if s["user"] == user]
+    mine: list[str] = []
     for i in ids:
         props = machine.succeed(f"loginctl show-session {i} -p Service -p State --value").split()
         if props[0] == "plsrdp" and props[1] != "closing":
@@ -84,7 +115,7 @@ def plsrdp_sessions(machine, user):
     return mine
 
 
-def agent_log(machine, user, pattern):
+def agent_log(machine: GuestMachine, user: str, pattern: str) -> list[str]:
     """Lines of user's agent journal matching pattern."""
     uid = machine.succeed(f"id -u {user}").strip()
     return machine.succeed(
@@ -92,7 +123,15 @@ def agent_log(machine, user, pattern):
     ).strip().splitlines()
 
 
-def in_session(machine, user, cmd, check=True, timeout=60):
+@overload
+def in_session(
+    machine: GuestMachine, user: str, cmd: str, check: Literal[True] = True, timeout: int = 60
+) -> str: ...
+@overload
+def in_session(machine: GuestMachine, user: str, cmd: str, check: Literal[False], timeout: int = 60) -> tuple[int, str]: ...
+@overload
+def in_session(machine: GuestMachine, user: str, cmd: str, check: bool, timeout: int = 60) -> str | tuple[int, str]: ...
+def in_session(machine: GuestMachine, user: str, cmd: str, check: bool = True, timeout: int = 60) -> str | tuple[int, str]:
     """Run cmd as a transient unit of user's systemd manager (inherits WAYLAND_DISPLAY etc.).
 
     systemd resolves the executable without $PATH, hence the absolute paths; the timeout
@@ -106,28 +145,29 @@ def in_session(machine, user, cmd, check=True, timeout=60):
     return (machine.succeed if check else machine.execute)(run)
 
 
-def sessions(machine):
-    return json.loads(machine.succeed("loginctl list-sessions --json=short"))
+def sessions(machine: GuestMachine) -> list[LoginSession]:
+    listed: list[LoginSession] = json.loads(machine.succeed("loginctl list-sessions --json=short"))
+    return listed
 
 
-def user_sessions(machine, user):
+def user_sessions(machine: GuestMachine, user: str) -> list[LoginSession]:
     return [s for s in sessions(machine) if s["user"] == user and s["class"] == "user"]
 
 
-def session_props(machine, sid):
+def session_props(machine: GuestMachine, sid: str) -> dict[str, str]:
     out = machine.succeed(
         f"loginctl show-session {sid} -p Type -p Class -p Remote -p Seat -p State -p Service -p Active"
     )
-    return dict(line.split("=", 1) for line in out.strip().splitlines())
+    return {k: v for k, v in (line.split("=", 1) for line in out.strip().splitlines())}
 
 
-def assert_no_coredumps(machine):
+def assert_no_coredumps(machine: GuestMachine) -> None:
     # coredumpctl exits 1 when the list is empty, so test the output, not the exit code.
     dumps = machine.succeed("coredumpctl list --no-pager --no-legend 2>/dev/null || true")
     assert dumps.strip() == "", f"processes dumped core:\n{dumps}"
 
 
-def assert_no_failed_user_units(machine, user):
+def assert_no_failed_user_units(machine: GuestMachine, user: str) -> None:
     # Not `systemctl --failed`: startplasma runs reset-failed at startup, hiding earlier failures.
     uid = machine.succeed(f"id -u {user}").strip()
     failed = machine.succeed(
@@ -141,7 +181,7 @@ def assert_no_failed_user_units(machine, user):
     assert failed.strip() == "", f"{user}'s user units failed:\n{failed}"
 
 
-def wait_for_plasma(machine, user):
+def wait_for_plasma(machine: GuestMachine, user: str) -> None:
     machine.wait_until_succeeds(f"pgrep -u {user} -f bin/plasmashell", timeout=120)
     # Startup ends with the splash screen going away. Until then the screen is mostly one
     # colour, which under load (all VM tests at once) outlasted the fixed wait below.
@@ -157,7 +197,7 @@ def wait_for_plasma(machine, user):
     machine.sleep(10)
 
 
-def session_screenshot(machine, user, name):
+def session_screenshot(machine: GuestMachine, user: str, name: str) -> None:
     """Screenshot the user's (virtual) desktop with spectacle and copy it into $out."""
     path = f"/tmp/{name}.png"
     machine.succeed(f"rm -f {path}")
@@ -167,7 +207,7 @@ def session_screenshot(machine, user, name):
     machine.copy_from_machine(path)
 
 
-def collect(machine, tag=None):
+def collect(machine: GuestMachine, tag: str | None = None) -> None:
     """Dump journals, sessions, processes and a console screenshot into $out."""
     p = f"{machine.name}{'-' + tag if tag else ''}"
     for name, cmd in [
@@ -185,16 +225,16 @@ def collect(machine, tag=None):
         machine.log(f"screenshot failed: {e}")
 
 
-def fgconsole(machine):
+def fgconsole(machine: GuestMachine) -> int:
     """The VT in front."""
     return int(machine.succeed("fgconsole").strip())
 
 
-def session_prop(machine, sid, prop):
+def session_prop(machine: GuestMachine, sid: str, prop: str) -> str:
     return machine.succeed(f"loginctl show-session {sid} -p {prop} --value").strip()
 
 
-def desktop_of(machine, user):
+def desktop_of(machine: GuestMachine, user: str) -> str | None:
     """ID of user's graphical (wayland) session that is not closing, or None."""
     for s in user_sessions(machine, user):
         p = session_props(machine, s["session"])
@@ -203,16 +243,16 @@ def desktop_of(machine, user):
     return None
 
 
-def guard_log(machine, pattern):
+def guard_log(machine: GuestMachine, pattern: str) -> bool:
     return machine.execute(f"journalctl -b -u plsrdp-guard.service -o cat | grep -E {shlex.quote(pattern)}")[0] == 0
 
 
-def assert_seat_held(machine, sid, guard_vt):
+def assert_seat_held(machine: GuestMachine, sid: str, guard_vt: int) -> None:
     """Nothing at the machine gets to session sid while plsrdp-guard holds the seat."""
     vt = int(session_prop(machine, sid, "VTNr"))
     for key in ["ctrl-alt-f1", "alt-f1", f"ctrl-alt-f{vt}", f"alt-f{vt}", "alt-left", "alt-right"]:
         machine.send_key(key)
-        machine.sleep(0.5)
+        machine.sleep(dt.timedelta(milliseconds=500))
     machine.execute(f"timeout 5 chvt {vt}")
     machine.execute(f"timeout 5 loginctl activate {sid}")
     machine.sleep(2)
@@ -220,6 +260,6 @@ def assert_seat_held(machine, sid, guard_vt):
     assert session_prop(machine, sid, "Active") == "no"
 
 
-def seat_marked_held(machine):
+def seat_marked_held(machine: GuestMachine) -> bool:
     """Whether plsrdp-guard's mark is there (Ctrl+Alt+Del does not reboot then)."""
     return machine.execute("test -e /run/plsrdp-guard/holding")[0] == 0

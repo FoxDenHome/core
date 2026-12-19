@@ -1,3 +1,5 @@
+from typing import Any
+
 import esphome.codegen as cg
 import esphome.config_validation as cv
 from esphome.components import fan
@@ -21,7 +23,7 @@ CONFIG_SCHEMA = (
     .extend(cv.COMPONENT_SCHEMA)
 )
 
-async def to_code(config):
+async def to_code(config: dict[str, Any]) -> None:
     parent = await cg.get_variable(config[CONF_TELINK_ID])
     var = await fan.new_fan(config, config[CONF_SPEED_COUNT])
     await cg.register_component(var, config)

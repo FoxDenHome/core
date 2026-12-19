@@ -524,7 +524,7 @@ function padSync(): void {
         }
     }
     let pressedNew = false;
-    for (const b of [...padDown]) {
+    for (const b of padDown) {
         if (!want.has(b)) {
             padDown.delete(b);
             emu?.pressUp(b);

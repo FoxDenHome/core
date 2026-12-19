@@ -46,9 +46,6 @@ in
     def active(sid):
         return server.succeed(f"loginctl show-session {sid} -p Active --value").strip()
 
-    def fgconsole():
-        return int(server.succeed("fgconsole").strip())
-
     def start_guard(sid, *extra):
         server.succeed("systemctl reset-failed guard.service 2>/dev/null || true")
         server.succeed(f"systemd-run --unit=guard --property=Type=exec ${guard} alice {sid} {' '.join(extra)}")
@@ -66,14 +63,14 @@ in
             retry(lambda _: alice_session() is not None, timeout_seconds=180)
             wait_for_plasma(server, "alice")
             sid = alice_session()
-            alice_vt = fgconsole()
+            alice_vt = fgconsole(server)
             assert active(sid) == "yes"
             server.log(f"alice: session {sid} on VT {alice_vt}; sysrq={server.succeed('cat /proc/sys/kernel/sysrq').strip()}")
             screenshot("1-local")
 
         with subtest("the guard takes the seat"):
             start_guard(sid)
-            guard_vt = fgconsole()
+            guard_vt = fgconsole(server)
             assert guard_vt != alice_vt, guard_vt
             retry(lambda _: active(sid) == "no", timeout_seconds=30)
             # Remote side unlocks it (the remote user logged in with the password).
@@ -84,11 +81,11 @@ in
             for key in ["ctrl-alt-f1", "alt-f1", "ctrl-alt-f2", "alt-left", "alt-right", f"ctrl-alt-f{alice_vt}"]:
                 server.send_key(key)
                 server.sleep(1)
-                assert fgconsole() == guard_vt, key
+                assert fgconsole(server) == guard_vt, key
             server.execute(f"timeout 5 chvt {alice_vt}")
             server.execute(f"timeout 5 loginctl activate {sid}")
             server.sleep(2)
-            assert fgconsole() == guard_vt
+            assert fgconsole(server) == guard_vt
             assert active(sid) == "no"
             screenshot("3-after-attempts")
 
@@ -98,7 +95,7 @@ in
             server.send_key(f"ctrl-alt-f{alice_vt}")
             server.execute(f"timeout 5 chvt {alice_vt}")
             server.sleep(2)
-            assert fgconsole() == guard_vt
+            assert fgconsole(server) == guard_vt
             assert active(sid) == "no"
             start_guard(sid, "--adopt")
 
@@ -106,7 +103,7 @@ in
             server.sleep(1)
             server.send_chars("wrong\n")
             server.wait_until_succeeds("journalctl -b -u guard.service -o cat | grep -q 'wrong password'", timeout=30)
-            assert fgconsole() == guard_vt
+            assert fgconsole(server) == guard_vt
             assert active(sid) == "no"
 
         with subtest("alice's password at the guard brings her session back"):
@@ -114,28 +111,28 @@ in
             server.send_chars("alicepw\n")
             server.wait_until_succeeds("journalctl -b -u guard.service -o cat | grep -q 'handing the seat back'", timeout=30)
             retry(lambda _: active(sid) == "yes", timeout_seconds=30)
-            assert fgconsole() == alice_vt
+            assert fgconsole(server) == alice_vt
             server.sleep(5)
             screenshot("4-back")
             # KWin survived and has its monitor again.
             server.succeed("pgrep -u alice kwin_wayland")
             server.send_key("ctrl-alt-f3")
             server.sleep(2)
-            assert fgconsole() == 3, "switching must work again"
+            assert fgconsole(server) == 3, "switching must work again"
             server.send_key(f"ctrl-alt-f{alice_vt}")
             server.sleep(2)
 
         with subtest("the session ending while guarded frees the seat"):
             start_guard(sid)
-            guard_vt = fgconsole()
+            guard_vt = fgconsole(server)
             server.succeed(f"loginctl terminate-session {sid}")
             server.wait_until_succeeds("journalctl -b -u guard.service -o cat | grep -q 'session is gone'", timeout=60)
             server.sleep(10)
-            server.log(f"after logout: VT {fgconsole()}; sessions: {sessions(server)}")
+            server.log(f"after logout: VT {fgconsole(server)}; sessions: {sessions(server)}")
             screenshot("5-after-logout")
             server.succeed("chvt 3")
             server.sleep(1)
-            assert fgconsole() == 3
+            assert fgconsole(server) == 3
 
         with subtest("ctrl-alt-del on a text VT"):
             mark = journal_mark()

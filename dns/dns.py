@@ -62,8 +62,8 @@ def cmd_plan(args: argparse.Namespace, apply: bool) -> int:
         print("== ClouDNS")
         for warning in cl_plan.warnings:
             print(f"! {warning}")
-        for change in cl_plan.changes:
-            print(change.describe())
+        for cl_change in cl_plan.changes:
+            print(cl_change.describe())
         counts = ", ".join(f"{cl_plan.count(k)} {k}" for k in sync.ORDER)
         print(f"Plan: {counts}")
         deletes += cl_plan.count(sync.DELETE)
@@ -76,8 +76,8 @@ def cmd_plan(args: argparse.Namespace, apply: bool) -> int:
         print("== OVH reverse DNS")
         for warning in ovh_plan.warnings:
             print(f"! {warning}")
-        for change in ovh_plan.changes:
-            print(change.describe())
+        for ovh_change in ovh_plan.changes:
+            print(ovh_change.describe())
         counts = ", ".join(
             f"{ovh_plan.count(k)} {k}" for k in (reverses.SET, reverses.DELETE)
         )
@@ -105,9 +105,9 @@ def cmd_plan(args: argparse.Namespace, apply: bool) -> int:
                 sync.apply_zone(cl_client, zone, changes)
     if ovh is not None:
         ovh_plan, ovh_client = ovh
-        for change in ovh_plan.changes:
-            print(change.describe())
-            reverses.apply_change(ovh_client, change)
+        for ovh_change in ovh_plan.changes:
+            print(ovh_change.describe())
+            reverses.apply_change(ovh_client, ovh_change)
     return 0
 
 

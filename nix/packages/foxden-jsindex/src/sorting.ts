@@ -78,13 +78,18 @@ const SORTING_METHODS: Record<string, SortMethod> = {
     },
 };
 
+// The listing context's sort links: sort_<method>_next/_icon, and the query that keeps the sort
+export interface SortContext extends RequestContext {
+    sortQuery: string;
+}
+
 const BASE_CTX: RequestContext = {};
 for (const name in SORTING_METHODS) {
     BASE_CTX[`sort_${name}_next`] = 'asc';
     BASE_CTX[`sort_${name}_icon`] = '';
 }
 
-function apply(r: NginxHTTPRequest, ctx: RequestContext, infos: FileInfo[]): void {
+function apply(r: NginxHTTPRequest, ctx: SortContext, infos: FileInfo[]): void {
     let sort = r.variables.arg_sort || DEFAULT_SORT;
     const isAscending = r.variables.arg_order !== 'desc';
 

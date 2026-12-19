@@ -83,7 +83,8 @@ def load_dns_json() -> dict[str, Any]:
         text=True,
     ).strip()
     with open(path) as f:
-        return json.load(f)
+        dns: dict[str, Any] = json.load(f)
+    return dns
 
 
 def nix_targets(dns: dict[str, Any], fqdns: list[str]) -> dict[str, set[str]]:

@@ -97,32 +97,51 @@ class Client:
 
     def find_service(self, name: str) -> dict[str, Any] | None:
         try:
-            return self.call("GET", "/service/search?" + urlencode({"name": name}))
+            found: dict[str, Any] = self.call(
+                "GET", "/service/search?" + urlencode({"name": name})
+            )
+            return found
         except ApiError as e:
             if e.status == 404:
                 return None
             raise
 
     def create_service(self, name: str) -> dict[str, Any]:
-        return self.call("POST", "/service", form={"name": name, "type": "vcl"})
+        created: dict[str, Any] = self.call(
+            "POST", "/service", form={"name": name, "type": "vcl"}
+        )
+        return created
 
     def versions(self, service: str) -> list[dict[str, Any]]:
-        return self.call("GET", f"/service/{q(service)}/version")
+        versions: list[dict[str, Any]] = self.call(
+            "GET", f"/service/{q(service)}/version"
+        )
+        return versions
 
     def _version(self, service: str, version: int) -> str:
         return f"/service/{q(service)}/version/{version}"
 
     def clone_version(self, service: str, version: int) -> int:
-        return self.call("PUT", self._version(service, version) + "/clone")["number"]
+        clone = self.call("PUT", self._version(service, version) + "/clone")
+        number: int = clone["number"]
+        return number
 
     def validate_version(self, service: str, version: int) -> dict[str, Any]:
-        return self.call("GET", self._version(service, version) + "/validate")
+        result: dict[str, Any] = self.call(
+            "GET", self._version(service, version) + "/validate"
+        )
+        return result
 
     def activate_version(self, service: str, version: int) -> None:
         self.call("PUT", self._version(service, version) + "/activate")
 
-    def list_entities(self, service: str, version: int, kind: str) -> list[dict]:
-        return self.call("GET", f"{self._version(service, version)}/{kind}")
+    def list_entities(
+        self, service: str, version: int, kind: str
+    ) -> list[dict[str, Any]]:
+        entities: list[dict[str, Any]] = self.call(
+            "GET", f"{self._version(service, version)}/{kind}"
+        )
+        return entities
 
     def create_entity(
         self, service: str, version: int, kind: str, fields: dict[str, Any]
@@ -139,7 +158,10 @@ class Client:
         self.call("DELETE", f"{self._version(service, version)}/{kind}/{q(name)}")
 
     def get_settings(self, service: str, version: int) -> dict[str, Any]:
-        return self.call("GET", self._version(service, version) + "/settings")
+        settings: dict[str, Any] = self.call(
+            "GET", self._version(service, version) + "/settings"
+        )
+        return settings
 
     def update_settings(
         self, service: str, version: int, settings: dict[str, Any]
@@ -203,10 +225,12 @@ class Client:
 
     # TLS subscriptions (JSON:API)
 
-    def list_tls_subscriptions(self) -> tuple[list[dict], list[dict]]:
+    def list_tls_subscriptions(
+        self,
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         """(subscriptions, included tls_authorizations)"""
-        subs: list[dict] = []
-        included: list[dict] = []
+        subs: list[dict[str, Any]] = []
+        included: list[dict[str, Any]] = []
         for page in range(1, 1000):
             got = self.call(
                 "GET",

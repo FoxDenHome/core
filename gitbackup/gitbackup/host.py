@@ -47,23 +47,23 @@ class GitHost(ABC):
     def _should_serialize(self, k: str) -> bool:
         return k[0] != "_"
 
-    def __getstate__(self) -> dict:
-        dict = {
+    def __getstate__(self) -> dict[str, object]:
+        state: dict[str, object] = {
             "__version": self.data_version(),
         }
 
         for k, v in self.__dict__.items():
             if not self._should_serialize(k):
                 continue
-            dict[k] = v
+            state[k] = v
 
-        return dict
+        return state
 
-    def __setstate__(self, dict: dict) -> None:
-        if dict["__version"] != self.data_version():
-            raise ValueError(f"Wrong version (expected={self.data_version()}, actual={dict['__version']})")
+    def __setstate__(self, state: dict[str, object]) -> None:
+        if state["__version"] != self.data_version():
+            raise ValueError(f"Wrong version (expected={self.data_version()}, actual={state['__version']})")
 
-        for k, v in dict.items():
+        for k, v in state.items():
             if not self._should_serialize(k):
                 continue
             setattr(self, k, v)
@@ -79,9 +79,9 @@ class GitHost(ABC):
     
     @staticmethod
     @abstractmethod
-    def name(*args) -> str:
+    def name(*args: object) -> str:
         pass
 
     @staticmethod
-    def data_version(*args) -> int:
+    def data_version(*args: object) -> int:
         return 3

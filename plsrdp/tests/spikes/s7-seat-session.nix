@@ -71,9 +71,6 @@ in
     def prop(sid, p):
         return server.succeed(f"loginctl show-session {sid} -p {p} --value").strip()
 
-    def fgconsole():
-        return int(server.succeed("fgconsole").strip())
-
     def kwin_log():
         uid = server.succeed("id -u bob").strip()
         return server.execute(f"journalctl -b _UID={uid} -o cat | grep -iE 'kwin|drm|output|egl' | tail -60")[1]
@@ -81,7 +78,7 @@ in
     try:
         with subtest("the greeter is on screen"):
             retry(lambda _: any(x["class"] == "greeter" for x in sessions(server)), timeout_seconds=120)
-            greeter_vt = fgconsole()
+            greeter_vt = fgconsole(server)
             server.sleep(5)
             server.screenshot("1-greeter")
 
@@ -95,7 +92,7 @@ in
             server.sleep(3)
             server.screenshot("1a-locker-started")
             server.log(f"locked hint: {prop(sid, 'LockedHint')}")
-            server.log(f"locked: active={prop(sid, 'Active')} vt={fgconsole()} (greeter was on {greeter_vt})")
+            server.log(f"locked: active={prop(sid, 'Active')} vt={fgconsole(server)} (greeter was on {greeter_vt})")
             server.sleep(3)
             server.screenshot("1b-locked")
             server.wait_until_succeeds("pgrep -u bob -f bin/plasmashell", timeout=180)
@@ -110,7 +107,7 @@ in
         with subtest("the guard takes the seat from the greeter, bob's password brings bob's session up"):
             server.succeed(f"systemd-run --unit=guard --property=Type=exec ${guard} bob {sid}")
             server.wait_until_succeeds("journalctl -b -u guard.service -o cat | grep -q 'holding VT'", timeout=30)
-            guard_vt = fgconsole()
+            guard_vt = fgconsole(server)
             assert prop(sid, "Active") == "no"
             server.succeed(f"loginctl unlock-session {sid}")
             server.wait_until_succeeds(f"loginctl show-session {sid} -p LockedHint --value | grep -qx no", timeout=30)
@@ -118,11 +115,11 @@ in
             server.screenshot("2-guard")
             server.send_key("ctrl-alt-f5")
             server.sleep(2)
-            assert fgconsole() == guard_vt
+            assert fgconsole(server) == guard_vt
             server.send_chars("bobpw\n")
             server.wait_until_succeeds("journalctl -b -u guard.service -o cat | grep -q 'handing the seat back'", timeout=30)
             retry(lambda _: prop(sid, "Active") == "yes", timeout_seconds=30)
-            assert fgconsole() == 5
+            assert fgconsole(server) == 5
             server.sleep(10)
             server.succeed("pgrep -u bob kwin_wayland")
             server.screenshot("3-bob-on-screen")

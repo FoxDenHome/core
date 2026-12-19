@@ -1,6 +1,7 @@
 from os import WNOHANG, getpid, waitpid
 from signal import SIGCHLD, SIGINT, SIGTERM, signal
 from threading import Event
+from types import FrameType
 
 _should_run = True
 _exit_event = Event()
@@ -17,11 +18,11 @@ def safe_sleep(seconds: float) -> None:
 def should_run() -> bool:
     return _should_run
 
-def _sighdlr(*args):
+def _sighdlr(signum: int, frame: FrameType | None) -> None:
     print("Caught signal, stopping...", flush=True)
     stop()
 
-def _sigchld(*args):
+def _sigchld(signum: int, frame: FrameType | None) -> None:
     waitpid(-1, WNOHANG)
 
 def register_signals() -> None:

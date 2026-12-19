@@ -1,3 +1,5 @@
+from typing import Any
+
 import esphome.codegen as cg
 import esphome.config_validation as cv
 from esphome.components import ble_client
@@ -26,7 +28,7 @@ TELINK_CHILD_SCHEMA = cv.Schema({
     cv.GenerateID(CONF_TELINK_ID): cv.use_id(Telink),
 })
 
-async def to_code(config):
+async def to_code(config: dict[str, Any]) -> None:
     var = cg.new_Pvariable(config[CONF_ID])
     await cg.register_component(var, config)
     await ble_client.register_ble_node(var, config)

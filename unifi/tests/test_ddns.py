@@ -22,7 +22,8 @@ class TestPlan(unittest.TestCase):
     def test_no_keys_leaves_alone(self) -> None:
         client = FakeClient()
         client.add(ddns.RESOURCE, entry("wan.foxden.network", "OLD"))
-        for keys in (None, {}):
+        no_keys: tuple[dict[str, str] | None, ...] = (None, {})
+        for keys in no_keys:
             p = ddns.plan(client, keys)
             self.assertEqual(p.changes, [])
             self.assertEqual(len(p.warnings), 1)

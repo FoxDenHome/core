@@ -75,7 +75,7 @@ class TestPlan(unittest.TestCase):
             {"ipv4": "10.2.0.5", "mac": "AA:00:00:00:00:01", "name": "known"},
             {"ipv4": "10.2.0.9", "mac": "AA:00:00:00:00:04", "name": "new"},
         ]
-        result = clients.plan(client, leases)  # type: ignore[arg-type]
+        result = clients.plan(client, leases)
         result.changes.sort(key=clients.sort_key)
         self.assertEqual(
             [(c.action, c.key) for c in result.changes],
@@ -86,13 +86,13 @@ class TestPlan(unittest.TestCase):
             ],
         )
         for change in result.changes:
-            clients.apply(client, change)  # type: ignore[arg-type]
+            clients.apply(client, change)
         users = {u["mac"]: u for u in client.classic_store["rest/user"]}
         self.assertFalse(users["aa:00:00:00:00:02"]["use_fixedip"])
         self.assertFalse(users["aa:00:00:00:00:02"]["local_dns_record_enabled"])
         self.assertEqual(users["aa:00:00:00:00:01"]["oui"], "Acme")
         self.assertEqual(users["aa:00:00:00:00:04"]["fixed_ip"], "10.2.0.9")
-        self.assertEqual(clients.plan(client, leases).changes, [])  # type: ignore[arg-type]
+        self.assertEqual(clients.plan(client, leases).changes, [])
 
 
 if __name__ == "__main__":

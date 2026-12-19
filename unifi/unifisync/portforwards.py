@@ -10,7 +10,7 @@ counterpart. Every port forward nix doesn't declare is deleted.
 from typing import Any
 
 from . import sync
-from .api import Client
+from .api import Console
 
 KIND = "port forward"
 RESOURCE = "rest/portforward"
@@ -71,7 +71,7 @@ def desired(
     return out, warnings
 
 
-def plan(client: Client, raw_rules: list[dict[str, Any]]) -> sync.Plan:
+def plan(client: Console, raw_rules: list[dict[str, Any]]) -> sync.Plan:
     wanted, warnings = desired(raw_rules)
     live: dict[str, tuple[str, dict[str, Any]]] = {}
     for forward in client.classic("GET", RESOURCE):
@@ -82,7 +82,7 @@ def plan(client: Client, raw_rules: list[dict[str, Any]]) -> sync.Plan:
     return sync.Plan(sync.reconcile(KIND, wanted, live, set(live)), warnings)
 
 
-def apply(client: Client, change: sync.Change) -> None:
+def apply(client: Console, change: sync.Change) -> None:
     assert change.body is not None
     if change.action == sync.CREATE:
         client.classic("POST", RESOURCE, change.body)

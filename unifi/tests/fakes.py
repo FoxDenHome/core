@@ -19,7 +19,8 @@ class FakeClient:
         entity = copy.deepcopy(entity)
         entity.setdefault("_id", str(uuid.uuid4()))
         self.classic_store.setdefault(endpoint, []).append(entity)
-        return entity["_id"]
+        entity_id: str = entity["_id"]
+        return entity_id
 
     def rows(self, endpoint: str) -> list[dict[str, Any]]:
         return copy.deepcopy(self.classic_store.get(endpoint, []))
@@ -49,7 +50,9 @@ class FakeClient:
         rows = self.classic_store.get("/".join(parts[:-1]), [])
         row = next(r for r in rows if r["_id"] == parts[-1])
         if method == "PUT":
-            keep = {k: row[k] for k in ("index", "predefined") if k in row}
+            keep: dict[str, Any] = {
+                k: row[k] for k in ("index", "predefined") if k in row
+            }
             row.clear()
             row.update({**copy.deepcopy(body), **keep, "_id": parts[-1]})
         elif method == "DELETE":

@@ -11,7 +11,7 @@ its hostname: the console's clock must not wait on DNS.
 from typing import Any
 
 from . import sync
-from .api import Client
+from .api import Console
 
 KIND = "ntp setting"
 KEY = "ntp"
@@ -29,7 +29,7 @@ def desired() -> dict[str, Any]:
     }
 
 
-def plan(client: Client) -> sync.Plan:
+def plan(client: Console) -> sync.Plan:
     p = sync.Plan()
     wanted = desired()
     live = next(
@@ -54,7 +54,7 @@ def plan(client: Client) -> sync.Plan:
     return p
 
 
-def apply(client: Client, change: sync.Change) -> None:
+def apply(client: Console, change: sync.Change) -> None:
     assert change.body is not None
     body = {k: v for k, v in change.body.items() if k not in ("_id", "site_id")}
     body["key"] = KEY

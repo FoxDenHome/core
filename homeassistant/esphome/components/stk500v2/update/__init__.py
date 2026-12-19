@@ -29,6 +29,7 @@ to be flashed some other way, over USB say.
 
 import zlib
 from pathlib import Path
+from typing import Any
 
 import esphome.codegen as cg
 import esphome.config_validation as cv
@@ -93,7 +94,7 @@ def read_image(path: Path) -> bytes:
     return path.read_bytes()
 
 
-def validate_firmware(value):
+def validate_firmware(value: Any) -> Path:
     path = cv.file_(value)
     try:
         image = read_image(path)
@@ -136,7 +137,7 @@ FINAL_VALIDATE_SCHEMA = uart.final_validate_device_schema(
 )
 
 
-async def to_code(config):
+async def to_code(config: dict[str, Any]) -> None:
     var = await update.new_update(config)
     await cg.register_component(var, config)
     await uart.register_uart_device(var, config)

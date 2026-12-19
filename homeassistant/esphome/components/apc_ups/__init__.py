@@ -1,13 +1,15 @@
 """apc_ups: an APC UPS on the USB host port (HID Power Device), with an SNMP agent that
 answers like an APC Network Management Card."""
 
+from typing import Any
+
 import esphome.codegen as cg
 import esphome.config_validation as cv
 from esphome.components import usb_host
 from esphome.const import CONF_ID, CONF_PORT, CONF_UPDATE_INTERVAL
 from esphome.core import CORE
 
-CODEOWNERS = []
+CODEOWNERS: list[str] = []
 DEPENDENCIES = ["usb_host"]
 MULTI_CONF = True
 
@@ -29,14 +31,15 @@ ApcUps = apc_ups_ns.class_("ApcUps", usb_host.USBClient)
 SnmpAgent = apc_ups_ns.class_("SnmpAgent", cg.Component)
 
 
-def _trap_target(value):
+def _trap_target(value: Any) -> dict[str, Any]:
     # "host" or "host:port", or {host:, port:}
     if isinstance(value, str):
         host, _, port = value.partition(":")
         value = {CONF_HOST: host}
         if port:
             value[CONF_PORT] = port
-    return TRAP_TARGET_SCHEMA(value)
+    target: dict[str, Any] = TRAP_TARGET_SCHEMA(value)
+    return target
 
 
 TRAP_TARGET_SCHEMA = cv.Schema(
@@ -77,10 +80,13 @@ APC_UPS_CHILD_SCHEMA = cv.Schema(
 )
 
 
-async def to_code(config):
+async def to_code(config: dict[str, Any]) -> None:
     var = await usb_host.register_usb_client(config)
     cg.add(var.set_update_interval(config[CONF_UPDATE_INTERVAL].total_milliseconds))
-    cg.add(var.set_name(CORE.friendly_name or CORE.name))
+    name = CORE.friendly_name or CORE.name
+    # esphome: name is required, so CORE.name is set by the time to_code runs
+    assert name is not None
+    cg.add(var.set_name(name))
 
     if snmp := config.get(CONF_SNMP):
         agent = cg.new_Pvariable(snmp[CONF_ID])

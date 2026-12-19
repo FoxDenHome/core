@@ -1,3 +1,5 @@
+from typing import Any
+
 import esphome.codegen as cg
 from esphome.components import sensor
 from esphome.const import (
@@ -17,7 +19,7 @@ CONFIG_SCHEMA = sensor.sensor_schema(
     state_class=STATE_CLASS_MEASUREMENT,
 ).extend(UPLIFT_CHILD_SCHEMA)
 
-async def to_code(config):
+async def to_code(config: dict[str, Any]) -> None:
     parent = await cg.get_variable(config[CONF_UPLIFT_ID])
     var = await sensor.new_sensor(config)
     cg.add(parent.set_height_sensor(var))

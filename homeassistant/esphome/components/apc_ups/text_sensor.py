@@ -1,3 +1,5 @@
+from typing import Any
+
 import esphome.codegen as cg
 import esphome.config_validation as cv
 from esphome.components import text_sensor
@@ -8,7 +10,7 @@ from . import APC_UPS_CHILD_SCHEMA, CONF_APC_UPS_ID, apc_ups_ns
 DEPENDENCIES = ["apc_ups"]
 
 
-def _diagnostic(icon):
+def _diagnostic(icon: str) -> cv.Schema:
     return text_sensor.text_sensor_schema(entity_category=ENTITY_CATEGORY_DIAGNOSTIC, icon=icon)
 
 
@@ -29,7 +31,7 @@ CONFIG_SCHEMA = APC_UPS_CHILD_SCHEMA.extend(
 )
 
 
-async def to_code(config):
+async def to_code(config: dict[str, Any]) -> None:
     hub = await cg.get_variable(config[CONF_APC_UPS_ID])
     for key, (kind, _) in TEXT_SENSORS.items():
         if conf := config.get(key):

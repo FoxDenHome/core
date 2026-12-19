@@ -87,4 +87,5 @@ class Client:
         res = self.call(
             "dns/get-dynamic-url", {"domain-name": zone, "record-id": record_id}
         )
-        return res["url"]
+        url: str = res["url"]
+        return url

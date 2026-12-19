@@ -1,3 +1,5 @@
+from typing import Any
+
 import esphome.codegen as cg
 import esphome.config_validation as cv
 from esphome.components import light
@@ -18,7 +20,7 @@ CONFIG_SCHEMA = light.light_schema(
     cv.Optional(CONF_DEFAULT_TRANSITION_LENGTH, default="0s"): cv.positive_time_period_milliseconds,
 }).extend(STREAMDECK_CHILD_SCHEMA)
 
-async def to_code(config):
+async def to_code(config: dict[str, Any]) -> None:
     parent = await cg.get_variable(config[CONF_STREAMDECK_ID])
     var = cg.new_Pvariable(config[CONF_OUTPUT_ID])
     await light.register_light(var, config)

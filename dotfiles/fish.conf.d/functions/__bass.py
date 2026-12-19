@@ -30,6 +30,7 @@ IGNORED = [
 ]
 
 def ignored(name):
+    # type: (str) -> bool
     if name == 'PWD':  # this is read only, but has special handling
         return False
     # ignore other read only variables
@@ -42,16 +43,20 @@ def ignored(name):
     return False
 
 def escape(string):
+    # type: (str) -> str
     # use json.dumps to reliably escape quotes and backslashes
     return json.dumps(string).replace(r'$', r'\$')
 
 def escape_identifier(word):
+    # type: (str) -> str
     return escape(word.replace('?', '\\?'))
 
 def comment(string):
+    # type: (str) -> str
     return '\n'.join(['# ' + line for line in string.split('\n')])
 
 def gen_script():
+    # type: () -> str
     # Use the following instead of /usr/bin/env to read environment so we can
     # deal with multi-line environment variables (and other odd cases).
     env_reader = "%s -c 'import os,json; print(json.dumps({k:v for k,v in os.environ.items()}))'" % (sys.executable)

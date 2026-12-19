@@ -58,13 +58,13 @@ class TestPlan(unittest.TestCase):
             },
         ]
         rules = [dnat(22, "tcp", "10.2.11.13")]
-        result = portforwards.plan(client, rules)  # type: ignore[arg-type]
+        result = portforwards.plan(client, rules)
         self.assertEqual(
             sorted(c.action for c in result.changes), [sync.CREATE, sync.DELETE]
         )
         for change in result.changes:
-            portforwards.apply(client, change)  # type: ignore[arg-type]
-        self.assertEqual(portforwards.plan(client, rules).changes, [])  # type: ignore[arg-type]
+            portforwards.apply(client, change)
+        self.assertEqual(portforwards.plan(client, rules).changes, [])
 
 
 if __name__ == "__main__":

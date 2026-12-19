@@ -2,6 +2,7 @@
 
 import gzip
 from pathlib import Path
+from typing import Any, TypedDict
 
 import esphome.codegen as cg
 import esphome.config_validation as cv
@@ -12,7 +13,7 @@ from esphome.components.web_server_base import CONF_WEB_SERVER_BASE_ID
 from esphome.const import CONF_ID, CONF_SAMPLE_RATE
 from esphome.core import EsphomeError
 
-CODEOWNERS = []
+CODEOWNERS: list[str] = []
 DEPENDENCIES = ["esp32", "network"]
 AUTO_LOAD = ["web_server_base", "sensor"]
 
@@ -43,7 +44,7 @@ UNIT_PCT = "%"
 UNIT_DEG = "°"
 
 
-def _volt(icon="mdi:sine-wave"):
+def _volt(icon: str = "mdi:sine-wave") -> cv.Schema:
     return sensor.sensor_schema(
         unit_of_measurement=UNIT_V,
         icon=icon,
@@ -53,8 +54,17 @@ def _volt(icon="mdi:sine-wave"):
     )
 
 
-def _ratio(unit, icon, decimals=3):
-    kwargs = {"icon": icon, "accuracy_decimals": decimals, "state_class": "measurement"}
+class _SensorSchemaArgs(TypedDict, total=False):
+    """The keyword arguments of sensor.sensor_schema() that _ratio passes."""
+
+    icon: str
+    accuracy_decimals: int
+    state_class: str
+    unit_of_measurement: str
+
+
+def _ratio(unit: str | None, icon: str, decimals: int = 3) -> cv.Schema:
+    kwargs: _SensorSchemaArgs = {"icon": icon, "accuracy_decimals": decimals, "state_class": "measurement"}
     if unit is not None:
         kwargs["unit_of_measurement"] = unit
     return sensor.sensor_schema(**kwargs)
@@ -89,11 +99,11 @@ SENSORS = {
 }
 
 
-def _power_of_two(value):
-    value = cv.int_range(min=4096, max=262144)(value)
-    if value & (value - 1):
+def _power_of_two(value: Any) -> int:
+    number: int = cv.int_range(min=4096, max=262144)(value)
+    if number & (number - 1):
         raise EsphomeError("ring_size must be a power of two")
-    return value
+    return number
 
 
 CONFIG_SCHEMA = cv.Schema(
@@ -150,7 +160,7 @@ def _page_bytes() -> bytes:
     return gzip.compress(html, compresslevel=9, mtime=0)
 
 
-async def to_code(config):
+async def to_code(config: dict[str, Any]) -> None:
     include_builtin_idf_component("esp_driver_i2s")
 
     base = await cg.get_variable(config[CONF_WEB_SERVER_BASE_ID])

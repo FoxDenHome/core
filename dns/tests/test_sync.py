@@ -2,11 +2,14 @@ import unittest
 from typing import Any
 
 from dnssync.cloudns import sync
+from dnssync.cloudns.api import Client
 from dnssync.cloudns.desired import DynamicRecord, Zone
 from dnssync.cloudns.records import LiveRecord, Record
 
 
-def live(id: str, type: str, host: str, value: str, ttl: int = 3600, **extra: Any):
+def live(
+    id: str, type: str, host: str, value: str, ttl: int = 3600, **extra: Any
+) -> LiveRecord:
     raw = {"id": id, "type": type, "host": host, "record": value, "ttl": str(ttl)}
     raw.update({k: str(v) for k, v in extra.items()})
     return LiveRecord.from_api(raw)
@@ -108,7 +111,9 @@ class TestNewDynamic(unittest.TestCase):
     def zone(self) -> Zone:
         zone = make_zone()
         zone.dynamic.append(
-            DynamicRecord(Record.make("A", "wan", "127.0.0.1", 300), "wan.foxden.network")
+            DynamicRecord(
+                Record.make("A", "wan", "127.0.0.1", 300), "wan.foxden.network"
+            )
         )
         return zone
 
@@ -153,9 +158,13 @@ class TestApplyOrder(unittest.TestCase):
         )
 
 
-class FakeClient:
+class FakeClient(Client):
     def __init__(self) -> None:
+        super().__init__("", "")
         self.calls: list[tuple[str, ...]] = []
+
+    def call(self, endpoint: str, params: dict[str, Any] | None = None) -> Any:
+        raise AssertionError(f"unexpected ClouDNS call {endpoint}")
 
     def dynamic_url(self, zone: str, record_id: str) -> str:
         self.calls.append((zone, record_id))
@@ -172,7 +181,7 @@ class TestDynamicKeys(unittest.TestCase):
         )
         client = FakeClient()
         keys = sync.dynamic_keys(
-            client,  # type: ignore[arg-type]
+            client,
             {zone.name: zone},
             {zone.name: in_sync()},
         )

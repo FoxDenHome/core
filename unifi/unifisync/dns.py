@@ -25,7 +25,7 @@ Every static DNS record nix doesn't declare is deleted.
 from typing import Any
 
 from . import sync, vpn
-from .api import Client
+from .api import Console
 
 KIND = "dns"
 RESOURCE = "static-dns"
@@ -218,7 +218,7 @@ def _family_leaks(dns: dict[str, Any], wanted: dict[str, dict[str, Any]]) -> lis
     return out
 
 
-def plan(client: Client, dns: dict[str, Any]) -> sync.Plan:
+def plan(client: Console, dns: dict[str, Any]) -> sync.Plan:
     wanted, warnings = desired(dns)
     live: dict[str, tuple[str, dict[str, Any]]] = {}
     for record in client.v2("GET", RESOURCE) or []:
@@ -234,7 +234,7 @@ def plan(client: Client, dns: dict[str, Any]) -> sync.Plan:
     return result
 
 
-def apply(client: Client, change: sync.Change) -> None:
+def apply(client: Console, change: sync.Change) -> None:
     if change.action == sync.CREATE:
         assert change.body is not None
         client.v2("POST", RESOURCE, change.body)

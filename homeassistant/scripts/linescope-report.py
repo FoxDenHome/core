@@ -13,10 +13,15 @@ import json
 import re
 import subprocess
 import sys
+from collections.abc import Callable, Iterable
 from pathlib import Path
+from typing import TypedDict, TypeVar
 
 import numpy as np
+from numpy.typing import NDArray
 from PIL import Image, ImageDraw, ImageFont
+
+FloatArray = NDArray[np.float64]
 
 # Thresholds roughly after IEEE 1159: sag/swell at 90 %/110 % of nominal
 # cycle RMS, interruption below 10 %. A "transient" is any sample that
@@ -27,7 +32,41 @@ TRANSIENT_V = 15.0
 FREQ_DEV_HZ = 0.5
 
 
-def read_tags(path):
+class Meta(TypedDict):
+    """What the FLAC's comment tag says about the capture."""
+
+    gain_a: float
+    gain_b: float
+    invert_b: bool
+    trigger: float | None
+
+
+class Event(TypedDict):
+    kind: str  # interruption, sag, swell, transient or frequency
+    line: str  # L1 or L2
+    start: float
+    duration: float
+    value: float
+    unit: str  # V or Hz
+
+
+class Analysis(TypedDict):
+    rms_t: FloatArray
+    rms: FloatArray
+    freq_t: FloatArray
+    freq: FloatArray
+    dev_t: FloatArray
+    dev: FloatArray
+    events: list[Event]
+    focus: float
+    peak: float
+    period: int
+
+
+_Default = TypeVar("_Default", float, None)
+
+
+def read_tags(path: Path) -> dict[str, str]:
     out = subprocess.run(
         ["ffprobe", "-v", "error", "-show_entries", "format_tags", "-of", "json", str(path)],
         capture_output=True, check=True, text=True,
@@ -35,7 +74,7 @@ def read_tags(path):
     return {k.lower(): v for k, v in json.loads(out).get("format", {}).get("tags", {}).items()}
 
 
-def read_samples(path):
+def read_samples(path: Path) -> FloatArray:
     out = subprocess.run(
         ["ffmpeg", "-nostdin", "-loglevel", "error", "-i", str(path), "-f", "s32le", "-ac", "2", "-ar", "48000", "-"],
         capture_output=True, check=True,
@@ -43,9 +82,9 @@ def read_samples(path):
     return np.frombuffer(out, "<i4").reshape(-1, 2).astype(np.float64) / 2**31
 
 
-def parse_comment(comment):
+def parse_comment(comment: str) -> Meta:
     # "... L1 (left) gain 318.0000 V, L2 (right) gain 324.0000 V, L2 not inverted. ... Trigger at 8.000 s."
-    def num(pattern, default):
+    def num(pattern: str, default: _Default) -> float | _Default:
         m = re.search(pattern, comment)
         return float(m.group(1)) if m else default
     return {
@@ -56,13 +95,13 @@ def parse_comment(comment):
     }
 
 
-def zero_crossings(a):
+def zero_crossings(a: FloatArray) -> FloatArray:
     """Interpolated rising zero crossings (sample positions)."""
     i = np.where((a[:-1] < 0) & (a[1:] >= 0))[0]
     return i + a[i] / (a[i] - a[i + 1])
 
 
-def analyze(x, fs, nominal, trigger):
+def analyze(x: FloatArray, fs: float, nominal: float, trigger: float | None) -> Analysis:
     n = len(x)
     cyc = int(round(fs / 60))  # noqa: RUF046 (fs may be a numpy float)
     # Cycle RMS every half cycle (the IEEE 1159 "Urms(1/2)" style), per channel
@@ -93,9 +132,9 @@ def analyze(x, fs, nominal, trigger):
     dev = d[: m * b].reshape(m, b, 2).max(axis=1)
     dev_t = (np.arange(m) * b + b / 2 + p) / fs
 
-    events = []
+    events: list[Event] = []
 
-    def runs(mask, t):
+    def runs(mask: NDArray[np.bool_], t: FloatArray) -> list[tuple[float, float]]:
         """(start, end) times of consecutive True runs."""
         if not mask.any():
             return []
@@ -163,14 +202,14 @@ TRIGGER = "#8a8984"
 GHOST = "#3d3d3a"  # previous cycle behind the waveform zoom
 
 
-def font(size):
+def font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
     try:
         return ImageFont.load_default(size=size)
     except TypeError:  # Pillow without FreeType
         return ImageFont.load_default()
 
 
-def nice_ticks(lo, hi, target=5):
+def nice_ticks(lo: float, hi: float, target: float = 5) -> list[float]:
     span = hi - lo
     if span <= 0:
         return [lo]
@@ -181,7 +220,7 @@ def nice_ticks(lo, hi, target=5):
     return [float(v) for v in np.arange(first, hi + step * 1e-6, step)]
 
 
-def fmt(v):
+def fmt(v: float) -> str:
     v = v + 0.0  # no "-0"
     if abs(v) < 1e-9:
         return "0"
@@ -189,9 +228,17 @@ def fmt(v):
 
 
 class Panel:
-    def __init__(self, draw, box, xlim, ylim, title, unit):
+    def __init__(
+        self,
+        draw: ImageDraw.ImageDraw,
+        box: tuple[float, float, float, float],
+        xlim: tuple[float, float],
+        ylim: tuple[float, float],
+        title: str,
+        unit: str,
+    ) -> None:
         self.d, self.box, self.xlim, self.ylim = draw, box, xlim, ylim
-        self.labels = []
+        self.labels: list[float] = []
         x0, y0, x1, y1 = box
         f, fs = font(17), font(14)
         draw.text((x0, y0 - 26), title, fill=TEXT, font=f)
@@ -202,22 +249,22 @@ class Panel:
         draw.text((x0 - 8, y0 - 26), unit, fill=MUTED, font=fs, anchor="ra")
         draw.line((x0, y1, x1, y1), fill=AXIS, width=1)
 
-    def x(self, t):
+    def x(self, t: float) -> float:
         x0, _, x1, _ = self.box
         return x0 + (t - self.xlim[0]) / (self.xlim[1] - self.xlim[0]) * (x1 - x0)
 
-    def y(self, v):
+    def y(self, v: float) -> float:
         _, y0, _, y1 = self.box
         return y1 - (v - self.ylim[0]) / (self.ylim[1] - self.ylim[0]) * (y1 - y0)
 
-    def xticks(self, ticks, label):
+    def xticks(self, ticks: Iterable[float], label: Callable[[float], str]) -> None:
         _, _, _, y1 = self.box
         fs = font(14)
         for t in ticks:
             self.d.line((self.x(t), y1, self.x(t), y1 + 4), fill=AXIS)
             self.d.text((self.x(t), y1 + 7), label(t), fill=TEXT2, font=fs, anchor="ma")
 
-    def vline(self, t, color, width=1, dash=None):
+    def vline(self, t: float, color: str, width: int = 1, dash: int | None = None) -> None:
         _, y0, _, y1 = self.box
         x = self.x(t)
         if dash:
@@ -226,13 +273,13 @@ class Panel:
         else:
             self.d.line((x, y0, x, y1), fill=color, width=width)
 
-    def hline(self, v, color, dash=6):
+    def hline(self, v: float, color: str, dash: int = 6) -> None:
         x0, _, x1, _ = self.box
         y = self.y(v)
         for x in range(int(x0), int(x1), dash * 2):
             self.d.line((x, y, min(x + dash, x1), y), fill=color, width=1)
 
-    def line(self, t, v, color, width=2):
+    def line(self, t: FloatArray, v: FloatArray, color: str, width: int = 2) -> None:
         if len(t) < 2:
             return
         x0, y0, x1, y1 = self.box
@@ -253,7 +300,7 @@ class Panel:
             pts = np.column_stack([xs, ys])
         self.d.line([tuple(p) for p in pts], fill=color, width=width, joint="curve")
 
-    def label_end(self, t, v, text, color):
+    def label_end(self, t: float, v: float, text: str, color: str) -> None:
         """Direct label at the right end of a line, in text ink with a colored key."""
         x1 = self.box[2]
         y = self.y(v)
@@ -265,7 +312,7 @@ class Panel:
         self.d.text((x1 + 22, y), text, fill=TEXT, font=font(14), anchor="lm")
 
 
-def span(values, center, min_half):
+def span(values: FloatArray, center: float | None, min_half: float) -> tuple[float, float]:
     """Y range centered-ish on the data, never tighter than +-min_half so noise isn't blown up."""
     lo, hi = float(np.nanmin(values)), float(np.nanmax(values))
     mid = center if center is not None else (lo + hi) / 2
@@ -273,7 +320,9 @@ def span(values, center, min_half):
     return mid - half, mid + half
 
 
-def render(path_png, x, fs, a, meta, title, subtitle, nominal):
+def render(
+    path_png: Path, x: FloatArray, fs: float, a: Analysis, meta: Meta, title: str, subtitle: str, nominal: float
+) -> None:
     W, H = 1400, 1180
     img = Image.new("RGB", (W, H), SURFACE)
     d = ImageDraw.Draw(img)
@@ -298,13 +347,13 @@ def render(path_png, x, fs, a, meta, title, subtitle, nominal):
         d.text((lx - 52, 40), "zoom", fill=TEXT2, font=font(14), anchor="lm")
 
     xt = nice_ticks(0, dur, 10)
-    rel = (lambda t: f"{t - trig:+.0f}s" if abs(t - trig) > 1e-6 else "0") if trig is not None else (lambda t: f"{t:.0f}s")
+    rel: Callable[[float], str] = (lambda t: f"{t - trig:+.0f}s" if abs(t - trig) > 1e-6 else "0") if trig is not None else (lambda t: f"{t:.0f}s")
     if trig is not None:
         xt = sorted({trig + k for k in range(int(-trig) - 1, int(dur - trig) + 2) if 0 <= trig + k <= dur})
 
-    at = (lambda t: f"{t - trig:+.2f} s") if trig is not None else (lambda t: f"{t:.2f} s")
+    at: Callable[[float], str] = (lambda t: f"{t - trig:+.2f} s") if trig is not None else (lambda t: f"{t:.2f} s")
 
-    def common(p):
+    def common(p: Panel) -> None:
         p.xticks(xt, rel)
         if trig is not None:
             p.vline(trig, TRIGGER, 2)
@@ -362,7 +411,7 @@ def render(path_png, x, fs, a, meta, title, subtitle, nominal):
     img.save(path_png, optimize=True)
 
 
-def describe(e):
+def describe(e: Event) -> str:
     what = {"interruption": "Interruption", "sag": "Sag", "swell": "Swell", "transient": "Transient",
             "frequency": "Frequency excursion"}[e["kind"]]
     if e["kind"] == "transient":
@@ -375,7 +424,7 @@ def describe(e):
     return f"{what} on {e['line']}: {val}, {dur}"
 
 
-def main():
+def main() -> None:
     flac = Path(sys.argv[1])
     nominal = float(sys.argv[2]) if len(sys.argv) > 2 else 120.0
     tags = read_tags(flac)
@@ -387,10 +436,10 @@ def main():
 
     trig = meta["trigger"]
     a = analyze(x, fs, nominal, trig)
-    rel = (lambda t: f"{t - trig:+.2f} s") if trig is not None else (lambda t: f"{t:.2f} s")
+    rel: Callable[[float], str] = (lambda t: f"{t - trig:+.2f} s") if trig is not None else (lambda t: f"{t:.2f} s")
 
-    reason = re.search(r"\((.+)\)\s*$", tags.get("title", ""))
-    reason = reason.group(1) if reason else "manual"
+    found = re.search(r"\((.+)\)\s*$", tags.get("title", ""))
+    reason = found.group(1) if found else "manual"
     title = f"Line scope: {reason}"
     stats = (f"L1 {a['rms'][:, 0].min():.1f}-{a['rms'][:, 0].max():.1f} V, "
              f"L2 {a['rms'][:, 1].min():.1f}-{a['rms'][:, 1].max():.1f} V, "

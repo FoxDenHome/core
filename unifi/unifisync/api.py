@@ -25,7 +25,7 @@ import http.client
 import json
 import ssl
 from os import environ
-from typing import Any
+from typing import Any, Protocol
 
 CLASSIC = "/proxy/network/api/s"
 CLASSIC_V2 = "/proxy/network/v2/api/site"
@@ -58,6 +58,14 @@ class _PinnedConnection(http.client.HTTPSConnection):
         if hashlib.sha256(cert).digest() != self.pin:
             self.close()
             raise ApiError(f"{self.host} certificate does not match UNIFI_CERT_SHA256")
+
+
+class Console(Protocol):
+    """The console's APIs the sections use: Client, or a fake in the tests"""
+
+    def classic(self, method: str, endpoint: str, body: Any = None) -> list[Any]: ...
+
+    def v2(self, method: str, endpoint: str, body: Any = None) -> Any: ...
 
 
 class Client:
@@ -193,7 +201,8 @@ class Client:
         meta = (res or {}).get("meta", {})
         if meta.get("rc", "ok") != "ok":
             raise ApiError(f"{method} {endpoint}: {meta.get('msg') or meta}")
-        return (res or {}).get("data", [])
+        data: list[Any] = (res or {}).get("data", [])
+        return data
 
     def v2(self, method: str, endpoint: str, body: Any = None) -> Any:
         """<method> /v2/api/site/<site>/<endpoint>, plain JSON without the

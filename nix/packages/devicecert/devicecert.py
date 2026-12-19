@@ -20,6 +20,7 @@ for a while longer, or that already matches the one in <cert dir>.
 
 import base64
 import hashlib
+import http.client
 import http.cookiejar
 import json
 import os
@@ -186,7 +187,8 @@ def eaton(fqdn: str, lego_dir: Path) -> None:
         )
         try:
             with urllib.request.urlopen(req, context=ctx, timeout=60) as res:
-                return res.read()
+                data: bytes = res.read()
+                return data
         except urllib.error.HTTPError as e:
             raise CardError(f"{method} {path}: {e.code} {e.read()[:2000]!r}") from e
 
@@ -284,8 +286,10 @@ class CyberPower:
             ("Accept", "text/html,application/xhtml+xml,*/*;q=0.8"),
         ]
 
-    def get(self, path: str):
-        return self.opener.open(self.base + path, timeout=30)
+    def get(self, path: str) -> http.client.HTTPResponse:
+        # Typeshed types open() as Any; for an https URL it is an HTTPResponse
+        res: http.client.HTTPResponse = self.opener.open(self.base + path, timeout=30)
+        return res
 
     def login(self, username: str, password: str) -> None:
         # The login form encrypts its fields to the card's X25519 key, with

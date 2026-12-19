@@ -31,7 +31,7 @@ class GitHubBackup(GitHost):
     _orgs: list[str]
     _client: Github
 
-    repos: dict[str, list[Repository.Repository]]
+    repos: dict[str, list[GitHubRepoHolder]]
 
     def __init__(self) -> None:
         super().__init__()
@@ -44,7 +44,7 @@ class GitHubBackup(GitHost):
         self._client = Github(self._token)
     
     @staticmethod
-    def _get_holders(ctx: AuthenticatedUser.AuthenticatedUser | NamedUser.NamedUser | Organization.Organization, repos: PaginatedList.PaginatedList) -> list[Repository.Repository]:
+    def _get_holders(ctx: AuthenticatedUser.AuthenticatedUser | NamedUser.NamedUser | Organization.Organization, repos: PaginatedList.PaginatedList[Repository.Repository]) -> list[GitHubRepoHolder]:
         return [GitHubRepoHolder(
             repo=repo.name,
             login=ctx.login,
@@ -101,7 +101,7 @@ class GitHubBackup(GitHost):
 
         return did_refresh
 
-    def pull(self, force: bool = False):
+    def pull(self, force: bool = False) -> bool:
         did_pull = False
         for repo in chain(*self.repos.values()):
             if not should_run():
@@ -129,5 +129,6 @@ class GitHubBackup(GitHost):
         print(f"- REPO {holder.login}/{holder.repo}", flush=True)
         return success
 
-    def name(*args) -> str:
+    @staticmethod
+    def name(*args: object) -> str:
         return "github"

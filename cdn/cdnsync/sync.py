@@ -93,7 +93,9 @@ def diff_settings(want: dict[str, Any], have: dict[str, Any]) -> list[Change]:
     return []
 
 
-def diff_items(dictionary: str, want: dict[str, str], have: dict[str, str]):
+def diff_items(
+    dictionary: str, want: dict[str, str], have: dict[str, str]
+) -> list[Change]:
     what = f"item {dictionary}"
     changes: list[Change] = []
     for key, value in sorted(want.items()):

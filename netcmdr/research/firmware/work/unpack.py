@@ -4,8 +4,10 @@ import os
 import struct
 
 
-def u32(d,o): return struct.unpack_from('<I',d,o)[0]
-def parse(path,outdir):
+def u32(d: bytes, o: int) -> int:
+    v: int = struct.unpack_from('<I',d,o)[0]
+    return v
+def parse(path: str, outdir: str) -> None:
     with open(path,'rb') as fh:
         d=fh.read()
     o=0

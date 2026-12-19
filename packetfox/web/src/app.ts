@@ -230,7 +230,7 @@ interface ApiOptions {
 }
 
 async function api<T>(path: string, opts: ApiOptions = {}): Promise<T> {
-  const headers: Record<string, string> = { "X-PacketFox": "1", ...(opts.headers || {}) };
+  const headers: Record<string, string> = { "X-PacketFox": "1", ...opts.headers };
   const init: RequestInit = { method: opts.method, headers };
   if (opts.json !== undefined) {
     init.method = init.method || "POST";

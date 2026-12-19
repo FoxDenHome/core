@@ -50,7 +50,8 @@ class Zone:
 
 
 def load_dns_json() -> dict[str, Any]:
-    return nix.load_json("dns.json")
+    dns: dict[str, Any] = nix.load_json("dns.json")
+    return dns
 
 
 def load_dkim() -> dict[str, str]:

@@ -12,7 +12,7 @@ from ipaddress import ip_address, ip_interface, ip_network
 from typing import Any
 
 from . import sync, zones
-from .api import Client
+from .api import Console
 
 KIND = "network"
 RESOURCE = "rest/networkconf"
@@ -55,11 +55,12 @@ def gateway(vlan: dict[str, Any], family: str) -> str | None:
     router's own address on VLANs without one"""
     for vip in vlan["vips"]:
         if vip.get(family):
-            return vip[family]
+            address: str = vip[family]
+            return address
     for name in sorted(vlan["routers"]):
-        address = vlan["routers"][name].get(family)
-        if address:
-            return str(ip_interface(address).ip)
+        own = vlan["routers"][name].get(family)
+        if own:
+            return str(ip_interface(own).ip)
     return None
 
 
@@ -182,7 +183,7 @@ def vlan_key(network: dict[str, Any]) -> str:
     return str(network.get("vlan")) if network.get("vlan_enabled") else "1"
 
 
-def fetch_live(client: Client) -> dict[str, tuple[str, dict[str, Any]]]:
+def fetch_live(client: Console) -> dict[str, tuple[str, dict[str, Any]]]:
     return {
         vlan_key(n): (n["_id"], n)
         for n in client.classic("GET", RESOURCE)
@@ -190,7 +191,7 @@ def fetch_live(client: Client) -> dict[str, tuple[str, dict[str, Any]]]:
     }
 
 
-def plan(client: Client, routers_plan: dict[str, Any]) -> sync.Plan:
+def plan(client: Console, routers_plan: dict[str, Any]) -> sync.Plan:
     zone_id = zones.find(client, zones.INTERNAL)["_id"]
     wanted = desired(routers_plan, zone_id)
     live = fetch_live(client)
@@ -205,7 +206,7 @@ def plan(client: Client, routers_plan: dict[str, Any]) -> sync.Plan:
     return result
 
 
-def apply(client: Client, change: sync.Change) -> None:
+def apply(client: Console, change: sync.Change) -> None:
     assert change.body is not None
     if change.action == sync.CREATE:
         client.classic("POST", RESOURCE, change.body)

@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from . import sync
-from .api import Client
+from .api import Console
 
 SETTING_KIND = "snmp setting"
 DEVICE_KIND = "device snmp"
@@ -44,7 +44,8 @@ def load_community() -> str | None:
     out = subprocess.check_output(
         ["sops", "decrypt", "--output-type", "json", str(SECRETS_PATH)], text=True
     )
-    return json.loads(out).get("SNMP_COMMUNITY") or None
+    community: str | None = json.loads(out).get("SNMP_COMMUNITY") or None
+    return community
 
 
 def desired_setting(community: str) -> dict[str, Any]:
@@ -56,10 +57,11 @@ def desired_device() -> dict[str, Any]:
 
 
 def device_key(device: dict[str, Any]) -> str:
-    return device.get("name") or device.get("mac") or device["_id"]
+    key: str = device.get("name") or device.get("mac") or device["_id"]
+    return key
 
 
-def plan(client: Client, community: str | None) -> sync.Plan:
+def plan(client: Console, community: str | None) -> sync.Plan:
     p = sync.Plan()
     if community is None:
         p.warnings.append(
@@ -122,7 +124,7 @@ def plan(client: Client, community: str | None) -> sync.Plan:
     return p
 
 
-def apply(client: Client, change: sync.Change) -> None:
+def apply(client: Console, change: sync.Change) -> None:
     assert change.body is not None
     if change.kind == SETTING_KIND:
         body = {k: v for k, v in change.body.items() if k not in ("_id", "site_id")}

@@ -1,5 +1,5 @@
 import unittest
-from ipaddress import ip_address, ip_interface, ip_network
+from ipaddress import IPv4Network, ip_address, ip_interface, ip_network
 from typing import Any
 from unittest import mock
 
@@ -7,6 +7,20 @@ from unifisync import sync, vpn
 
 from tests import plans
 from tests.fakes import FakeClient
+
+
+class PutSpy(FakeClient):
+    """Keeps the bodies of the classic API's PUTs"""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.sent: list[dict[str, Any]] = []
+
+    def classic(self, method: str, endpoint: str, body: Any = None) -> list[Any]:
+        if method == "PUT":
+            self.sent.append(body)
+        return super().classic(method, endpoint, body)
+
 
 SECRETS = {
     "WG_VPN_PRIVATE_KEY": "vpn-key",
@@ -19,10 +33,10 @@ SECRETS = {
 def run(client: FakeClient, secrets: dict[str, str] | None) -> sync.Plan:
     """Plans and applies the vpn section the way unifi.py does"""
     with mock.patch.object(vpn, "load_secrets", return_value=secrets):
-        result, context = vpn.plan(client, plans.plan())  # type: ignore[arg-type]
+        result, context = vpn.plan(client, plans.plan())
         result.changes.sort(key=vpn.sort_key)
         for change in result.changes:
-            vpn.apply(client, change, context)  # type: ignore[arg-type]
+            vpn.apply(client, change, context)
     return result
 
 
@@ -88,7 +102,8 @@ class TestDesired(unittest.TestCase):
                 self.assertFalse(ip_network(route).overlaps(s2s6), route)
         # The VPN portal's pool (vpn/cmd/foxden-vpn-portal)
         wg_vpn = ip_interface(tunnels["wg-vpn"]["ip_subnet"]).network
-        self.assertTrue(ip_network("10.100.10.0/24").subnet_of(wg_vpn))
+        assert isinstance(wg_vpn, IPv4Network)
+        self.assertTrue(IPv4Network("10.100.10.0/24").subnet_of(wg_vpn))
 
     def test_peers(self) -> None:
         icefox = vpn.desired_peers()["icefox"]
@@ -137,27 +152,19 @@ class TestPlan(unittest.TestCase):
         self.assertEqual(run(client, SECRETS).changes, [])
 
     def test_keys_never_resent_and_portal_peers_kept(self) -> None:
-        client = FakeClient()
+        client = PutSpy()
         run(client, SECRETS)
         networks = {n["name"]: n for n in client.classic_store["rest/networkconf"]}
         networks["wg-vpn"]["local_port"] = 1234
         vpn_users = f"wireguard/{networks['wg-vpn']['_id']}/users"
         client.classic_store[vpn_users] = [{"_id": "p", "name": "dori-laptop"}]
 
-        sent: list[dict[str, Any]] = []
-        original = client.classic
-
-        def spy(method: str, endpoint: str, body: Any = None) -> list[Any]:
-            if method == "PUT":
-                sent.append(body)
-            return original(method, endpoint, body)
-
-        client.classic = spy  # type: ignore[method-assign]
+        client.sent.clear()
         result = run(client, SECRETS)
         self.assertEqual(
             [(c.action, c.key) for c in result.changes], [("update", "wg-vpn")]
         )
-        self.assertNotIn("x_wireguard_private_key", sent[0])
+        self.assertNotIn("x_wireguard_private_key", client.sent[0])
         self.assertEqual(
             client.classic_store[vpn_users], [{"_id": "p", "name": "dori-laptop"}]
         )

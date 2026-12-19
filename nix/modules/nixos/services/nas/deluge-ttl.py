@@ -2,6 +2,7 @@ import logging
 import os
 import sys
 import time
+from typing import TypedDict
 
 from deluge_client import DelugeRPCClient
 from deluge_client.client import RemoteException
@@ -11,6 +12,12 @@ DELUGE_PORT = 58846
 DELUGE_USER = "localclient"
 
 logger = logging.getLogger("deluge-ttl")
+
+
+# The fields purge() asks core.get_torrents_status for
+class TorrentStatus(TypedDict, total=False):
+    name: str
+    time_added: float
 
 
 def read_password(auth_file: str) -> str | None:
@@ -24,7 +31,7 @@ def read_password(auth_file: str) -> str | None:
 
 def purge(client: DelugeRPCClient, ttl_seconds: int) -> bool:
     now = time.time()
-    torrents = client.call("core.get_torrents_status", {}, ["name", "time_added"])
+    torrents: dict[str, TorrentStatus] = client.call("core.get_torrents_status", {}, ["name", "time_added"])
 
     ok = True
     for torrent_id, status in torrents.items():

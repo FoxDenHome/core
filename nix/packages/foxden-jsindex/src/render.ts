@@ -1,13 +1,15 @@
 import fs from 'fs';
 import util from './util.js';
 
-const VARIABLE_REGEX = /(\{\{\{?)\s*([^\}]+)\s*(\}\}\}?)/g;
+const VARIABLE_REGEX = /(\{\{\{?)\s*([^}]+)\s*(\}\}\}?)/g;
 const INCLUDE_REGEX = /\[\[\s*([^\]]+)\s*\]\]/g;
 
 // Separate from the (possibly persisted) state dict so cached templates never outlive a deploy
 const CACHE_DICT = 'render_cache';
 
-export type RequestContext = Record<string, any>;
+// What a template can reference: {{name}} (HTML-encoded) and {{{name}}} (raw). Only strings
+// are rendered; the rest is state the listing keeps alongside.
+export type RequestContext = { [name: string]: unknown };
 
 async function load(file: string): Promise<string> {
   const cache = ngx.shared[CACHE_DICT];
@@ -49,6 +51,10 @@ async function run(ctx: RequestContext, file: string): Promise<string> {
       ngx.log(ngx.WARN, `Variable for tag "${raw}" not found in context when rendering ${file}`);
       return '';
     }
+    if (typeof value !== 'string') {
+      ngx.log(ngx.WARN, `Variable for tag "${raw}" is not a string when rendering ${file}`);
+      return '';
+    }
 
     if (openTag.length === 3) {
       return value;
@@ -60,7 +66,7 @@ async function run(ctx: RequestContext, file: string): Promise<string> {
   return data;
 }
 
-async function send(r: NginxHTTPRequest, ctx: RequestContext, file: string) {
+async function send(r: NginxHTTPRequest, ctx: RequestContext, file: string): Promise<void> {
   r.send(await run(ctx, file));
 }
 

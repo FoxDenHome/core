@@ -17,18 +17,20 @@ LOGINCTL = "/run/current-system/sw/bin/loginctl"
 user, sid = sys.argv[1], sys.argv[2]
 adopt = "--adopt" in sys.argv
 
-def log(msg):
+def log(msg: str) -> None:
     print(f"guard: {msg}", file=sys.stderr, flush=True)
 
 tty0 = os.open("/dev/tty0", os.O_RDWR | os.O_NOCTTY)
 
-def fg():
-    return struct.unpack("HHH", fcntl.ioctl(tty0, VT_GETSTATE, b"\0" * 6))[0]
+def fg() -> int:
+    active: int = struct.unpack("HHH", fcntl.ioctl(tty0, VT_GETSTATE, b"\0" * 6))[0]
+    return active
 
-def session_alive():
+def session_alive() -> bool:
     r = subprocess.run([LOGINCTL, "show-session", sid, "-p", "State", "--value"], check=False, capture_output=True, text=True)
     return r.returncode == 0 and r.stdout.strip() not in ("", "closing")
 
+n: int
 if adopt:
     n = fg()
 else:
@@ -44,7 +46,7 @@ if fg() != n:
     sys.exit(1)
 log(f"holding VT {n}, switching locked")
 
-def out(s):
+def out(s: str) -> None:
     os.write(fd, s.encode())
 
 attrs = termios.tcgetattr(fd)
@@ -53,12 +55,12 @@ attrs[3] |= termios.ICANON
 termios.tcsetattr(fd, termios.TCSANOW, attrs)
 termios.tcflush(fd, termios.TCIFLUSH)
 
-def prompt():
+def prompt() -> None:
     out(f"\033[2J\033[H\n  GUARD: {user}'s session is in use remotely.\n\n  Password for {user}: ")
 
 prompt()
 while True:
-    r, _, _ = select.select([fd], [], [], 1.0)
+    r = select.select([fd], [], [], 1.0)[0]
     if not session_alive():
         log("session is gone; unlocking")
         fcntl.ioctl(fd, VT_UNLOCKSWITCH)

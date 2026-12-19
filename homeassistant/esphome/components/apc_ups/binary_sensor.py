@@ -1,3 +1,5 @@
+from typing import Any
+
 import esphome.codegen as cg
 import esphome.config_validation as cv
 from esphome.components import binary_sensor
@@ -37,7 +39,7 @@ CONFIG_SCHEMA = APC_UPS_CHILD_SCHEMA.extend(
 )
 
 
-async def to_code(config):
+async def to_code(config: dict[str, Any]) -> None:
     hub = await cg.get_variable(config[CONF_APC_UPS_ID])
     for key, (kind, _) in BINARY_SENSORS.items():
         if conf := config.get(key):

@@ -11,6 +11,8 @@
     "outDir": "dist",
     "removeComments": true,
     "strict": true,
+    "noImplicitOverride": true,
+    "noImplicitReturns": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "noUncheckedIndexedAccess": true,

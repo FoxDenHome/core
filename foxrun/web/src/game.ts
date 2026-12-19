@@ -371,10 +371,15 @@ export class Game implements PlayerHost {
   private copyLink(): void {
     const url = this.online?.shareUrl;
     if (!url) return;
-    navigator.clipboard?.writeText(url).then(
-      () => this.fx.toast('link copied'),
-      () => this.fx.toast(url),
-    ) ?? this.fx.toast(url);
+    // No clipboard outside secure contexts: show the link instead
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(url).then(
+        () => this.fx.toast('link copied'),
+        () => this.fx.toast(url),
+      );
+    } else {
+      this.fx.toast(url);
+    }
   }
 
   /**

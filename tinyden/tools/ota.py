@@ -37,7 +37,8 @@ def image_version(image: bytes) -> str:
 def metrics(base: str) -> str | None:
     try:
         with urllib.request.urlopen(f"{base}/metrics", timeout=5) as r:
-            return r.read().decode()
+            body: bytes = r.read()
+            return body.decode()
     except (OSError, urllib.error.URLError):
         return None
 

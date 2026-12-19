@@ -17,7 +17,7 @@ from ipaddress import ip_network
 from typing import Any
 
 from . import nix, sync
-from .api import Client
+from .api import Console
 
 KIND = "network list"
 RESOURCE = "rest/firewallgroup"
@@ -70,7 +70,7 @@ def load() -> dict[str, list[str]]:
     return blocked
 
 
-def live(client: Client) -> dict[str, dict[str, Any]]:
+def live(client: Console) -> dict[str, dict[str, Any]]:
     """Network list name => the console's (address groups only)"""
     return {
         g["name"]: g
@@ -79,7 +79,7 @@ def live(client: Client) -> dict[str, dict[str, Any]]:
     }
 
 
-def plan(client: Client, blocked: dict[str, list[str]]) -> list[sync.Change]:
+def plan(client: Console, blocked: dict[str, list[str]]) -> list[sync.Change]:
     current = live(client)
     changes: list[sync.Change] = []
     for name, members in blocked.items():
@@ -100,7 +100,7 @@ def plan(client: Client, blocked: dict[str, list[str]]) -> list[sync.Change]:
     return changes
 
 
-def apply(client: Client, change: sync.Change) -> None:
+def apply(client: Console, change: sync.Change) -> None:
     assert change.body is not None
     if change.action == sync.CREATE:
         client.classic("POST", RESOURCE, change.body)

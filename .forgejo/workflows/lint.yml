@@ -7,9 +7,21 @@ on:
     # Lock file bumps (ruff, nixfmt) are linted in their PR
     paths:
       - '.forgejo/workflows/lint.yml'
+      - 'lint.sh'
+      - 'lint/**'
+      - 'mypy.ini'
+      - 'ruff.toml'
+      - '.oxlintrc.json'
       - '**.nix'
       - '**.py'
       - '**/pyproject.toml'
+      - '**/uv.lock'
+      - '**.ts'
+      - '**.tsx'
+      - '**.js'
+      - '**.mjs'
+      - '**.cjs'
+      - '**/tsconfig*.json'
     branches:
       - main
 
@@ -29,6 +41,9 @@ jobs:
         run: |
           cd ./nix
           nix run --inputs-from . 'nixpkgs#nixfmt-tree' -- --ci
-      - name: Lint python
-        run: |
-          uvx ruff@0.17.6 check
+      # ruff (functions annotated) and mypy --strict over all of our Python
+      - name: Lint and type-check python
+        run: ./lint.sh python
+      # oxlint, every tsconfig's strictness flags, and no committed JavaScript
+      - name: Lint typescript
+        run: ./lint.sh typescript

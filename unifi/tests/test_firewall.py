@@ -159,7 +159,9 @@ class TestPolicyBody(unittest.TestCase):
         body_b = firewall.policy_body(b, ZONES)
         assert isinstance(body_a, dict) and isinstance(body_b, dict)
         self.assertNotEqual(body_a["name"], body_b["name"])
-        self.assertEqual(body_a["name"], firewall.policy_body(a, ZONES)["name"])  # type: ignore[index]
+        again = firewall.policy_body(a, ZONES)
+        assert isinstance(again, dict)
+        self.assertEqual(body_a["name"], again["name"])
         self.assertTrue(body_a["name"].startswith("10.2.0.5 tcp/80 "))
 
     def test_unsupported_protocol(self) -> None:
@@ -263,11 +265,11 @@ class TestPlan(unittest.TestCase):
         return client
 
     def run_plan(self, client: FakeClient, rules: list[dict[str, object]]) -> sync.Plan:
-        result, context = firewall.plan(client, rules, plans.plan())  # type: ignore[arg-type]
+        result, context = firewall.plan(client, rules, plans.plan())
         for change in sorted(
             result.changes, key=lambda c: c.kind == firewall.ORDER_KIND
         ):
-            firewall.apply(client, change, context)  # type: ignore[arg-type]
+            firewall.apply(client, change, context)
         return result
 
     def order(self, client: FakeClient, pair: tuple[str, str]) -> list[str]:
@@ -297,7 +299,7 @@ class TestPlan(unittest.TestCase):
         self.assertEqual(len(self.order(client, ("zi", "ze"))), 1)
         self.assertEqual(len(self.order(client, ("zi", "zv"))), 5)
 
-        second, _ = firewall.plan(client, rules, plans.plan())  # type: ignore[arg-type]
+        second, _ = firewall.plan(client, rules, plans.plan())
         self.assertEqual(second.changes, [])
 
     def test_changed_rule_replaced_and_reordered(self) -> None:

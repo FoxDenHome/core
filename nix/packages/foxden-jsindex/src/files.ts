@@ -1,9 +1,9 @@
 import fs from 'fs';
 import util from './util.js';
 import format from './format.js';
-import render, { RequestContext } from './render.js';
+import render from './render.js';
 import roms from './roms.js';
-import sorting, { FileInfo } from './sorting.js';
+import sorting, { FileInfo, SortContext } from './sorting.js';
 
 const BUILTIN_TEMPLATES = '/njs/templates';
 
@@ -20,11 +20,34 @@ const MIN_ROM_SIZE = 4096;
 
 type FileKind = 'directory' | 'image' | 'video' | 'rom' | 'file';
 
+// A listing's context: its template variables (strings), plus the state renderFile needs
+interface ListingContext extends SortContext {
+  rootUrl: string;
+  rootUrlNoSlash: string;
+  titlePrefix: string | undefined;
+  path: string;
+  fsRoot: string;
+  archMirrorId: string | undefined;
+  domain: string | undefined;
+  withShares: boolean;
+  withGrid: boolean;
+  withThumbs: boolean;
+  withEmu: boolean;
+  view: 'grid' | 'list';
+  pathActions?: string;
+  viewQuery?: string;
+  dirQuery?: string;
+  viewToggle?: string;
+  // The nearest BIOS folder; null: none, undefined: not looked up yet
+  biosDir?: string | null;
+  firstDisks?: Record<string, boolean>;
+}
+
 async function tryReaddir(r: NginxHTTPRequest, fsPath: string): Promise<string[] | undefined> {
   try {
     return await fs.promises.readdir(fsPath);
   } catch (err: unknown) {
-    const errCode = (err as any).code;
+    const errCode = err instanceof Error && 'code' in err ? err.code : undefined;
     switch (errCode) {
       case 'ENOENT':
         r.return(404);
@@ -77,10 +100,10 @@ function makePlayUrl(dirPath: string, name: string, system: string, biosDir?: st
 
 // The nearest "BIOS" folder in this directory or above it (URL path), looked up once per
 // listing and only if it has a ROM that needs a BIOS. null: there is none.
-async function nearestBiosDir(ctx: RequestContext): Promise<string | null> {
+async function nearestBiosDir(ctx: ListingContext): Promise<string | null> {
   if (ctx.biosDir === undefined) {
     ctx.biosDir = null;
-    const parts = (ctx.path as string).split('/').filter((part) => !!part);
+    const parts = ctx.path.split('/').filter((part) => !!part);
     for (let n = parts.length; n >= 0; n--) {
       const rel = `/${parts.slice(0, n).map((part) => `${part}/`).join('')}BIOS`;
       const stat = await util.tryStat(`${ctx.fsRoot}${rel}`);
@@ -94,14 +117,14 @@ async function nearestBiosDir(ctx: RequestContext): Promise<string | null> {
 }
 
 // Where the player finds (or, if missing, asks for) the BIOS of a system
-async function biosDirFor(ctx: RequestContext, system: string): Promise<string | undefined> {
+async function biosDirFor(ctx: ListingContext, system: string): Promise<string | undefined> {
   if (!roms.needsBios(system)) {
     return undefined;
   }
   return (await nearestBiosDir(ctx)) || roms.defaultBiosDir(ctx.path, system);
 }
 
-function makeActions(ctx: RequestContext, path: string, name: string, playUrl?: string): string {
+function makeActions(ctx: ListingContext, path: string, name: string, playUrl?: string): string {
   let out = '';
   if (playUrl) {
     out += `<a class="play-action" title="Play in browser" href="${util.htmlEncode(playUrl)}"><span class="icon icon-play">&nbsp;</span><span class="text">Play</span></a>`;
@@ -114,7 +137,7 @@ function makeActions(ctx: RequestContext, path: string, name: string, playUrl?: 
   return out + `<a class="share-action" onclick="javascript:makeShare(event);" title="Create anonymous share link" data-name="${util.htmlEncode(name)}" data-dir="${isDir ? 'y' : 'n'}" href="${util.htmlEncode(shareMakeLink)}"><span class="icon icon-share">&nbsp;</span></a>`;
 }
 
-function makeThumb(ctx: RequestContext, kind: FileKind, url: string): string {
+function makeThumb(ctx: ListingContext, kind: FileKind, url: string): string {
   if (kind === 'rom' && ctx.withThumbs) {
     // Box art from the thumbnailer; most ROMs have some, the file icon stays for those that don't
     return `<span class="icon icon-file icon-large">&nbsp;</span><img class="boxart" loading="lazy" decoding="async" alt="" src="${util.htmlEncode(`${url}?thumb=small`)}" onerror="this.remove()">`;
@@ -129,7 +152,7 @@ function makeThumb(ctx: RequestContext, kind: FileKind, url: string): string {
   return `<span class="icon icon-${icon} icon-large">&nbsp;</span>`;
 }
 
-function makeMediaAttrs(ctx: RequestContext, kind: FileKind, url: string): string {
+function makeMediaAttrs(ctx: ListingContext, kind: FileKind, url: string): string {
   if (kind === 'video') {
     return 'data-media="video"';
   }
@@ -145,7 +168,7 @@ function makeMediaAttrs(ctx: RequestContext, kind: FileKind, url: string): strin
   return '';
 }
 
-async function renderFile(r: NginxHTTPRequest, parentCtx: RequestContext, info: FileInfo, template: string): Promise<void> {
+async function renderFile(r: NginxHTTPRequest, parentCtx: ListingContext, info: FileInfo, template: string): Promise<void> {
   const isDir = !!(info.stat && info.stat.isDirectory());
 
   const linkName = isDir ? `${info.name}/` : info.name;
@@ -163,7 +186,7 @@ async function renderFile(r: NginxHTTPRequest, parentCtx: RequestContext, info: 
   const playUrl = system ? makePlayUrl(parentCtx.path, info.name, system, await biosDirFor(parentCtx, system)) : undefined;
   const kind: FileKind = system && parentCtx.view === 'grid' ? 'rom' : fileKind(info.name, isDir);
 
-  const ctx: RequestContext = {
+  const ctx: Record<string, string> = {
     file_name: info.nameOverride || linkName,
     file_url: fileUrl,
     file_size: isDir ? '-' : format.size(info.stat?.size),
@@ -189,7 +212,7 @@ function joinQuery(...parts: string[]): string {
   return parts.filter((part) => !!part).join('&');
 }
 
-function makeViewToggle(ctx: RequestContext): string {
+function makeViewToggle(ctx: ListingContext): string {
   if (!ctx.withGrid) {
     return '';
   }
@@ -286,7 +309,7 @@ async function indexRaw(r: NginxHTTPRequest,
   const withGrid = r.variables.jsindex_grid === 'true';
   const view = withGrid && r.variables.arg_view === 'grid' ? 'grid' : 'list';
 
-  const ctx: RequestContext = {
+  const ctx: ListingContext = {
     rootUrl,
     rootUrlNoSlash: rootUrl.replace(/\/+$/, ''),
     titlePrefix,
@@ -300,6 +323,7 @@ async function indexRaw(r: NginxHTTPRequest,
     withThumbs: r.variables.jsindex_thumbs === 'true',
     withEmu: !readOnly && r.variables.jsindex_emu === 'true',
     view,
+    sortQuery: '', // set by sorting.apply
   };
   ctx.pathActions = readOnly ? '' : makeActions(ctx, relPath, relPath === '/' ? 'root directory' : relPath.replace(/\/+$/, '').split('/').pop() || relPath);
 

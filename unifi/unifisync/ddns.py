@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from . import sync
-from .api import Client
+from .api import Console
 
 KIND = "dynamic dns"
 RESOURCE = "rest/dynamicdns"
@@ -41,13 +41,15 @@ def load_keys() -> dict[str, str] | None:
     """fqdn => DynamicURL key, None when there's no way to get them"""
     path = os.environ.get("UNIFI_DDNS_KEYS")
     if path:
-        return json.loads(Path(path).read_text())
+        keys: dict[str, str] = json.loads(Path(path).read_text())
+        return keys
     if not os.environ.get("CLOUDNS_AUTH_ID"):
         return None
     out = subprocess.check_output(
         [str(DNS_PY), "dynamic-keys"], cwd=DNS_PY.parent, text=True
     )
-    return json.loads(out)
+    dynamic: dict[str, str] = json.loads(out)
+    return dynamic
 
 
 def desired(keys: dict[str, str]) -> dict[str, dict[str, Any]]:
@@ -64,7 +66,7 @@ def desired(keys: dict[str, str]) -> dict[str, dict[str, Any]]:
     }
 
 
-def plan(client: Client, keys: dict[str, str] | None) -> sync.Plan:
+def plan(client: Console, keys: dict[str, str] | None) -> sync.Plan:
     p = sync.Plan()
     if not keys:
         p.warnings.append(
@@ -90,7 +92,7 @@ def plan(client: Client, keys: dict[str, str] | None) -> sync.Plan:
     return p
 
 
-def apply(client: Client, change: sync.Change) -> None:
+def apply(client: Console, change: sync.Change) -> None:
     assert change.body is not None
     if change.action == sync.CREATE:
         client.classic("POST", RESOURCE, change.body)

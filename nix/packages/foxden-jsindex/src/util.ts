@@ -12,7 +12,7 @@ const HTML_ENTITIES: Record<string, string> = {
 async function tryStat(fsPath: string): Promise<NjsStats | undefined> {
   try {
     return await fs.promises.stat(fsPath);
-  } catch (err: unknown) {
+  } catch {
     return undefined;
   }
 }

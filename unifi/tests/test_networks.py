@@ -97,7 +97,7 @@ class TestPlan(unittest.TestCase):
         # Not a LAN: vpn.py's, never touched here
         client.add(networks.RESOURCE, {"name": "wg-vpn", "purpose": "remote-user-vpn"})
         client.add(networks.RESOURCE, {"name": "wan", "purpose": "wan"})
-        result = networks.plan(client, plans.plan())  # type: ignore[arg-type]
+        result = networks.plan(client, plans.plan())
         actions = sorted((c.action, c.key) for c in result.changes)
         self.assertEqual(
             actions,
@@ -109,14 +109,14 @@ class TestPlan(unittest.TestCase):
             ],
         )
         for change in result.changes:
-            networks.apply(client, change)  # type: ignore[arg-type]
+            networks.apply(client, change)
         rows = client.rows(networks.RESOURCE)
         default = next(n for n in rows if n.get("attr_no_delete"))
         self.assertEqual(default["name"], "mgmt")
         # Settings nix doesn't manage stay
         self.assertTrue(default["mdns_enabled"])
         self.assertIn("wg-vpn", {n["name"] for n in rows})
-        self.assertEqual(networks.plan(client, plans.plan()).changes, [])  # type: ignore[arg-type]
+        self.assertEqual(networks.plan(client, plans.plan()).changes, [])
 
 
 if __name__ == "__main__":

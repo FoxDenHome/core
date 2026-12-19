@@ -1,6 +1,7 @@
 import hashlib
 import io
 import json
+import os
 import tarfile
 import tempfile
 import unittest
@@ -235,9 +236,9 @@ class TestHelpers(unittest.TestCase):
             ("10.2.0.1:443", "root@10.2.0.1"),
             ("[fd2c::1]:443", "root@fd2c::1"),
         ):
-            with mock.patch.dict(apps.environ, {"UNIFI_HOST": host}, clear=True):
+            with mock.patch.dict(os.environ, {"UNIFI_HOST": host}, clear=True):
                 self.assertEqual(apps.ssh_target(), want)
-        with mock.patch.dict(apps.environ, {"UNIFI_SSH": "admin@udm"}):
+        with mock.patch.dict(os.environ, {"UNIFI_SSH": "admin@udm"}):
             self.assertEqual(apps.ssh_target(), "admin@udm")
 
 

@@ -38,7 +38,7 @@ export class UserDetailsModel extends UserModel {
     public security_version = 0;
 
     // eslint-disable-next-line unicorn/consistent-class-member-order -- conflicts with @typescript-eslint/member-ordering, which requires instance fields before static methods
-    public static async getById(id: string, apiAccessor: APIAccessor): Promise<UserDetailsModel | undefined> {
+    public static override async getById(id: string, apiAccessor: APIAccessor): Promise<UserDetailsModel | undefined> {
         try {
             const api = await apiAccessor.fetch(`/api/v1/users/${encodeURIComponent(id)}/details`);
             return this.wrapNew(api);
@@ -51,7 +51,7 @@ export class UserDetailsModel extends UserModel {
         }
     }
 
-    public static wrapNew(object: unknown): UserDetailsModel {
+    public static override wrapNew(object: unknown): UserDetailsModel {
         const userDetails = new UserDetailsModel();
         return userDetails.wrap(object);
     }
@@ -97,7 +97,7 @@ export class AdminUserModel extends UserModel {
         };
     }
 
-    public static wrapNew(object: unknown): AdminUserModel {
+    public static override wrapNew(object: unknown): AdminUserModel {
         const user = new AdminUserModel();
         return user.wrap(object);
     }

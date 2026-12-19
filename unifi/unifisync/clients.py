@@ -12,7 +12,7 @@ from ipaddress import ip_address, ip_interface
 from typing import Any
 
 from . import sync
-from .api import Client
+from .api import Console
 
 KIND = "reservation"
 
@@ -60,7 +60,7 @@ def desired(
     return out, warnings
 
 
-def plan(client: Client, leases: list[dict[str, Any]]) -> sync.Plan:
+def plan(client: Console, leases: list[dict[str, Any]]) -> sync.Plan:
     networks = client.classic("GET", "rest/networkconf")
     wanted, warnings = desired(leases, networks)
     live = {
@@ -76,7 +76,7 @@ def plan(client: Client, leases: list[dict[str, Any]]) -> sync.Plan:
     return result
 
 
-def apply(client: Client, change: sync.Change) -> None:
+def apply(client: Console, change: sync.Change) -> None:
     assert change.body is not None
     if change.action == sync.CREATE:
         client.classic("POST", "group/user", {"objects": [{"data": change.body}]})

@@ -6,7 +6,7 @@ policies."""
 
 from typing import Any
 
-from .api import ApiError, Client
+from .api import ApiError, Console
 
 # Built-in zones, by zone_key
 INTERNAL = "internal"
@@ -14,8 +14,9 @@ EXTERNAL = "external"
 VPN = "vpn"
 
 
-def find(client: Client, key: str) -> dict[str, Any]:
-    for zone in client.v2("GET", "firewall/zone") or []:
+def find(client: Console, key: str) -> dict[str, Any]:
+    zones: list[dict[str, Any]] = client.v2("GET", "firewall/zone") or []
+    for zone in zones:
         if zone.get("zone_key") == key:
             return zone
     raise ApiError(f"UniFi firewall zone {key} not found")

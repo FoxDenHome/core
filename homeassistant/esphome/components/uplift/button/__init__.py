@@ -1,3 +1,5 @@
+from typing import Any
+
 import esphome.codegen as cg
 import esphome.config_validation as cv
 from esphome.components import button
@@ -19,7 +21,7 @@ CONFIG_SCHEMA = (
     .extend(cv.COMPONENT_SCHEMA)
 )
 
-async def to_code(config):
+async def to_code(config: dict[str, Any]) -> None:
     parent = await cg.get_variable(config[CONF_UPLIFT_ID])
     var = await button.new_button(config)
     await cg.register_component(var, config)

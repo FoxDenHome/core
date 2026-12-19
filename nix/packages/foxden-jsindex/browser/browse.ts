@@ -393,6 +393,7 @@ async function createShare(link: HTMLAnchorElement, seconds: number, gridView: b
 }
 
 // Called from the listing's onclick attributes, hence the global
+// oxlint-disable-next-line no-unused-vars
 function makeShare(e: MouseEvent): void {
     e.preventDefault();
     if (e.currentTarget instanceof HTMLAnchorElement) {

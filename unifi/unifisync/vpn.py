@@ -28,7 +28,7 @@ from subprocess import check_output
 from typing import Any
 
 from . import sync
-from .api import Client
+from .api import Console
 
 SECRETS_PATH = Path(__file__).resolve().parent.parent / "secrets" / "wireguard.yaml"
 
@@ -85,7 +85,8 @@ def load_secrets() -> dict[str, str] | None:
     out = check_output(
         ["sops", "decrypt", "--output-type", "json", str(SECRETS_PATH)], text=True
     )
-    return json.loads(out)
+    secrets: dict[str, str] = json.loads(out)
+    return secrets
 
 
 def _address(plan: dict[str, Any], interface: str, version: int) -> str | None:
@@ -97,7 +98,8 @@ def _address(plan: dict[str, Any], interface: str, version: int) -> str | None:
         # Skip the shared /32 next to the router's own s2s address
         if iface.network.prefixlen == iface.max_prefixlen:
             continue
-        return extra["address"]
+        address: str = extra["address"]
+        return address
     return None
 
 
@@ -196,7 +198,8 @@ def desired_tunnels(
 def _address_any(plan: dict[str, Any], interface: str) -> str | None:
     for extra in plan["routers"]["router"]["addresses"]:
         if extra["interface"] == interface:
-            return extra["address"]
+            address: str = extra["address"]
+            return address
     return None
 
 
@@ -236,7 +239,7 @@ class Context:
     secrets: dict[str, str] | None
 
 
-def _live_tunnels(client: Client) -> dict[str, tuple[str, dict[str, Any]]]:
+def _live_tunnels(client: Console) -> dict[str, tuple[str, dict[str, Any]]]:
     return {
         n["name"]: (n["_id"], n)
         for n in client.classic("GET", "rest/networkconf")
@@ -244,7 +247,7 @@ def _live_tunnels(client: Client) -> dict[str, tuple[str, dict[str, Any]]]:
     }
 
 
-def plan(client: Client, routers_plan: dict[str, Any]) -> tuple[sync.Plan, Context]:
+def plan(client: Console, routers_plan: dict[str, Any]) -> tuple[sync.Plan, Context]:
     secrets = load_secrets()
     result = sync.Plan()
     wanted = desired_tunnels(routers_plan, secrets)
@@ -276,7 +279,7 @@ def plan(client: Client, routers_plan: dict[str, Any]) -> tuple[sync.Plan, Conte
     return result, Context(routers_plan, secrets)
 
 
-def plan_peers(client: Client, network_id: str) -> sync.Plan:
+def plan_peers(client: Console, network_id: str) -> sync.Plan:
     live = {
         p["name"]: (p["_id"], p)
         for p in client.v2("GET", f"wireguard/{network_id}/users") or []
@@ -290,7 +293,7 @@ def plan_peers(client: Client, network_id: str) -> sync.Plan:
     return sync.Plan(changes)
 
 
-def plan_routes(client: Client, cghmn_id: str | None) -> sync.Plan:
+def plan_routes(client: Console, cghmn_id: str | None) -> sync.Plan:
     live = {
         r.get("name", r["_id"]): (r["_id"], r)
         for r in client.classic("GET", "rest/routing")
@@ -301,7 +304,7 @@ def plan_routes(client: Client, cghmn_id: str | None) -> sync.Plan:
     )
 
 
-def apply(client: Client, change: sync.Change, _: Context) -> None:
+def apply(client: Console, change: sync.Change, _: Context) -> None:
     assert change.body is not None
     if change.kind == TUNNEL_KIND:
         if change.action == sync.CREATE:

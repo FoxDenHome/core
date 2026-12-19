@@ -1,3 +1,5 @@
+from typing import Any
+
 import esphome.codegen as cg
 import esphome.config_validation as cv
 from esphome.components import usb_host
@@ -36,7 +38,7 @@ LVGL_SCHEMA = cv.Schema({
 })
 
 
-def _request_fifo(config):
+def _request_fifo(config: dict[str, Any]) -> dict[str, Any]:
     # The XL's interrupt endpoints take 1024-byte packets both ways; ESP-IDF's default
     # FIFO split caps periodic OUT packets at 512 bytes, so usb_host has to size it
     usb_host.request_periodic_fifo(in_bytes=REPORT_SIZE, out_bytes=REPORT_SIZE)
@@ -61,7 +63,7 @@ STREAMDECK_CHILD_SCHEMA = cv.Schema({
 })
 
 
-def _final_validate(config):
+def _final_validate(config: dict[str, Any]) -> dict[str, Any]:
     if usb_host.get_max_packet_size() < REPORT_SIZE:
         raise cv.Invalid(
             f"streamdeck needs usb_host: {usb_host.CONF_MAX_PACKET_SIZE}: {REPORT_SIZE} "
@@ -73,7 +75,7 @@ def _final_validate(config):
 FINAL_VALIDATE_SCHEMA = _final_validate
 
 
-async def to_code(config):
+async def to_code(config: dict[str, Any]) -> None:
     var = await usb_host.register_usb_client(config)
     if lvgl_config := config.get(CONF_LVGL):
         lvgl = await cg.get_variable(lvgl_config[CONF_LVGL_ID])

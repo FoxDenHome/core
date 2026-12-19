@@ -1,3 +1,5 @@
+from typing import Any
+
 import esphome.codegen as cg
 import esphome.config_validation as cv
 from esphome.components import output, uart
@@ -29,7 +31,7 @@ UPLIFT_CHILD_SCHEMA = cv.Schema({
     cv.GenerateID(CONF_UPLIFT_ID): cv.use_id(Uplift),
 })
 
-async def to_code(config):
+async def to_code(config: dict[str, Any]) -> None:
     var = cg.new_Pvariable(config[CONF_ID])
     await cg.register_component(var, config)
     await uart.register_uart_device(var, config)

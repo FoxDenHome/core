@@ -15,7 +15,7 @@ ACTION = "Decrease Screen Brightness"
 bus = Gio.bus_get_sync(Gio.BusType.SESSION)
 
 
-def get_brightness():
+def get_brightness() -> int | None:
     try:
         r = bus.call_sync(
             "org.kde.ScreenBrightness",
@@ -28,12 +28,13 @@ def get_brightness():
             1000,
             None,
         )
-        return r.unpack()[0]
+        brightness: int = r.unpack()[0]  # the property is an int32
+        return brightness
     except GLib.Error:
         return None
 
 
-def invoke(name):
+def invoke(name: str) -> None:
     bus.call(
         "org.kde.kglobalaccel",
         "/component/org_kde_powerdevil",
@@ -48,24 +49,38 @@ def invoke(name):
     )
 
 
-last_b = get_brightness()  # brightness as of the last observation
-last_press = (0.0, False)  # (time, was_at_min)
+last_b: int | None = get_brightness()  # brightness as of the last observation
+last_press: tuple[float, bool] = (0.0, False)  # (time, was_at_min)
 
 
-def on_brightness_changed(_c, _s, _p, _i, _sig, params):
+def on_brightness_changed(
+    _c: Gio.DBusConnection,
+    _s: str | None,
+    _p: str,
+    _i: str,
+    _sig: str,
+    params: GLib.Variant,
+) -> None:
     global last_b
     _iface, changed, _inv = params.unpack()
     if "Brightness" in changed:
         last_b = changed["Brightness"]
 
 
-def on_pressed(_c, _s, _p, _i, _sig, params):
+def on_pressed(
+    _c: Gio.DBusConnection,
+    _s: str | None,
+    _p: str,
+    _i: str,
+    _sig: str,
+    params: GLib.Variant,
+) -> None:
     _comp, shortcut, _ts = params.unpack()
     if shortcut != ACTION:
         return
     now, before = time.monotonic(), last_b
 
-    def check():
+    def check() -> bool:
         global last_b, last_press
         after = get_brightness()
         at_min = after is not None and after == before

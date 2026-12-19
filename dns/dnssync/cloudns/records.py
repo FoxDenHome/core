@@ -1,6 +1,6 @@
 from dataclasses import dataclass, replace
 from ipaddress import ip_address
-from typing import Any
+from typing import Any, Self
 
 # ClouDNS rejects any other TTL
 VALID_TTLS = frozenset(
@@ -39,7 +39,9 @@ class Record:
     fptype: int | None = None
 
     @classmethod
-    def make(cls, type: str, host: str, value: str, ttl: int, **extra: Any):
+    def make(
+        cls, type: str, host: str, value: str, ttl: int | str, **extra: Any
+    ) -> Self:
         """A record with only the extra fields its type uses"""
         type = type.upper()
         if type in HOSTNAME_TYPES:

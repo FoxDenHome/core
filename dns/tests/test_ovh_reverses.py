@@ -1,7 +1,8 @@
 import unittest
+from typing import Any
 
 from dnssync.ovh import reverses
-from dnssync.ovh.api import ApiError, path
+from dnssync.ovh.api import ApiError, Client, path
 from dnssync.ovh.reverses import DELETE, SET, Change
 
 
@@ -88,11 +89,15 @@ class PlanTest(unittest.TestCase):
         )
 
 
-class FakeClient:
+class FakeClient(Client):
     def __init__(self, failures: int, status: int = 400) -> None:
+        super().__init__("", "", "", "")
         self.failures = failures
         self.status = status
         self.calls = 0
+
+    def call(self, method: str, url_path: str, body: Any = None) -> Any:
+        raise AssertionError(f"unexpected OVH call {method} {url_path}")
 
     def set_reverse(self, block: str, ip: str, reverse: str) -> None:
         self.calls += 1
@@ -105,13 +110,13 @@ class ApplyTest(unittest.TestCase):
 
     def test_retries_until_resolvable(self) -> None:
         client = FakeClient(failures=2)
-        reverses.apply_change(client, self.change, sleep=lambda _: None)  # type: ignore[arg-type]
+        reverses.apply_change(client, self.change, sleep=lambda _: None)
         self.assertEqual(client.calls, 3)
 
     def test_other_errors_raise(self) -> None:
         client = FakeClient(failures=1, status=403)
         with self.assertRaises(ApiError):
-            reverses.apply_change(client, self.change, sleep=lambda _: None)  # type: ignore[arg-type]
+            reverses.apply_change(client, self.change, sleep=lambda _: None)
         self.assertEqual(client.calls, 1)
 
 

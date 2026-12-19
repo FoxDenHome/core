@@ -151,7 +151,7 @@ async function view(r: NginxHTTPRequest): Promise<void> {
       keys.encryption,
       token.slice(CRYPTO_ALG_BYTES),
     ));
-  } catch (e) {
+  } catch {
     respondError(r, 400, 'Invalid token');
     return;
   }

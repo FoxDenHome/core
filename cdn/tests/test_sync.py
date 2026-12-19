@@ -1,7 +1,9 @@
 import unittest
+from collections.abc import Sequence
 from typing import Any
 
 from cdnsync import sync
+from cdnsync.api import Client
 from cdnsync.desired import Service, static_items
 from cdnsync.sync import CREATE, DELETE, UPDATE
 
@@ -120,7 +122,9 @@ class DomainsTest(unittest.TestCase):
         self.assertEqual(actions(changes), [(UPDATE, "domain", "a.example")])
 
 
-def sub(sid: str, domains: list[str], ca: str = "certainly", auths=()) -> dict:
+def sub(
+    sid: str, domains: list[str], ca: str = "certainly", auths: Sequence[str] = ()
+) -> dict[str, Any]:
     return {
         "id": sid,
         "attributes": {"certificate_authority": ca, "state": "issued"},
@@ -204,22 +208,60 @@ class TlsTest(unittest.TestCase):
         self.assertIn("b.example", warnings[0])
 
 
-class FakeClient:
+class FakeClient(Client):
+    """Records the calls apply makes, any other one fails"""
+
     def __init__(self) -> None:
-        self.calls: list[tuple] = []
+        super().__init__("")
+        self.calls: list[tuple[object, ...]] = []
 
-    def __getattr__(self, name: str):
-        def call(*args: Any) -> Any:
-            self.calls.append((name, *args))
-            if name == "clone_version":
-                return 66
-            if name == "validate_version":
-                return {"status": "ok"}
-            if name == "list_entities":
-                return [{"name": "static_root", "id": "d1"}]
-            return None
+    def call(
+        self,
+        method: str,
+        path: str,
+        form: dict[str, Any] | None = None,
+        body: Any = None,
+        content_type: str = "application/json",
+    ) -> Any:
+        raise AssertionError(f"unexpected Fastly call {method} {path}")
 
-        return call
+    def clone_version(self, service: str, version: int) -> int:
+        self.calls.append(("clone_version", service, version))
+        return 66
+
+    def validate_version(self, service: str, version: int) -> dict[str, Any]:
+        self.calls.append(("validate_version", service, version))
+        return {"status": "ok"}
+
+    def activate_version(self, service: str, version: int) -> None:
+        self.calls.append(("activate_version", service, version))
+
+    def list_entities(
+        self, service: str, version: int, kind: str
+    ) -> list[dict[str, Any]]:
+        self.calls.append(("list_entities", service, version, kind))
+        return [{"name": "static_root", "id": "d1"}]
+
+    def update_entity(
+        self, service: str, version: int, kind: str, name: str, fields: dict[str, Any]
+    ) -> None:
+        self.calls.append(("update_entity", service, version, kind, name, fields))
+
+    def delete_entity(self, service: str, version: int, kind: str, name: str) -> None:
+        self.calls.append(("delete_entity", service, version, kind, name))
+
+    def update_settings(
+        self, service: str, version: int, settings: dict[str, Any]
+    ) -> None:
+        self.calls.append(("update_settings", service, version, settings))
+
+    def batch_dictionary_items(
+        self, service: str, dictionary_id: str, ops: list[dict[str, str]]
+    ) -> None:
+        self.calls.append(("batch_dictionary_items", service, dictionary_id, ops))
+
+    def delete_domain(self, domain_id: str) -> None:
+        self.calls.append(("delete_domain", domain_id))
 
 
 class ApplyTest(unittest.TestCase):
@@ -232,7 +274,7 @@ class ApplyTest(unittest.TestCase):
         ]
         plan.items = {"static_root": [sync.Change(DELETE, "item static_root", "/z")]}
         client = FakeClient()
-        sync.apply(client, svc(), plan)  # type: ignore[arg-type]
+        sync.apply(client, svc(), plan)
         self.assertEqual(
             client.calls,
             [
@@ -256,7 +298,7 @@ class ApplyTest(unittest.TestCase):
         plan = sync.Plan(service_id="sid", base_version=65)
         plan.domains = [sync.Change(DELETE, "domain", "c.example", ref="2")]
         client = FakeClient()
-        sync.apply(client, svc(), plan)  # type: ignore[arg-type]
+        sync.apply(client, svc(), plan)
         self.assertEqual(client.calls, [("delete_domain", "2")])
 
 

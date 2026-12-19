@@ -53,9 +53,9 @@ class TestPlan(unittest.TestCase):
         return client
 
     def run_plan(self, client: FakeClient, blocked: dict[str, list[str]]) -> sync.Plan:
-        result, context = firewall.plan(client, [], plans.plan(), blocked)  # type: ignore[arg-type]
+        result, context = firewall.plan(client, [], plans.plan(), blocked)
         for change in sorted(result.changes, key=firewall.sort_key):
-            firewall.apply(client, change, context)  # type: ignore[arg-type]
+            firewall.apply(client, change, context)
         return result
 
     def test_converges(self) -> None:
@@ -87,7 +87,7 @@ class TestPlan(unittest.TestCase):
         self.assertEqual(block["source"]["ip_group_id"], group["_id"])
         self.assertEqual(in_pair[1]["name"], "from a port forward")
 
-        second, _ = firewall.plan(client, [], plans.plan(), blocked)  # type: ignore[arg-type]
+        second, _ = firewall.plan(client, [], plans.plan(), blocked)
         self.assertEqual(second.changes, [])
 
         # A changed list updates the group in place, the policy stays
@@ -97,7 +97,7 @@ class TestPlan(unittest.TestCase):
             [(c.kind, c.action, c.diff) for c in third.changes],
             [(blocklists.KIND, sync.UPDATE, ["+0", "-1"])],
         )
-        fourth, _ = firewall.plan(client, [], plans.plan(), blocked)  # type: ignore[arg-type]
+        fourth, _ = firewall.plan(client, [], plans.plan(), blocked)
         self.assertEqual(fourth.changes, [])
 
 

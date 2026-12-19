@@ -1,2 +1,8 @@
-# wolfSSL's and wolfSSH's scripts (tinyden's submodules) aren't ours to lint
-extend-exclude = ["tinyden/components/wolfssl/wolfssl", "tinyden/components/wolfssh/wolfssh"]
+# wolfSSL's and wolfSSH's scripts (fetched by tinyden's build) aren't ours to lint
+extend-exclude = ["tinyden/.deps"]
+
+[lint]
+# Every function is annotated (mypy --strict checks the types, see lint.sh)
+extend-select = ["ANN"]
+# Any stays allowed where the data really is untyped (parsed JSON), and narrowed from there
+ignore = ["ANN401"]

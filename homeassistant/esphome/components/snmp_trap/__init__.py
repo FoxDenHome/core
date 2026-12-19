@@ -1,11 +1,13 @@
 """snmp_trap: receive SNMPv1/v2c traps over UDP and fire an automation for each one."""
 
+from typing import Any
+
 import esphome.codegen as cg
 import esphome.config_validation as cv
 from esphome import automation
 from esphome.const import CONF_ID, CONF_PORT
 
-CODEOWNERS = []
+CODEOWNERS: list[str] = []
 DEPENDENCIES = ["esp32", "network"]
 
 snmp_trap_ns = cg.esphome_ns.namespace("snmp_trap")
@@ -28,7 +30,7 @@ CONFIG_SCHEMA = cv.Schema(
 ).extend(cv.COMPONENT_SCHEMA)
 
 
-async def to_code(config):
+async def to_code(config: dict[str, Any]) -> None:
     var = cg.new_Pvariable(config[CONF_ID])
     await cg.register_component(var, config)
 

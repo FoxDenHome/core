@@ -35,7 +35,9 @@
         with subtest("alice is at the machine"):
             retry(lambda _: desktop_of(server, "alice") is not None, timeout_seconds=180)
             wait_for_plasma(server, "alice")
-            sid = desktop_of(server, "alice")
+            desktop = desktop_of(server, "alice")
+            assert desktop is not None
+            sid = desktop  # a plain str, also inside the lambdas below
             alice_vt = fgconsole(server)
             assert session_prop(server, sid, "Active") == "yes"
             wait_for_agent(server, "alice")

@@ -30,11 +30,11 @@ before them; until it exists their body names it with PENDING_GROUP.
 import hashlib
 import json
 from dataclasses import dataclass, replace
-from ipaddress import ip_interface, ip_network
+from ipaddress import IPv4Network, IPv6Network, ip_interface, ip_network
 from typing import Any
 
 from . import blocklists, sync, vpn, zones
-from .api import ApiError, Client
+from .api import ApiError, Console
 
 KIND = "firewall"
 ORDER_KIND = "firewall order"
@@ -115,7 +115,7 @@ def merge_ports(rules: list[Rule]) -> list[Rule]:
     """Merges rules that only differ by destination port. Only within runs of
     one action, so the order between allows and blocks holds."""
     out: list[Rule] = []
-    run: dict[tuple[Any, ...], Rule] = {}
+    run: dict[tuple[str | bool | None, ...], Rule] = {}
     run_action: str | None = None
     for rule in rules:
         if rule.action != run_action:
@@ -282,9 +282,12 @@ def blocked_rules(names: list[str]) -> list[Rule]:
     ]
 
 
-def managed_networks(routers_plan: dict[str, Any]) -> list[tuple[Any, str]]:
+Network = IPv4Network | IPv6Network
+
+
+def managed_networks(routers_plan: dict[str, Any]) -> list[tuple[Network, str]]:
     """(network, zone) for every subnet the gateway has"""
-    nets = []
+    nets: list[tuple[Network, str]] = []
     for vlan in routers_plan["vlans"]:
         for family in ("ipv4", "ipv6"):
             if vlan[family] is not None:
@@ -294,7 +297,7 @@ def managed_networks(routers_plan: dict[str, Any]) -> list[tuple[Any, str]]:
     return nets
 
 
-def zones_of(address: str, networks: list[tuple[Any, str]]) -> list[str]:
+def zones_of(address: str, networks: list[tuple[Network, str]]) -> list[str]:
     """The zones address reaches into, in DESTINATION_ZONES order. A
     supernet (fd2c:f4cb:63be::a00:0/104 spanning the tunnels) reaches every
     zone it overlaps."""
@@ -409,7 +412,7 @@ def current_order(
 
 
 def plan(
-    client: Client,
+    client: Console,
     raw_rules: list[dict[str, Any]],
     routers_plan: dict[str, Any],
     blocked: dict[str, list[str]] | None = None,
@@ -470,7 +473,7 @@ def sort_key(change: sync.Change) -> tuple[int, int]:
     return kinds[change.kind], rank[change.action]
 
 
-def _resolve_group(client: Client, body: dict[str, Any]) -> dict[str, Any]:
+def _resolve_group(client: Console, body: dict[str, Any]) -> dict[str, Any]:
     """body with a PENDING_GROUP network list swapped for its id, now that
     the list exists"""
     group = body["source"].get("ip_group_id", "")
@@ -483,7 +486,7 @@ def _resolve_group(client: Client, body: dict[str, Any]) -> dict[str, Any]:
     return {**body, "source": {**body["source"], "ip_group_id": found["_id"]}}
 
 
-def apply(client: Client, change: sync.Change, context: Context) -> None:
+def apply(client: Console, change: sync.Change, context: Context) -> None:
     if change.kind == blocklists.KIND:
         blocklists.apply(client, change)
         return

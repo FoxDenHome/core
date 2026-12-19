@@ -31,6 +31,8 @@ import time
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
+from http.client import HTTPResponse
+from typing import Literal, NotRequired, TypedDict, Unpack
 
 CATALOG = "https://library.kiwix.org/catalog/v2/entries"
 USER_AGENT = "kiwix-update (FoxDen)"
@@ -40,6 +42,62 @@ ZIM_RE = re.compile(r"^(?P<base>.+)_(?P<date>\d{4}-\d{2})(?P<suffix>[a-z]?)\.zim
 CHUNK = 4 * 1024 * 1024
 STATUS_INTERVAL = 2.0
 FREE_MARGIN = 10 * 1024**3
+
+# A ZIM's date and its suffix (2024-01, a), which order its builds
+Version = tuple[str, str]
+
+
+class Candidate(TypedDict):
+    filename: str
+    version: Version
+    meta4: str
+    size: int
+
+
+class PlanItem(TypedDict):
+    base: str
+    local: str
+    older_local: list[str]
+    error: NotRequired[str]
+    latest: NotRequired[str]
+    size: NotRequired[int]
+    meta4: NotRequired[str]
+    update: NotRequired[bool]
+
+
+class StatusData(TypedDict, total=False):
+    state: str
+    pid: int
+    started_at: str
+    finished_at: str
+    updated_at: str
+    file: str
+    mirror: str
+    done: int
+    total: int
+    speed: float
+    eta: float | None
+    attempt: int
+    position: str
+    queue: list[str]
+    last_error: str
+    results: dict[str, str]
+
+
+# What only describes the download in progress, dropped when an update run ends
+ProgressKey = Literal[
+    "file", "mirror", "done", "total", "speed", "eta", "attempt", "position", "queue"
+]
+
+
+class Args(argparse.Namespace):
+    data_dir: str | None
+    library: str | None
+    status: str | None
+    kiwix_manage: str
+    command: str
+    attempts: int  # update
+    force: bool  # reindex
 
 
 def now() -> str:
@@ -61,26 +119,30 @@ def fmt_duration(s: float) -> str:
     return f"{h}h{m:02d}m" if h else f"{m}m{s:02d}s"
 
 
-def parse_zim_name(filename: str):
+def parse_zim_name(filename: str) -> tuple[str, Version] | None:
     m = ZIM_RE.match(filename)
     if not m:
         return None
     return m.group("base"), (m.group("date"), m.group("suffix"))
 
 
-def http_get(url: str, timeout: float = 60, headers: dict | None = None):
+def http_get(
+    url: str, timeout: float = 60, headers: dict[str, str] | None = None
+) -> HTTPResponse:
     req = urllib.request.Request(
         url, headers={"User-Agent": USER_AGENT, **(headers or {})}
     )
-    return urllib.request.urlopen(req, timeout=timeout)
+    # What urlopen returns for http(s) URLs (typeshed has it as Any)
+    resp: HTTPResponse = urllib.request.urlopen(req, timeout=timeout)
+    return resp
 
 
 class Status:
     """The JSON status file `kiwix-update status` reads."""
 
-    def __init__(self, path: str | None):
+    def __init__(self, path: str | None) -> None:
         self.path = path
-        self.data = {}
+        self.data: StatusData = {}
         self._last_write = 0.0
         if path:
             try:
@@ -89,7 +151,7 @@ class Status:
             except (OSError, ValueError):
                 self.data = {}
 
-    def set(self, force: bool = True, **kwargs):
+    def set(self, force: bool = True, **kwargs: Unpack[StatusData]) -> None:
         self.data.update(kwargs)
         self.data["updated_at"] = now()
         self.data["pid"] = os.getpid()
@@ -107,9 +169,10 @@ class Status:
         os.replace(tmp, self.path)
 
 
-def catalog_latest(base: str):
+def catalog_latest(base: str) -> Candidate | None:
     """Newest catalog build for a local ZIM's base name (name, or name_flavour)."""
-    candidates = [(base, None)]
+    candidates: list[tuple[str, str | None]] = [(base, None)]
+    flavour: str | None
     if "_" in base:
         name, flavour = base.rsplit("_", 1)
         candidates.append((name, flavour))
@@ -117,7 +180,7 @@ def catalog_latest(base: str):
         url = f"{CATALOG}?{urllib.parse.urlencode({'name': name, 'count': '-1'})}"
         with http_get(url) as r:
             root = ET.fromstring(r.read())
-        best = None
+        best: Candidate | None = None
         for entry in root.iter(f"{NS_ATOM}entry"):
             if (entry.findtext(f"{NS_ATOM}name") or "") != name:
                 continue
@@ -133,7 +196,7 @@ def catalog_latest(base: str):
                 parsed = parse_zim_name(filename)
                 if not parsed or parsed[0] != base:
                     continue
-                cand = {
+                cand: Candidate = {
                     "filename": filename,
                     "version": parsed[1],
                     "meta4": href,
@@ -146,9 +209,9 @@ def catalog_latest(base: str):
     return None
 
 
-def scan(data_dir: str):
+def scan(data_dir: str) -> dict[str, list[tuple[Version, str]]]:
     """Local ZIMs, grouped by base name; only the newest of each base counts."""
-    books = {}
+    books: dict[str, list[tuple[Version, str]]] = {}
     for filename in sorted(os.listdir(data_dir)):
         parsed = parse_zim_name(filename)
         if not parsed or not os.path.isfile(os.path.join(data_dir, filename)):
@@ -158,11 +221,11 @@ def scan(data_dir: str):
     return {base: sorted(files) for base, files in books.items()}
 
 
-def plan(data_dir: str):
-    result = []
+def plan(data_dir: str) -> list[PlanItem]:
+    result: list[PlanItem] = []
     for base, files in scan(data_dir).items():
         version, filename = files[-1]
-        item = {
+        item: PlanItem = {
             "base": base,
             "local": filename,
             "older_local": [f for _, f in files[:-1]],
@@ -184,7 +247,7 @@ def plan(data_dir: str):
     return result
 
 
-def read_meta4(url: str):
+def read_meta4(url: str) -> tuple[int, str | None, list[str]]:
     with http_get(url) as r:
         root = ET.fromstring(r.read())
     f = root.find(f"{NS_META4}file")
@@ -207,7 +270,7 @@ def read_meta4(url: str):
     return size, sha256, mirrors
 
 
-def download(item: dict, data_dir: str, status: Status, attempts: int):
+def download(item: PlanItem, data_dir: str, status: Status, attempts: int) -> None:
     size, sha256, mirrors = read_meta4(item["meta4"])
     if not sha256:
         raise RuntimeError("metalink has no SHA-256")
@@ -217,8 +280,8 @@ def download(item: dict, data_dir: str, status: Status, attempts: int):
     for stale in os.listdir(partial_dir):
         if (
             stale != item["latest"]
-            and parse_zim_name(stale)
-            and parse_zim_name(stale)[0] == item["base"]
+            and (parsed := parse_zim_name(stale))
+            and parsed[0] == item["base"]
         ):
             os.unlink(os.path.join(partial_dir, stale))
 
@@ -361,8 +424,8 @@ def reindex(
     return True
 
 
-def cmd_check(args):
-    for item in plan(args.data_dir):
+def cmd_check(args: Args, data_dir: str) -> int:
+    for item in plan(data_dir):
         if "error" in item:
             print(f"{item['local']}: {item['error']}")
         elif item["update"]:
@@ -374,13 +437,13 @@ def cmd_check(args):
     return 0
 
 
-def cmd_update(args):
+def cmd_update(args: Args, data_dir: str) -> int:
     status = Status(args.status)
     status.data = {"state": "checking", "started_at": now(), "results": {}}
     status.set()
     failed = False
     try:
-        items = plan(args.data_dir)
+        items = plan(data_dir)
         todo = [i for i in items if i.get("update")]
         status.set(queue=[i["latest"] for i in todo])
         for item in items:
@@ -395,20 +458,20 @@ def cmd_update(args):
             )
             print(f"updating {item['local']} -> {item['latest']}", flush=True)
             try:
-                download(item, args.data_dir, status, args.attempts)
+                download(item, data_dir, status, args.attempts)
                 status.data["results"][item["local"]] = f"updated to {item['latest']}"
             except Exception as e:  # noqa: BLE001
                 print(f"{item['latest']}: {e}", file=sys.stderr, flush=True)
                 status.data["results"][item["local"]] = f"error: {e}"
                 failed = True
             if args.library:
-                reindex(args.data_dir, args.library, args.kiwix_manage)
+                reindex(data_dir, args.library, args.kiwix_manage)
         if args.library:
-            reindex(args.data_dir, args.library, args.kiwix_manage)
+            reindex(data_dir, args.library, args.kiwix_manage)
     except Exception as e:
         status.set(state="failed", last_error=str(e), finished_at=now())
         raise
-    for k in (
+    progress_keys: tuple[ProgressKey, ...] = (
         "file",
         "mirror",
         "done",
@@ -418,18 +481,19 @@ def cmd_update(args):
         "attempt",
         "position",
         "queue",
-    ):
+    )
+    for k in progress_keys:
         status.data.pop(k, None)
     status.set(state="failed" if failed else "idle", finished_at=now())
     return 1 if failed else 0
 
 
-def cmd_reindex(args):
-    reindex(args.data_dir, args.library, args.kiwix_manage, force=args.force)
+def cmd_reindex(args: Args, data_dir: str, library: str) -> int:
+    reindex(data_dir, library, args.kiwix_manage, force=args.force)
     return 0
 
 
-def cmd_status(args):
+def cmd_status(args: Args) -> int:
     s = Status(args.status).data
     if not s:
         print("no status yet (the updater has not run since boot)")
@@ -458,8 +522,8 @@ def cmd_status(args):
         line = f"progress:  [{'#' * filled}{'.' * (bar_w - filled)}] {pct:5.1f}%  {fmt_bytes(done)} / {fmt_bytes(total)}"
         if s.get("speed") and state == "downloading":
             line += f"  {fmt_bytes(s['speed'])}/s"
-            if s.get("eta") is not None:
-                line += f"  ETA {fmt_duration(s['eta'])}"
+            if (eta := s.get("eta")) is not None:
+                line += f"  ETA {fmt_duration(eta)}"
         print(line)
     if s.get("mirror") and state in ("downloading", "retrying"):
         print(f"mirror:    {s['mirror']}")
@@ -475,7 +539,7 @@ def cmd_status(args):
     return 0
 
 
-def main():
+def main() -> int:
     p = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
@@ -494,7 +558,7 @@ def main():
     )
     r = sub.add_parser("reindex")
     r.add_argument("--force", action="store_true")
-    args = p.parse_args()
+    args = p.parse_args(namespace=Args())
 
     if args.command == "status":
         if not args.status:
@@ -502,11 +566,11 @@ def main():
         return cmd_status(args)
     if not args.data_dir:
         p.error("--data-dir (or KIWIX_DATA_DIR) is required")
-    if args.command == "reindex" and not args.library:
-        p.error("--library (or KIWIX_LIBRARY) is required")
-    return {"check": cmd_check, "update": cmd_update, "reindex": cmd_reindex}[
-        args.command
-    ](args)
+    if args.command == "reindex":
+        if not args.library:
+            p.error("--library (or KIWIX_LIBRARY) is required")
+        return cmd_reindex(args, args.data_dir, args.library)
+    return {"check": cmd_check, "update": cmd_update}[args.command](args, args.data_dir)
 
 
 if __name__ == "__main__":

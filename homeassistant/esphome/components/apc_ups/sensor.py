@@ -1,3 +1,5 @@
+from typing import Any, TypedDict
+
 import esphome.codegen as cg
 import esphome.config_validation as cv
 from esphome.components import sensor
@@ -25,8 +27,21 @@ from . import APC_UPS_CHILD_SCHEMA, CONF_APC_UPS_ID, apc_ups_ns
 DEPENDENCIES = ["apc_ups"]
 
 
-def _schema(unit, device_class, accuracy, diagnostic=False, icon=None):
-    kwargs = {
+class _SensorSchemaArgs(TypedDict, total=False):
+    """The keyword arguments of sensor.sensor_schema() that _schema passes."""
+
+    unit_of_measurement: str
+    accuracy_decimals: int
+    state_class: str
+    device_class: str
+    entity_category: str
+    icon: str
+
+
+def _schema(
+    unit: str, device_class: str | None, accuracy: int, diagnostic: bool = False, icon: str | None = None
+) -> cv.Schema:
+    kwargs: _SensorSchemaArgs = {
         "unit_of_measurement": unit,
         "accuracy_decimals": accuracy,
         "state_class": STATE_CLASS_MEASUREMENT,
@@ -64,7 +79,7 @@ CONFIG_SCHEMA = APC_UPS_CHILD_SCHEMA.extend(
 )
 
 
-async def to_code(config):
+async def to_code(config: dict[str, Any]) -> None:
     hub = await cg.get_variable(config[CONF_APC_UPS_ID])
     for key, (value, _) in SENSORS.items():
         if conf := config.get(key):

@@ -4,3 +4,4 @@ node_modules
 result
 .venv
 .gradle
+.mypy_cache

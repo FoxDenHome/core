@@ -18,7 +18,7 @@ Two parts, as Network 11 keeps them:
 from typing import Any
 
 from . import networks, sync
-from .api import Client
+from .api import Console
 
 SETTING_KIND = "mdns setting"
 SETTING_KEY = "mdns"
@@ -39,7 +39,7 @@ def desired_networks(ids: list[str]) -> dict[str, Any]:
     return {"mdns_enabled_for": "some", "mdns_enabled_for_network_ids": sorted(ids)}
 
 
-def plan(client: Client, routers_plan: dict[str, Any]) -> sync.Plan:
+def plan(client: Console, routers_plan: dict[str, Any]) -> sync.Plan:
     p = sync.Plan()
 
     wanted = desired_setting()
@@ -96,7 +96,7 @@ def plan(client: Client, routers_plan: dict[str, Any]) -> sync.Plan:
     return p
 
 
-def apply(client: Client, change: sync.Change) -> None:
+def apply(client: Console, change: sync.Change) -> None:
     assert change.body is not None
     if change.kind == SETTING_KIND:
         body = {k: v for k, v in change.body.items() if k not in ("_id", "site_id")}

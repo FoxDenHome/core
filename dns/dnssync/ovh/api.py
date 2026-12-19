@@ -100,7 +100,8 @@ class Client:
 
     def list_blocks(self) -> list[str]:
         """The IP blocks of the account (1.2.3.4/32, 2001:db8::/64, ...)"""
-        return self.call("GET", "/ip")
+        blocks: list[str] = self.call("GET", "/ip")
+        return blocks
 
     def list_reverses(self, block: str) -> dict[str, str]:
         """IP => reverse (with its trailing dot) of the custom reverses in block"""

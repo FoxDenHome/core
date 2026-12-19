@@ -1,6 +1,8 @@
 // An XSS test payload, served as /xsstest.js: a page that runs it says hello and, when it
 // was loaded from doridian.net or f0x.es, replaces its own <script> with the icon.
 
+// Merges into the global Window (a classic script, not a module)
+// oxlint-disable-next-line no-unused-vars
 interface Window {
 	_xss_doridian_found?: boolean;
 }

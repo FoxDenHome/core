@@ -1,3 +1,5 @@
+from typing import Any
+
 import esphome.codegen as cg
 import esphome.config_validation as cv
 from esphome.components import display
@@ -26,7 +28,7 @@ MODELS = {
 }
 
 
-def _add_metadata(config):
+def _add_metadata(config: dict[str, Any]) -> dict[str, Any]:
     columns, rows, pixels = MODELS[config[CONF_MODEL]]
     display.add_metadata(
         config[CONF_ID],
@@ -52,7 +54,7 @@ CONFIG_SCHEMA = cv.All(
     _add_metadata,
 )
 
-async def to_code(config):
+async def to_code(config: dict[str, Any]) -> None:
     parent = await cg.get_variable(config[CONF_STREAMDECK_ID])
     var = cg.new_Pvariable(config[CONF_ID])
     await display.register_display(var, config)
@@ -65,4 +67,6 @@ async def to_code(config):
         lambda_ = await cg.process_lambda(
             config[CONF_LAMBDA], [(display.DisplayRef, "it")], return_type=cg.void
         )
+        # process_lambda only returns None for None, and a validated lambda is never None
+        assert lambda_ is not None
         cg.add(var.set_writer(lambda_))

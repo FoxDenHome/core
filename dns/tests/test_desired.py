@@ -5,7 +5,9 @@ from dnssync.cloudns import desired
 from dnssync.cloudns.records import Record
 
 
-def rec(name: str, type: str, value: str, ttl: int = 3600, **extra: Any):
+def rec(
+    name: str, type: str, value: str, ttl: int = 3600, **extra: Any
+) -> dict[str, Any]:
     return {"name": name, "type": type, "value": value, "ttl": ttl, **extra}
 
 

@@ -21,6 +21,7 @@ import os
 import sys
 
 try:
+    # fontTools ships neither types nor a py.typed marker, and no stubs exist
     from fontTools import subset
     from fontTools.ttLib import TTFont
 except ImportError:
@@ -45,9 +46,9 @@ def upstream() -> str:
     return hits[0]
 
 
-def codepoints(*ranges) -> list:
+def codepoints(*ranges: int | tuple[int, int]) -> list[int]:
     """Flatten a mix of single codepoints and inclusive (lo, hi) pairs."""
-    out = []
+    out: list[int] = []
     for item in ranges:
         if isinstance(item, tuple):
             out.extend(range(item[0], item[1] + 1))
@@ -96,12 +97,12 @@ def rename(path: str) -> str:
     """
     font = TTFont(path)
     name = font["name"]
-    family = None
+    family: str | None = None
     for record in name.names:
         # 1 family, 3 unique id, 4 full name, 6 PostScript, 16/17 typographic.
         if record.nameID not in (1, 3, 4, 6, 16):
             continue
-        text = record.toUnicode()
+        text: str = record.toUnicode()
         if DERIVATIVE in text:
             continue
         # PostScript names take no spaces, and the unique id is free-form.
@@ -123,7 +124,7 @@ def main() -> None:
         src_path = os.path.join(src, name)
         out_path = os.path.join(OUT, out_name)
 
-        have = set(TTFont(src_path, fontNumber=0).getBestCmap())
+        have: set[int] = set(TTFont(src_path, fontNumber=0).getBestCmap())
         keep = sorted(set(wanted) & have)
         missing = len(set(wanted)) - len(keep)
 

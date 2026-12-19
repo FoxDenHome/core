@@ -194,7 +194,7 @@ export class Sound {
   // --- the sequencer
 
   private makeMotif(): (Note | null)[] {
-    const out: (Note | null)[] = new Array(32).fill(null);
+    const out = Array.from({ length: 32 }, (): Note | null => null);
     let deg = 5 + Math.floor(Math.random() * 3);
     const hook = pick(RHYTHMS);
     for (let b = 0; b < 2; b++) {
