@@ -51,7 +51,7 @@ pkgs.clangStdenv.mkDerivation {
     ffmpeg
     fmt
     boost
-    xxHash
+    xxhash
     zydis
     robin-map
     protobuf
@@ -60,7 +60,7 @@ pkgs.clangStdenv.mkDerivation {
     zlib
     libpng
     miniupnpc
-    xorg.libX11
+    libx11
   ];
 
   # cmake is only driven by build-linux.sh
