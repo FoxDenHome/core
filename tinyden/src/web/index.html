@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>tinyden</title>
+    <link rel="stylesheet" href="/app.css">
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <div class="header">
+      <h1>tinyden</h1>
+      <h2>Quick links</h2>
+      <ul class="header-bottom">
+        <li><a href="#/">Home directory</a></li>
+        <li><a href="#" id="logout">Log out</a> <span id="who"></span></li>
+      </ul>
+      <p class="status" id="status"></p>
+    </div>
+    <h1 class="pwd">Current directory: <span id="crumbs"></span></h1>
+    <div class="toolbar">
+      <button type="button" id="upload-button">Upload files</button>
+      <button type="button" id="mkdir-button">New folder</button>
+      <input type="file" id="upload-input" multiple hidden>
+      <span class="hint">or drop files anywhere on the page</span>
+    </div>
+    <div id="transfers" class="transfers"></div>
+    <p id="error" class="error" hidden></p>
+    <table>
+      <thead>
+        <tr>
+          <th><a href="#" data-sort="name"><span class="text">Name</span><span class="icon icon-small">&nbsp;</span></a></th>
+          <th><a href="#" data-sort="mtime"><span class="text">Last modified</span><span class="icon icon-small">&nbsp;</span></a></th>
+          <th class="numeric-cell"><a href="#" data-sort="size"><span class="icon icon-small">&nbsp;</span><span class="text">Size</span></a></th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody id="files"></tbody>
+    </table>
+    <p id="empty" class="empty" hidden>This directory is empty.</p>
+    <div id="drop" class="drop" hidden><span>Drop to upload here</span></div>
+    <dialog id="dialog" class="share-dialog">
+      <form method="dialog">
+        <h2 id="dialog-title"></h2>
+        <p id="dialog-text"></p>
+        <label id="dialog-label" for="dialog-input">Name</label>
+        <input type="text" id="dialog-input" autocomplete="off" spellcheck="false">
+        <p id="dialog-hint" class="hint"></p>
+        <div class="dialog-buttons">
+          <button type="button" id="dialog-cancel">Cancel</button>
+          <button type="submit" id="dialog-ok" class="primary">OK</button>
+        </div>
+      </form>
+    </dialog>
+  </body>
+</html>

@@ -1,5 +1,21 @@
 { ... }:
 {
+  # tinyden's web UI logs in with Kanidm (src/web.c): a public client with
+  # PKCE, whose preferred_username is the SFTP user name
+  config.foxDen.services.kanidm.oauth2.tinyden = {
+    present = true;
+    public = true;
+    displayName = "tinyden";
+    preferShortUsername = true;
+    originUrl = "https://tinyden.foxden.network/oauth/callback";
+    originLanding = "https://tinyden.foxden.network/";
+    imageFile = ../../../files/icons/nas.svg;
+    scopeMaps.login-users = [
+      "openid"
+      "profile"
+    ];
+  };
+
   config.foxDen.hosts.hosts = {
     # tinyden/ (ESP32-P4 file vault). tinyden.yml's deploy job pushes firmware to it.
     tinyden = {
@@ -13,6 +29,9 @@
           "fd2c:f4cb:63be:5::a03/64"
         ];
       };
+      # Its own HTTPS (certificate from devicecerts on islandfox), on the LAN
+      # only: never webservice.enable, which would publish it through foxIngress
+      launcher.webUI.url = "https://tinyden.foxden.network/";
     };
     remarkable.interfaces.default = {
       driver.name = "null";

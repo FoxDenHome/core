@@ -132,7 +132,7 @@ int densftp_host_key_fingerprint(const uint8_t *der, size_t len, char *out, size
 // The user name is also the home directory, so accept one spelling per
 // account: Kanidm names are lowercase, and "Alice" or "alice@domain" would
 // authenticate as alice but get a directory of their own.
-static bool valid_user(const char *u) {
+bool densftp_valid_user(const char *u) {
     if (!*u || u[0] == '.' || u[0] == '-') return false;
     for (const char *p = u; *p; p++) {
         char c = *p;
@@ -147,7 +147,7 @@ static int user_auth(byte type, WS_UserAuthData *d, void *ctx) {
     if (!d->username || d->usernameSz == 0 || d->usernameSz >= sizeof(user)) return WOLFSSH_USERAUTH_INVALID_USER;
     memcpy(user, d->username, d->usernameSz);
     user[d->usernameSz] = 0;
-    if (!valid_user(user)) return WOLFSSH_USERAUTH_INVALID_USER;
+    if (!densftp_valid_user(user)) return WOLFSSH_USERAUTH_INVALID_USER;
     const WS_UserAuthData_PublicKey *pk = &d->sf.publicKey;
     if (pk->isCert || !pk->publicKey || !pk->publicKeyType) return WOLFSSH_USERAUTH_INVALID_PUBLICKEY;
     char ktype[64];
@@ -334,4 +334,25 @@ int densftp_serve(int fd, const char *peer) {
     wolfSSH_free(ssh);
     free(s);
     return r;
+}
+
+densftp_fs *densftp_fs_open(const char *user) {
+    if (!s_ctx || !densftp_valid_user(user) || strlen(user) >= DSF_USER_MAX) return NULL;
+    dsf_session *s = calloc(1, sizeof(*s));
+    if (!s) return NULL;
+    strcpy(s->user, user);
+    s->home = dsf_cfg.home_dirs;
+    int e = dsf_session_setup(s);
+    if (e) {
+        dsf_log(DENFS_LOG_ERR, "can't set up the home directory of %s (%d)", user, e);
+        free(s);
+        return NULL;
+    }
+    return s;
+}
+
+void densftp_fs_close(densftp_fs *s) {
+    if (!s) return;
+    dsf_session_close_all(s);
+    free(s);
 }

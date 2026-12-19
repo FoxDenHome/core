@@ -9,15 +9,18 @@
 let
   cfg = config.foxDen.deviceCerts;
 
-  # Eaton cards make their own key and get a CSR signed, everything else gets
-  # a certificate from security.acme
-  acmeDevices = lib.filterAttrs (_: device: device.type != "eaton") cfg.devices;
+  # Eaton cards and tinyden make their own key and get a CSR signed (by lego
+  # in devicecert), everything else gets a certificate from security.acme
+  ownKey = device: device.type == "eaton" || device.type == "tinyden";
+  acmeDevices = lib.filterAttrs (_: device: !ownKey device) cfg.devices;
+  # tinyden takes its certificate without a login
+  radiusDevices = lib.filterAttrs (_: device: device.type != "tinyden") cfg.devices;
 in
 {
   options.foxDen.deviceCerts = with lib.types; {
     enable = lib.mkEnableOption ''
-      Let's Encrypt certificates for the web UIs of UPS/ATS network cards and
-      NetCmdr KVM switches.
+      Let's Encrypt certificates for the web UIs of UPS/ATS network cards,
+      NetCmdr KVM switches and tinyden.
       DNS-01 goes through _acme-challenge.<fqdn>, a CNAME into the ClouDNS zone
       devicecerts-<hostName>.acme.foxden.network (dns/dns.py acme-zones). The
       devicecerts-acme secret holds the API sub-user that may write that zone
@@ -36,6 +39,7 @@ in
                   "eaton"
                   "cyberpower"
                   "netcmdr"
+                  "tinyden"
                 ];
               };
               fqdn = lib.mkOption {
@@ -44,7 +48,7 @@ in
               };
               address = lib.mkOption {
                 type = foxDenLib.types.ipv4WithoutCidr;
-                description = "Address the card sends RADIUS requests from";
+                description = "Address the card sends RADIUS requests from (unused for tinyden)";
               };
             };
           }
@@ -63,7 +67,7 @@ in
     foxDen.services.oauth-jit-radius = {
       staticUsers.devicecerts = {
         groups = [ "superadmins" ];
-        allowedIPs = lib.mapAttrsToList (_: device: device.address) cfg.devices;
+        allowedIPs = lib.mapAttrsToList (_: device: device.address) radiusDevices;
         passwordVariable = "DEVICECERTS_PASSWORD";
       };
       environmentFiles = config.lib.foxDen.sops.mkIfAvailable [
@@ -101,21 +105,32 @@ in
       horizon = "external";
     }) cfg.devices;
 
-    foxDen.firewall.rules = lib.mapAttrsToList (name: device: {
-      table = "filter";
-      chain = "forward";
-      action = "accept";
-      source = {
-        host = hostName;
-      };
-      destination = {
-        host = name;
-        system = "landevices";
-      };
-      dstport = 443;
-      protocol = "tcp";
-      comment = "devicecerts-${hostName}-${name}-allow-https";
-    }) cfg.devices;
+    foxDen.firewall.rules = lib.concatLists (
+      lib.mapAttrsToList (
+        name: device:
+        let
+          allow = port: proto: {
+            table = "filter";
+            chain = "forward";
+            action = "accept";
+            source = {
+              host = hostName;
+            };
+            destination = {
+              host = name;
+              system = "landevices";
+            };
+            dstport = port;
+            protocol = "tcp";
+            comment = "devicecerts-${hostName}-${name}-allow-${proto}";
+          };
+        in
+        [ (allow 443 "https") ]
+        # tinyden hands out its CSR and takes the certificate over HTTP: it
+        # has no HTTPS before it has a certificate
+        ++ lib.optional (device.type == "tinyden") (allow 80 "http")
+      ) cfg.devices
+    );
 
     environment.persistence."/nix/persist/foxden/services".directories = [
       {
@@ -132,7 +147,7 @@ in
           after = [
             "network-online.target"
           ]
-          ++ lib.optional (device.type != "eaton") "acme-${device.fqdn}.service";
+          ++ lib.optional (!ownKey device) "acme-${device.fqdn}.service";
           wants = [ "network-online.target" ];
           path = [
             pkgs.lego
@@ -147,11 +162,11 @@ in
             EnvironmentFile = [
               config.sops.secrets.devicecerts-radius.path
             ]
-            ++ lib.optional (device.type == "eaton") config.sops.secrets.devicecerts-acme.path;
+            ++ lib.optional (ownKey device) config.sops.secrets.devicecerts-acme.path;
             Environment = [ "DEVICECERTS_USERNAME=devicecerts" ];
             ExecStart = [
               "${pkgs.devicecert}/bin/devicecert ${device.type} ${device.fqdn} ${
-                if device.type == "eaton" then "/var/lib/devicecerts/${name}" else "/var/lib/acme/${device.fqdn}"
+                if ownKey device then "/var/lib/devicecerts/${name}" else "/var/lib/acme/${device.fqdn}"
               }"
             ];
           };

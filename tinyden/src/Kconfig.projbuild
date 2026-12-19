@@ -165,6 +165,31 @@ menu "tinyden"
                 group membership takes effect after this long.
     endmenu
 
+    menu "Web UI"
+        config TD_WEB_FQDN
+            string "Name in the certificate and the login redirect"
+            default "tinyden.foxden.network"
+
+        config TD_WEB_PORT
+            int "HTTPS port"
+            default 443
+
+        config TD_WEB_OAUTH_CLIENT
+            string "Kanidm OAuth2 client (public, with PKCE)"
+            default "tinyden"
+            help
+                Its redirect URL is https://<name>/oauth/callback.
+
+        config TD_WEB_SESSION_H
+            int "Hours a web login lasts"
+            default 12
+
+        config TD_WEB_MAX_CONNECTIONS
+            int "Maximum open HTTPS connections"
+            range 2 10
+            default 6
+    endmenu
+
     config TD_METRICS_PORT
         int "HTTP port for /metrics and OTA"
         default 80

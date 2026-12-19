@@ -157,6 +157,11 @@ static esp_err_t metrics_get(httpd_req_t *req)
     metric(&o, "ssh_keys_rejected_total", "counter", "Public keys offered at login and refused", s.keys_rejected);
     metric(&o, "hw_aes_gcm", "gauge", "SSH's AES-GCM runs on the AES engine (passed its self-test at boot)",
            td_hwcrypto_active());
+    metric(&o, "web_sessions", "gauge", "Web UI logins that haven't expired", s.web_sessions);
+    metric(&o, "web_logins_total", "counter", "Web UI logins", s.web_logins_total);
+    metric(&o, "web_logins_refused_total", "counter", "Web UI logins refused", s.web_logins_refused);
+    metric(&o, "web_cert_expiry_timestamp_seconds", "gauge",
+           "When the web UI's certificate expires (0: none)", (double)td_cert_expiry());
     metric(&o, "kanidm_requests_total", "counter", "Requests to Kanidm", s.kanidm_requests);
     metric(&o, "kanidm_errors_total", "counter", "Requests to Kanidm that failed", s.kanidm_errors);
     fs_metrics(&o);
@@ -185,5 +190,6 @@ void td_metrics_start(void)
     const httpd_uri_t uri = {.uri = "/metrics", .method = HTTP_GET, .handler = metrics_get};
     httpd_register_uri_handler(server, &uri);
     td_ota_register(server);
-    ESP_LOGI(TAG, "serving /metrics, /ota and /restart on port %d", CONFIG_TD_METRICS_PORT);
+    td_cert_register(server);
+    ESP_LOGI(TAG, "serving /metrics, /ota, /restart and /cert on port %d", CONFIG_TD_METRICS_PORT);
 }

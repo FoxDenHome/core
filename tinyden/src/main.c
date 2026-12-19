@@ -78,6 +78,8 @@ void app_main(void)
     td_kanidm_init();
     td_hwcrypto_start(); /* before SFTP, which offers AES-GCM only if it works */
     td_sftp_start();
+    td_cert_init();
+    td_web_start();     /* before the HTTP server, whose POST /cert reloads it */
     td_metrics_start();
     /* Network and HTTP are up, so a bad image can still be replaced: keep it. */
     td_ota_mark_valid();

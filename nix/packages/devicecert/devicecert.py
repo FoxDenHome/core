@@ -5,6 +5,12 @@ devicecert eaton <fqdn> <lego dir>
     gets it signed over DNS-01 (CLOUDNS_SUB_AUTH_ID, CLOUDNS_AUTH_PASSWORD)
     and the result goes back to the card.
 
+devicecert tinyden <fqdn> <lego dir>
+    tinyden's web UI. Like eaton: it keeps its key and hands out a CSR at
+    http://<fqdn>/cert/csr, and takes the signed chain at POST /cert (no
+    login: it only takes a chain for its own key and name that a public CA
+    signed).
+
 devicecert cyberpower <fqdn> <cert dir>
     CyberPower RMCARD, with HTTPS already enabled. Uploads the certificate and
     key security.acme keeps in <cert dir>.
@@ -13,9 +19,9 @@ devicecert netcmdr <fqdn> <cert dir>
     Tripp Lite NetCommander IP KVM, through the netcmdr CLI. Same as
     cyberpower otherwise.
 
-All log in with DEVICECERTS_USERNAME/DEVICECERTS_PASSWORD (a static RADIUS
-user) and leave the device alone while it serves a certificate that is good
-for a while longer, or that already matches the one in <cert dir>.
+The others log in with DEVICECERTS_USERNAME/DEVICECERTS_PASSWORD (a static
+RADIUS user). All leave the device alone while it serves a certificate that is
+good for a while longer, or that already matches the one in <cert dir>.
 """
 
 import base64
@@ -221,6 +227,28 @@ def eaton(fqdn: str, lego_dir: Path) -> None:
     # but lego (Go) takes
     log("Certificate: card made a CSR")
 
+    issued = sign_csr(fqdn, lego_dir, csr)
+    leaf = x509.load_pem_x509_certificates(issued)[0]
+    log(f"Certificate: Let's Encrypt issued {fingerprint(leaf)}")
+
+    # Try the chain first, then just the leaf
+    import_url = service["certificate"]["actions"]["#import"]
+    for pem in (issued, leaf.public_bytes(serialization.Encoding.PEM)):
+        try:
+            call("POST", import_url, {"certificate": pem.decode(), "format": "PEM"})
+        except CardError as e:
+            log(f"Certificate: card rejected it: {e}")
+            continue
+        log("Certificate: card took it")
+        break
+    else:
+        raise CardError("card took neither the chain nor the leaf")
+
+    wait_served(fqdn, fingerprint(leaf))
+
+
+def sign_csr(fqdn: str, lego_dir: Path, csr: bytes) -> bytes:
+    """Has lego get the CSR signed over DNS-01; the chain it issued, PEM."""
     lego_dir.mkdir(parents=True, exist_ok=True)
     (lego_dir / "card.csr").write_bytes(csr)
     subprocess.run(
@@ -242,23 +270,38 @@ def eaton(fqdn: str, lego_dir: Path) -> None:
         ],
         check=True,
     )
-    issued = (lego_dir / "certificates" / f"{fqdn}.crt").read_bytes()
+    return (lego_dir / "certificates" / f"{fqdn}.crt").read_bytes()
+
+
+def tinyden(fqdn: str, lego_dir: Path) -> None:
+    # tinyden serves its chain, so a certificate that verifies is its own
+    current = served_cert(fqdn)
+    if (
+        current
+        and trusted(fqdn)
+        and current.not_valid_after_utc - datetime.now(UTC) > RENEW_BEFORE
+    ):
+        log(f"Certificate: valid until {current.not_valid_after_utc}")
+        return
+    log(f"Certificate: {fingerprint(current)} needs replacing")
+
+    # Plain HTTP: until it has a certificate, it has no HTTPS
+    def call(method: str, path: str, body: bytes | None = None) -> bytes:
+        req = urllib.request.Request(f"http://{fqdn}{path}", method=method, data=body)
+        try:
+            with urllib.request.urlopen(req, timeout=60) as res:
+                data: bytes = res.read()
+                return data
+        except urllib.error.HTTPError as e:
+            raise CardError(f"{method} {path}: {e.code} {e.read()[:2000]!r}") from e
+
+    csr = call("GET", "/cert/csr")
+    log("Certificate: got tinyden's CSR")
+    issued = sign_csr(fqdn, lego_dir, csr)
     leaf = x509.load_pem_x509_certificates(issued)[0]
     log(f"Certificate: Let's Encrypt issued {fingerprint(leaf)}")
-
-    # Try the chain first, then just the leaf
-    import_url = service["certificate"]["actions"]["#import"]
-    for pem in (issued, leaf.public_bytes(serialization.Encoding.PEM)):
-        try:
-            call("POST", import_url, {"certificate": pem.decode(), "format": "PEM"})
-        except CardError as e:
-            log(f"Certificate: card rejected it: {e}")
-            continue
-        log("Certificate: card took it")
-        break
-    else:
-        raise CardError("card took neither the chain nor the leaf")
-
+    call("POST", "/cert", issued)
+    log("Certificate: tinyden took it")
     wait_served(fqdn, fingerprint(leaf))
 
 
@@ -457,7 +500,12 @@ def netcmdr(fqdn: str, cert_dir: Path) -> None:
 
 
 def main() -> None:
-    handlers = {"eaton": eaton, "cyberpower": cyberpower, "netcmdr": netcmdr}
+    handlers = {
+        "eaton": eaton,
+        "tinyden": tinyden,
+        "cyberpower": cyberpower,
+        "netcmdr": netcmdr,
+    }
     if len(sys.argv) != 4 or sys.argv[1] not in handlers:
         fatal(f"usage: {sys.argv[0]} {'|'.join(handlers)} <fqdn> <dir>")
     kind, fqdn, path = sys.argv[1], sys.argv[2], Path(sys.argv[3])

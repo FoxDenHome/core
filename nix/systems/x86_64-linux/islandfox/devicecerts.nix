@@ -19,6 +19,10 @@
         type = "netcmdr";
         address = "10.1.13.2";
       };
+      tinyden = {
+        type = "tinyden";
+        address = "10.5.10.3";
+      };
     };
   };
 }

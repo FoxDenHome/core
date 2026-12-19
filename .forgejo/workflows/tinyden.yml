@@ -29,6 +29,10 @@ env:
   # Its packages, platforms and download cache are cached between runs (see
   # tinytime.yml for why penv is not).
   PLATFORMIO_CORE_DIR: /home/runner/cache/platformio
+  # Nix and the Nix substituters come pre-configured in the runner image: the
+  # flake's tsc type-checks the web UI's script (src/web/app.ts) and its
+  # esbuild builds it into the firmware (tools/build_web.py)
+  NIX_CONFIG: access-tokens = github.com=${{ secrets.EXT_GITHUB_TOKEN }}
 
 jobs:
   build:
@@ -50,9 +54,11 @@ jobs:
             /home/runner/cache/platformio/platforms
             /home/runner/cache/platformio/.cache
           key: platformio-tinyden-v1-${{ matrix.env }}-${{ hashFiles('tinyden/platformio.ini') }}
+      - name: Type-check the web UI's script
+        run: nix shell --inputs-from ../nix 'nixpkgs#typescript' -c tsc -p .
       - name: Build
         # uv comes pre-installed in the runner image
-        run: uvx --from "platformio==$PLATFORMIO_VERSION" pio run -e ${{ matrix.env }}
+        run: nix shell --inputs-from ../nix 'nixpkgs#esbuild' -c uvx --from "platformio==$PLATFORMIO_VERSION" pio run -e ${{ matrix.env }}
       - uses: https://data.forgejo.org/actions/cache/save@v6
         if: steps.cache.outputs.cache-hit != 'true'
         with:
@@ -83,7 +89,7 @@ jobs:
       - name: Build with the OTA password
         env:
           TD_OTA_PASSWORD: ${{ secrets.TD_OTA_PASSWORD }}
-        run: uvx --from "platformio==$PLATFORMIO_VERSION" pio run -e p4
+        run: nix shell --inputs-from ../nix 'nixpkgs#esbuild' -c uvx --from "platformio==$PLATFORMIO_VERSION" pio run -e p4
       - name: Flash over OTA
         env:
           TD_OTA_PASSWORD: ${{ secrets.TD_OTA_PASSWORD }}

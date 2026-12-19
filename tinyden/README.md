@@ -4,8 +4,10 @@ A small file vault for a safe. An ESP32-P4 keeps two (up to four) USB sticks
 as a checksummed mirror and serves them over SFTP. Logins use the SSH keys
 people already have in Kanidm.
 
-- **SFTP only.** There is no shell. Each user gets their own directory,
-  `/<user>`, created at first login.
+- **SFTP and a web UI.** There is no shell. Each user gets their own
+  directory, `/<user>`, created at first login. The web UI
+  (https://tinyden.foxden.network/, LAN only) logs in with Kanidm and
+  browses, uploads, downloads, renames and deletes in it.
 - **Every file is on every stick.** The sticks hold a copy-on-write
   filesystem, [denfs](docs/denfs.md), with every block at the same address on
   each stick.
@@ -20,7 +22,9 @@ people already have in Kanidm.
                                      │
  SSH clients ── sftp.c (wolfSSH) ── densftp ── keys and groups from Kanidm
                                      │
-             HTTP :80 ── /metrics (Prometheus), /ota, /restart
+     browsers ── web.c (HTTPS :443) ─┘   login: Kanidm OAuth2
+
+             HTTP :80 ── /metrics (Prometheus), /ota, /restart, /cert
 ```
 
 ## Hardware
@@ -71,7 +75,7 @@ the Kanidm user name, lowercase: `sftp alice@tinyden`.
 ### 3. Build and flash
 
 ```sh
-TD_OTA_PASSWORD=... pio run -e p4 -t upload
+TD_OTA_PASSWORD=... nix shell nixpkgs#esbuild -c pio run -e p4 -t upload
 ```
 
 The OTA password (and `TD_KANIDM_TOKEN`, if set) is compiled into the image and saved to NVS on first boot.
@@ -86,6 +90,36 @@ On first boot tinyden makes an Ed25519 host key and logs its fingerprint.
 
 Plug in the sticks. tinyden waits up to a minute after boot for every member
 of the mirror, then mounts.
+
+## Web UI
+
+`https://tinyden.foxden.network/` (`src/web.c`, the page in `src/web/`).
+It's on the LAN only, never through foxIngress. It serves the same files as
+SFTP, through densftp, so a user sees `/<user>` in it, as over SFTP.
+
+- **Login.** Kanidm's OAuth2 client `tinyden` (a public client with PKCE,
+  declared in `nix/systems/x86_64-linux/landevices/devices.nix`). The ID
+  token's `preferred_username` is the user, who also needs to pass the SFTP
+  group check. Sessions are kept in RAM for `CONFIG_TD_WEB_SESSION_H` hours,
+  so a restart logs everyone out.
+- **Certificate.** tinyden makes its own P-256 key (kept in NVS) and hands out
+  a CSR at `GET http://tinyden/cert/csr`. devicecerts on islandfox
+  (`nix/modules/nixos/devicecerts.nix`, type `tinyden`) gets it signed by
+  Let's Encrypt over DNS-01, so tinyden needs no public name or port, and
+  `POST`s the chain to `http://tinyden/cert`. That needs no password: tinyden
+  only takes a chain for its own key and name that verifies against its CA
+  bundle, and that expires no earlier than the one it has. It switches to the
+  new chain at once. Until the first one comes, there's no HTTPS.
+- **Uploads** go to a temporary `.tdupload-*` file beside the target and are
+  renamed over it when complete, so a broken-off upload leaves the old file
+  alone. The listing hides those files.
+- **Downloads** are `attachment`, with ranges. View opens text, PDFs,
+  pictures, audio and video inline, under a sandboxing CSP.
+
+The page's script is strict TypeScript (`src/web/app.ts`). `tools/build_web.py`,
+a PlatformIO pre-script, builds it with esbuild, so the build needs esbuild:
+`nix shell nixpkgs#esbuild -c pio run -e p4`. Type-check it with
+`nix shell nixpkgs#typescript -c tsc -p .`.
 
 ## When a stick fails
 
@@ -143,7 +177,9 @@ and UBSan.
 `GET /metrics` shows whether the vault is mounted, read-only or degraded,
 each member's state and error counters, scrub progress and results, and
 counts of SFTP sessions, rejected keys and Kanidm errors. Useful alerts:
-`tinyden_degraded == 1`, `tinyden_mounted == 0`, `tinyden_usb_sticks < 2`,
+`tinyden_degraded == 1`, `tinyden_mounted == 0`,
+`tinyden_web_cert_expiry_timestamp_seconds - time() < 14 * 86400` (devicecerts
+stopped renewing), `tinyden_usb_sticks < 2`,
 `increase(tinyden_member_checksum_errors_total[1d]) > 0` (a stick is going
 bad), `tinyden_scrub_last_unrecoverable > 0`, and `tinyden_hw_aes_gcm == 0`
 (SSH is back to software ciphers).
@@ -242,6 +278,7 @@ restart while a port is wedged: that wouldn't help.
 | `components/denfs` | The filesystem (portable C, used by the firmware and the Linux tool) |
 | `components/densftp` | SFTP server on wolfSSH, serving denfs; per-user directories |
 | `components/wolfssl`, `components/wolfssh` | Build glue for wolfSSL and wolfSSH, which the build fetches into `.deps/` at the versions in `cmake/deps.cmake`; one shared `user_settings.h` |
-| `src/` | Firmware: Ethernet, USB storage, Kanidm, SFTP listener, metrics, OTA |
+| `src/` | Firmware: Ethernet, USB storage, Kanidm, SFTP listener, web UI and its certificate, metrics, OTA |
+| `src/web/` | The web UI's page (TypeScript, CSS, HTML), embedded in the firmware |
 | `tools/denfs` | Linux tool, FUSE mount, test server, tests (`tests/`) |
 | `docs/denfs.md` | On-disk format |

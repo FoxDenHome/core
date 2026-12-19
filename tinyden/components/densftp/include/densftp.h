@@ -58,6 +58,18 @@ int densftp_make_host_key(uint8_t *der, size_t cap, size_t *len);
 // OpenSSH-style "SHA256:..." fingerprint of the host key's public half.
 int densftp_host_key_fingerprint(const uint8_t *der, size_t len, char *out, size_t cap);
 
+// File access for another front end (tinyden's web UI), confined like an SFTP
+// session of `user`: to /<user> with home_dirs (created if needed). Use the
+// dsf_* calls of myFilesystem.h with it, as wolfSSH does. NULL if `user`
+// isn't a valid account name or its home directory can't be made. Needs
+// densftp_init first.
+typedef struct dsf_session densftp_fs;
+densftp_fs *densftp_fs_open(const char *user);
+void densftp_fs_close(densftp_fs *fs); // closes the files it still has open
+// Is `user` a name densftp takes (lowercase Kanidm names: also the home
+// directory's)?
+bool densftp_valid_user(const char *user);
+
 // Helpers for authorize(): does an authorized_keys line ("type base64 [comment]")
 // carry exactly this key blob?
 bool densftp_key_matches(const char *line, const uint8_t *key, size_t key_len);

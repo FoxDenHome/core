@@ -22,10 +22,22 @@
  *
  * Answers are kept for CONFIG_TD_KANIDM_CACHE_S: one login asks several times
  * (a query per offered key, then the signed request).
+ *
+ * The web UI logs in with OAuth2 (web.c): tinyden is a public client, so the
+ * code is traded for tokens with only the PKCE verifier:
+ *
+ *   POST {url}/oauth2/token  grant_type=authorization_code&code=...&code_verifier=...
+ *                            {"id_token":"<JWT>", ...}
+ *
+ * The ID token comes straight from Kanidm over a verified TLS connection, so
+ * its signature needn't be checked (OpenID Connect Core 3.1.3.7); its
+ * audience, nonce and expiry are.
  */
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+
+#include <time.h>
 
 #include "esp_crt_bundle.h"
 #include "esp_http_client.h"
@@ -33,6 +45,7 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
+#include "mbedtls/base64.h"
 #include "sdkconfig.h"
 
 #include "densftp.h"
@@ -76,11 +89,11 @@ static esp_err_t on_event(esp_http_client_event_t *ev)
 }
 
 /*
- * GET path, or POST post_body to it, into a new NUL-terminated buffer.
- * Returns the HTTP status, or -1. With auth set, sends its session ID and
- * keeps the one Kanidm answers with.
+ * GET path, or POST post_body (of type ctype) to it, into a new
+ * NUL-terminated buffer. Returns the HTTP status, or -1. With auth set, sends
+ * its session ID and keeps the one Kanidm answers with.
  */
-static int request(const char *path, const char *post_body, auth_hdr_t *auth, char **body)
+static int request(const char *path, const char *post_body, const char *ctype, auth_hdr_t *auth, char **body)
 {
     char url[256];
     snprintf(url, sizeof(url), "%s%s", CONFIG_TD_KANIDM_URL, path);
@@ -111,7 +124,7 @@ static int request(const char *path, const char *post_body, auth_hdr_t *auth, ch
     esp_http_client_set_header(c, "Accept", "application/json");
     int post_len = post_body ? (int)strlen(post_body) : 0;
     if (post_body) {
-        esp_http_client_set_header(c, "Content-Type", "application/json");
+        esp_http_client_set_header(c, "Content-Type", ctype);
     }
     int status = -1;
     char *buf = malloc(MAX_RESPONSE);
@@ -159,7 +172,7 @@ static bool anon_login(void)
     int status = -1;
     for (size_t i = 0; i < sizeof(steps) / sizeof(steps[0]); i++) {
         free(body);
-        status = request("/v1/auth", steps[i], auth, &body);
+        status = request("/v1/auth", steps[i], "application/json", auth, &body);
         if (status != 200 || !auth->session_id[0]) {
             break;
         }
@@ -195,14 +208,14 @@ static int get(const char *path, char **body)
         !anon_login()) {
         return -1;
     }
-    int status = request(path, NULL, NULL, body);
+    int status = request(path, NULL, NULL, NULL, body);
     if (status == 401 && s_anonymous) {
         free(*body);
         *body = NULL;
         if (!anon_login()) {
             return -1;
         }
-        status = request(path, NULL, NULL, body);
+        status = request(path, NULL, NULL, NULL, body);
     }
     return status;
 }
@@ -355,12 +368,9 @@ static bool fetch(const char *user, cache_entry_t *e)
     return true;
 }
 
-bool td_kanidm_authorize(const char *user, const uint8_t *key, size_t key_len)
+/* The cache entry for user, fetched if needed; NULL on errors. Call locked. */
+static cache_entry_t *lookup(const char *user)
 {
-    if ((!s_auth_header && !s_anonymous) || strlen(user) >= USER_MAX) {
-        return false;
-    }
-    xSemaphoreTake(s_lock, portMAX_DELAY);
     int64_t now = esp_timer_get_time();
     cache_entry_t *e = NULL, *victim = NULL;
     for (int i = 0; i < CACHE_ENTRIES; i++) {
@@ -377,7 +387,6 @@ bool td_kanidm_authorize(const char *user, const uint8_t *key, size_t key_len)
             victim = c;
         }
     }
-    bool allowed = false;
     if (!e) {
         /* Lookups are slow; other logins wait. Fine for a handful of users. */
         cache_entry_t fresh = {0};
@@ -389,6 +398,17 @@ bool td_kanidm_authorize(const char *user, const uint8_t *key, size_t key_len)
             e = victim;
         }
     }
+    return e;
+}
+
+bool td_kanidm_authorize(const char *user, const uint8_t *key, size_t key_len)
+{
+    if ((!s_auth_header && !s_anonymous) || strlen(user) >= USER_MAX) {
+        return false;
+    }
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    cache_entry_t *e = lookup(user);
+    bool allowed = false;
     if (e && e->allowed && e->keys) {
         for (const char *line = e->keys; *line; line += strlen(line) + 1) {
             if (densftp_key_matches(line, key, key_len)) {
@@ -399,6 +419,206 @@ bool td_kanidm_authorize(const char *user, const uint8_t *key, size_t key_len)
     }
     xSemaphoreGive(s_lock);
     return allowed;
+}
+
+bool td_kanidm_allowed(const char *user)
+{
+    if ((!s_auth_header && !s_anonymous) || strlen(user) >= USER_MAX) {
+        return false;
+    }
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    cache_entry_t *e = lookup(user);
+    bool allowed = e && e->allowed;
+    xSemaphoreGive(s_lock);
+    return allowed;
+}
+
+/* ---- OAuth2 --------------------------------------------------------------------------- */
+
+/* Appends s to out, percent-encoding all but RFC 3986's unreserved characters. */
+static void form_append(char *out, size_t cap, const char *s)
+{
+    static const char hex[] = "0123456789ABCDEF";
+    size_t o = strlen(out);
+    for (; *s && o + 4 < cap; s++) {
+        unsigned char c = (unsigned char)*s;
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '.' ||
+            c == '_' || c == '~') {
+            out[o++] = (char)c;
+        } else {
+            out[o++] = '%';
+            out[o++] = hex[c >> 4];
+            out[o++] = hex[c & 15];
+        }
+    }
+    out[o] = '\0';
+}
+
+/* After `"key":` in a flat JSON object: the start of the value, or NULL. */
+static const char *json_value(const char *json, const char *key)
+{
+    size_t n = strlen(key);
+    for (const char *p = json; (p = strchr(p, '"')); p++) {
+        if (strncmp(p + 1, key, n) == 0 && p[n + 1] == '"') {
+            const char *v = p + n + 2;
+            while (*v == ' ' || *v == '\t' || *v == '\n' || *v == '\r') v++;
+            if (*v == ':') {
+                v++;
+                while (*v == ' ' || *v == '\t' || *v == '\n' || *v == '\r') v++;
+                return v;
+            }
+        }
+    }
+    return NULL;
+}
+
+/* Decodes the JSON string at p (at its opening quote) into out. Returns the
+ * character after it, or NULL if it isn't one or doesn't fit. */
+static const char *json_string_at(const char *p, char *out, size_t cap)
+{
+    if (!p || *p++ != '"') {
+        return NULL;
+    }
+    size_t o = 0;
+    while (*p && *p != '"') {
+        char c = *p++;
+        if (c == '\\') {
+            c = *p++;
+            switch (c) {
+            case 'n': c = '\n'; break;
+            case 't': c = '\t'; break;
+            case 'r': c = '\r'; break;
+            case 'b': case 'f': c = ' '; break;
+            case 'u':
+                for (int i = 0; i < 4 && *p; i++) p++;
+                c = '?';
+                break;
+            case '\0': return NULL;
+            default: break;
+            }
+        }
+        if (o + 1 >= cap) {
+            return NULL;
+        }
+        out[o++] = c;
+    }
+    if (*p != '"') {
+        return NULL;
+    }
+    out[o] = '\0';
+    return p + 1;
+}
+
+static bool json_string(const char *json, const char *key, char *out, size_t cap)
+{
+    return json_string_at(json_value(json, key), out, cap) != NULL;
+}
+
+/* Is want the value of key, or one of the strings in its array? */
+static bool json_has_string(const char *json, const char *key, const char *want)
+{
+    const char *p = json_value(json, key);
+    char tmp[128];
+    if (p && *p == '"') {
+        return json_string_at(p, tmp, sizeof(tmp)) && strcmp(tmp, want) == 0;
+    }
+    if (!p || *p++ != '[') {
+        return false;
+    }
+    for (;;) {
+        while (*p == ' ' || *p == ',' || *p == '\n' || *p == '\r' || *p == '\t') p++;
+        if (*p != '"' || !(p = json_string_at(p, tmp, sizeof(tmp)))) {
+            return false;
+        }
+        if (strcmp(tmp, want) == 0) {
+            return true;
+        }
+    }
+}
+
+/* The claims (JSON) of a JWT, in a new buffer. */
+static char *jwt_claims(const char *jwt)
+{
+    const char *a = strchr(jwt, '.');
+    const char *b = a ? strchr(a + 1, '.') : NULL;
+    if (!b) {
+        return NULL;
+    }
+    size_t n = (size_t)(b - a - 1);
+    char *std = malloc(n + 4);
+    char *out = malloc(n + 1);
+    if (!std || !out) {
+        free(std);
+        free(out);
+        return NULL;
+    }
+    /* base64url without padding to base64 */
+    for (size_t i = 0; i < n; i++) {
+        char c = a[1 + i];
+        std[i] = c == '-' ? '+' : c == '_' ? '/' : c;
+    }
+    while (n % 4) std[n++] = '=';
+    size_t olen = 0;
+    int r = mbedtls_base64_decode((unsigned char *)out, n, &olen, (const unsigned char *)std, n);
+    free(std);
+    if (r != 0) {
+        free(out);
+        return NULL;
+    }
+    out[olen] = '\0';
+    return out;
+}
+
+bool td_kanidm_oauth_login(const char *code, const char *verifier, const char *redirect_uri, const char *nonce,
+                           char *user, size_t cap)
+{
+    char *form = malloc(2048);
+    if (!form) {
+        return false;
+    }
+    strcpy(form, "grant_type=authorization_code&client_id=");
+    form_append(form, 2048, CONFIG_TD_WEB_OAUTH_CLIENT);
+    strlcat(form, "&code=", 2048);
+    form_append(form, 2048, code);
+    strlcat(form, "&code_verifier=", 2048);
+    form_append(form, 2048, verifier);
+    strlcat(form, "&redirect_uri=", 2048);
+    form_append(form, 2048, redirect_uri);
+    char *body = NULL;
+    int status = request("/oauth2/token", form, "application/x-www-form-urlencoded", NULL, &body);
+    free(form);
+    char *jwt = status == 200 && body ? malloc(MAX_RESPONSE) : NULL;
+    char *claims = jwt && json_string(body, "id_token", jwt, MAX_RESPONSE) ? jwt_claims(jwt) : NULL;
+    free(jwt);
+    if (!claims) {
+        ESP_LOGW(TAG, "OAuth2 token request failed (HTTP %d)", status);
+        free(body);
+        return false;
+    }
+    free(body);
+
+    char iss[160], want_iss[160], got_nonce[64];
+    snprintf(want_iss, sizeof(want_iss), "%s/oauth2/openid/%s", CONFIG_TD_KANIDM_URL, CONFIG_TD_WEB_OAUTH_CLIENT);
+    const char *exp = json_value(claims, "exp");
+    bool ok = true;
+    const char *why = NULL;
+    if (!json_string(claims, "iss", iss, sizeof(iss)) || strcmp(iss, want_iss) != 0) {
+        why = "issuer";
+    } else if (!json_has_string(claims, "aud", CONFIG_TD_WEB_OAUTH_CLIENT)) {
+        why = "audience";
+    } else if (!json_string(claims, "nonce", got_nonce, sizeof(got_nonce)) || strcmp(got_nonce, nonce) != 0) {
+        why = "nonce";
+    } else if (!exp || (td_clock_synced() && strtoll(exp, NULL, 10) < (long long)time(NULL))) {
+        why = "expiry";
+    } else if (!json_string(claims, "preferred_username", user, cap)) {
+        why = "preferred_username";
+    }
+    if (why) {
+        ok = false;
+        ESP_LOGW(TAG, "OAuth2: ID token refused (%s)", why);
+    }
+    free(claims);
+    return ok;
 }
 
 void td_kanidm_init(void)

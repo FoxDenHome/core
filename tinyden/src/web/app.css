@@ -1,0 +1,325 @@
+/* The look of the NAS's file index (nix/packages/foxden-jsindex/www/_jsindex-static/browse.css) */
+
+/* Core */
+body {
+  background-color: black;
+  color: fuchsia;
+  font-family: Arial, Helvetica, sans-serif;
+  padding: 2.5em;
+}
+[hidden] {
+  display: none !important;
+}
+
+/* Links */
+a {
+  color: fuchsia;
+}
+a span {
+  vertical-align: middle;
+}
+a:visited {
+  color: purple;
+}
+a:hover {
+  color: white;
+}
+a:has(span.icon) {
+  text-decoration: none;
+}
+a:has(span.icon) span.text {
+  text-decoration: underline;
+}
+a span.icon {
+  filter: invert(14%) sepia(72%) saturate(6393%) hue-rotate(297deg) brightness(123%) contrast(114%);
+}
+a:visited span.icon {
+  filter: invert(11%) sepia(73%) saturate(7165%) hue-rotate(296deg) brightness(68%) contrast(106%);
+}
+a:hover span.icon {
+  filter: invert(100%);
+}
+
+/* Icons (black strokes, coloured by the filters above) */
+span.icon {
+  background-size: contain;
+  width: 24pt;
+  height: 24pt;
+  display: inline-block;
+}
+span.icon-small {
+  width: 20pt;
+  height: 20pt;
+}
+span.icon-directory {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12.7 12.7'%3E%3Cg transform='matrix(1.0881416,0,0,1.0628299,-0.93122116,-0.43415785)' fill='none' stroke='black' stroke-width='0.603'%3E%3Cpath d='m 2.3966571,9.7751201 2,-4.5545273 H 11.396657 L 9.3966571,9.7512891 Z'/%3E%3Cpath d='m 9.3966571,5.2205928 v -1.5 h -3 l -0.75,-0.75 h -2.75 l -0.75,0.75 v 6.3285882'/%3E%3C/g%3E%3C/svg%3E");
+}
+span.icon-file {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12.7 12.7'%3E%3Cg transform='translate(0.06356675,-0.03130105)' fill='none' stroke='black' stroke-width='0.603'%3E%3Cpath d='m 2.2864335,3.8813011 2.9999997,-3.00000005 4.9999998,4e-8 V 11.881301 H 2.2864335 Z'/%3E%3Cpath d='M 5.2864332,0.88130109 V 3.8813011 H 2.2864335'/%3E%3C/g%3E%3C/svg%3E");
+}
+span.icon-arrow-up,
+span.icon-arrow-down {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12.7 12.7'%3E%3Cg transform='translate(0.06356675,-0.03130105)' fill='none' stroke='black' stroke-width='0.603'%3E%3Cpath d='m 4.2864334,1.2232491 1,6.5 -4,-0.5 5,4.2229569 4.9999996,-4.2229569 -3.9999996,0.5 1,-6.5 z'/%3E%3C/g%3E%3C/svg%3E");
+}
+span.icon-arrow-up {
+  rotate: 180deg;
+}
+
+/* Header and heading */
+.header-bottom {
+  margin-bottom: 0px;
+}
+.header {
+  border: 0.1em solid purple;
+  padding: 1.5em;
+  margin-bottom: 2em;
+  background-color: #160016;
+}
+.header .status {
+  margin: 0.8em 0 0;
+  color: #e080e0;
+}
+h1 {
+  margin-top: 0px;
+  text-align: center;
+}
+h1.pwd {
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+h1.pwd a {
+  text-decoration: none;
+}
+h1.pwd a:visited {
+  color: fuchsia;
+}
+h1.pwd a:hover {
+  color: white;
+}
+
+/* Toolbar, like the index's view toggle */
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5em;
+  margin-bottom: 1.25em;
+}
+.toolbar button {
+  font: inherit;
+  min-height: 2em;
+  padding: 0 0.75em;
+  border: 1px solid #500050;
+  border-radius: 3px;
+  background-color: #160016;
+  color: fuchsia;
+  cursor: pointer;
+}
+.toolbar button:hover {
+  border-color: fuchsia;
+  color: white;
+}
+.toolbar .hint {
+  color: #e080e0;
+  font-size: 0.9em;
+}
+
+/* File table */
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.numeric-cell {
+  text-align: right;
+  white-space: nowrap;
+}
+th {
+  padding-bottom: 0.3em;
+  text-align: start;
+  border-bottom: 1px solid #500050;
+}
+th a {
+  text-decoration: none;
+}
+th a span.text {
+  padding-right: 4pt;
+}
+th.numeric-cell a span.text {
+  padding-left: 4pt;
+  padding-right: 0;
+}
+td {
+  padding-top: 0.3em;
+}
+td.name a {
+  display: block;
+  user-select: text;
+  overflow-wrap: anywhere;
+}
+td.mtime {
+  white-space: nowrap;
+  padding-right: 1em;
+}
+td.actions {
+  white-space: nowrap;
+  text-align: right;
+  padding-left: 1em;
+}
+td.actions button {
+  font: inherit;
+  font-size: 0.85em;
+  margin-left: 0.3em;
+  padding: 0.1em 0.5em;
+  border: 1px solid #500050;
+  border-radius: 3px;
+  background-color: black;
+  color: fuchsia;
+  cursor: pointer;
+}
+td.actions button:hover {
+  border-color: fuchsia;
+  color: white;
+}
+.empty {
+  color: #e080e0;
+}
+.error {
+  color: #ff4d6d;
+}
+
+/* Transfers */
+.transfers {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4em;
+  margin-bottom: 1em;
+}
+.transfer {
+  display: flex;
+  align-items: center;
+  gap: 0.75em;
+  padding: 0.4em 0.6em;
+  border: 1px solid #500050;
+  border-radius: 3px;
+  background-color: #160016;
+}
+.transfer .name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.transfer progress {
+  width: 12em;
+  accent-color: fuchsia;
+}
+.transfer .state {
+  min-width: 7em;
+  text-align: right;
+  color: #e080e0;
+  font-size: 0.9em;
+}
+.transfer.failed .state {
+  color: #ff4d6d;
+}
+
+/* Drop target */
+.drop {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: rgba(22, 0, 22, 0.85);
+  border: 0.3em dashed fuchsia;
+  font-size: 2em;
+  pointer-events: none;
+}
+
+/* Dialogs and form controls */
+dialog {
+  color: fuchsia;
+}
+dialog button,
+dialog input {
+  font: inherit;
+}
+dialog button {
+  min-height: 2.2em;
+  padding: 0 0.9em;
+  border: 1px solid #500050;
+  border-radius: 3px;
+  background-color: black;
+  color: fuchsia;
+  cursor: pointer;
+}
+dialog button:hover {
+  border-color: fuchsia;
+  color: white;
+}
+dialog button:focus-visible,
+dialog input:focus-visible {
+  outline: 2px solid fuchsia;
+  outline-offset: 1px;
+}
+dialog button.primary {
+  border-color: fuchsia;
+  background-color: #500050;
+  color: white;
+}
+dialog button.primary:hover {
+  background-color: #700070;
+}
+.share-dialog {
+  width: min(30em, calc(100vw - 2em));
+  box-sizing: border-box;
+  padding: 1.5em;
+  border: 1px solid purple;
+  border-radius: 4px;
+  background-color: #160016;
+  box-shadow: 0 0 2.5em rgba(255, 0, 255, 0.2);
+}
+.share-dialog::backdrop {
+  background-color: rgba(0, 0, 0, 0.75);
+}
+.share-dialog h2 {
+  margin-top: 0;
+  font-size: 1.25em;
+  overflow-wrap: anywhere;
+}
+.share-dialog label {
+  display: block;
+  margin: 0.9em 0 0.35em;
+}
+.share-dialog input[type="text"] {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0.5em 0.6em;
+  border: 1px solid #500050;
+  border-radius: 3px;
+  background-color: black;
+  color: white;
+  color-scheme: dark;
+}
+.share-dialog .hint {
+  min-height: 1.3em;
+  margin: 0.8em 0 0;
+  color: #ff4d6d;
+  font-size: 0.9em;
+}
+.share-dialog .dialog-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5em;
+  margin-top: 1.5em;
+}
+
+@media (max-width: 600px) {
+  body {
+    padding: 1em;
+  }
+  td.mtime,
+  th:nth-child(2) {
+    display: none;
+  }
+}

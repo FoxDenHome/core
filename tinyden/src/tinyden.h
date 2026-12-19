@@ -25,6 +25,10 @@ typedef struct {
     uint32_t sftp_sessions_total;
     uint32_t sftp_sessions_refused;
     uint32_t keys_rejected; /* key offers refused (a client may offer several) */
+    /* web.c */
+    uint32_t web_sessions;
+    uint32_t web_logins_total;
+    uint32_t web_logins_refused;
 } td_status_t;
 
 extern td_status_t g_td;
@@ -66,6 +70,13 @@ bool td_usb_power_cycle_wanted(void);
 void td_kanidm_init(void);
 /* May `user` log in with this SSH public key (wire-format blob)? */
 bool td_kanidm_authorize(const char *user, const uint8_t *key, size_t key_len);
+/* May `user` log in (the group check, without a key)? */
+bool td_kanidm_allowed(const char *user);
+/* Trades an OAuth2 authorization code (with its PKCE verifier) for an ID
+ * token and puts its preferred_username into user, if the token is for us
+ * and carries this nonce. */
+bool td_kanidm_oauth_login(const char *code, const char *verifier, const char *redirect_uri, const char *nonce,
+                           char *user, size_t cap);
 
 /* sftp.c */
 void td_sftp_start(void);
@@ -74,6 +85,22 @@ const char *td_sftp_host_key_fingerprint(void);
 /* hwcrypto.c: AES-GCM on the AES engine, for wolfCrypt (and so SSH) */
 void td_hwcrypto_start(void);
 bool td_hwcrypto_active(void);
+
+/* cert.c: the web UI's TLS key (made here, never leaves) and certificate */
+void td_cert_init(void);
+/* GET /cert/csr and POST /cert on the HTTP server */
+void td_cert_register(httpd_handle_t server);
+/* The key and certificate chain (PEM), or false if there's no certificate
+ * for the key yet. Valid until POST /cert takes another one, which then
+ * calls td_web_reload on the HTTP server's task. */
+bool td_cert_get(const char **key_pem, const char **chain_pem);
+/* When the certificate expires (Unix time), or 0 without one */
+int64_t td_cert_expiry(void);
+
+/* web.c: the web UI (HTTPS) */
+void td_web_start(void);
+/* (Re)starts the HTTPS server with the current certificate */
+void td_web_reload(void);
 
 /* metrics.c */
 void td_metrics_start(void);

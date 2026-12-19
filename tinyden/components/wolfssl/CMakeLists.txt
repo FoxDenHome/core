@@ -15,6 +15,11 @@ if(ESP_PLATFORM)
                            REQUIRES esp_hw_support pthread)
     target_compile_definitions(${COMPONENT_LIB} PUBLIC WOLFSSL_USER_SETTINGS)
     target_compile_options(${COMPONENT_LIB} PRIVATE -w)
+    # wolfSSL includes "FreeRTOS.h", which only PlatformIO's own compile finds
+    # (it puts every include directory on every file); ESP-IDF's build, which
+    # PlatformIO runs for the files CMake generates, needs to be told.
+    idf_component_get_property(FREERTOS_ORIG_INCLUDE freertos ORIG_INCLUDE_PATH)
+    target_include_directories(${COMPONENT_LIB} PUBLIC ${FREERTOS_ORIG_INCLUDE})
 else()
     add_library(wolfssl STATIC ${WOLFCRYPT_SRCS})
     target_include_directories(wolfssl PUBLIC ${WOLFSSL_INCS})
