@@ -45,7 +45,9 @@ class Rule:
     block_list: list[str] = field(default_factory=list)
 
 
-# Answered NXDOMAIN by the MikroTik DNS on retro
+# Firmware updates and online services of the consoles on retro and iot,
+# which run jailbroken and offline and must not update themselves. The
+# MikroTik DNS answered NXDOMAIN for the PlayStation ones on retro.
 PLAYSTATION_DOMAINS = [
     "playstation.net",
     "playstation.com",
@@ -55,9 +57,48 @@ PLAYSTATION_DOMAINS = [
     "sonyentertainmentnetwork.com",
 ]
 
+# Nintendo Switch: Atmosphere's default DNS MITM list (its hosts file),
+# without nintendowifi.net, which the Wii and DS reach Wiimmfi through.
+NINTENDO_DOMAINS = [
+    "nintendo.com",
+    "nintendo.net",
+    "nintendo.jp",
+    "nintendo.co.jp",
+    "nintendo.co.uk",
+    "nintendo-europe.com",
+    "nintendo.es",
+    "nintendo.co.kr",
+    "nintendo.tw",
+    "nintendo.com.hk",
+    "nintendo.com.au",
+    "nintendo.co.nz",
+    "nintendo.at",
+    "nintendo.be",
+    "nintendods.cz",
+    "nintendo.dk",
+    "nintendo.de",
+    "nintendo.fi",
+    "nintendo.fr",
+    "nintendo.gr",
+    "nintendo.hu",
+    "nintendo.it",
+    "nintendo.nl",
+    "nintendo.no",
+    "nintendo.pt",
+    "nintendo.ru",
+    "nintendo.co.za",
+    "nintendo.se",
+    "nintendo.ch",
+    "nintendoswitch.com",
+    "nintendoswitch.com.cn",
+    "nintendoswitch.cn",
+]
+
 RULES = {
-    "blocked domains": Rule(networks=["retro"], block_list=PLAYSTATION_DOMAINS),
-    "ad blocking": Rule(networks=["iot"]),
+    "blocked domains": Rule(
+        networks=["retro", "iot"],
+        block_list=PLAYSTATION_DOMAINS + NINTENDO_DOMAINS,
+    ),
 }
 
 
@@ -120,7 +161,9 @@ def plan(
         if key in live:
             key = f"{key} [{rule['_id']}]"
         live[key] = (rule["_id"], rule)
-    p.changes = sync.reconcile(KIND, wanted, live, set(live))
+    changes = sync.reconcile(KIND, wanted, live, set(live))
+    # Deletes first, so a network moving between rules is never in two at once
+    p.changes = sorted(changes, key=lambda c: c.action != sync.DELETE)
     return p
 
 

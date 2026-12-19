@@ -164,9 +164,11 @@ from `http://mailer.foxden.network:9002/dkim.json`.
   CNAMEs (`*.tunnel.f0x.es`) are flattened to their target's local addresses,
   like ALIAS records.
 - **Blocked domains.** Content filtering rules (`RULES` in
-  `unifisync/contentfilter.py`), each on its own networks: retro blocks the
-  PlayStation domains the routers answered NXDOMAIN for, and retro and iot
-  have Ad Blocking on (category `ADVERTISEMENT`: StevenBlack's unified hosts
+  `unifisync/contentfilter.py`), each on its own networks: retro and iot
+  block the update and online service domains of the PlayStation (the ones
+  the routers answered NXDOMAIN for) and the Nintendo Switch (Atmosphere's
+  DNS MITM list, without `nintendowifi.net`, which Wiimmfi needs), so the
+  jailbroken consoles there can't update, and have Ad Blocking on (category `ADVERTISEMENT`: StevenBlack's unified hosts
   list, which the console downloads for free and matches locally). A rule
   needs a category, and any but Ad Blocking needs a CyberSecure subscription
   (without one the UI refuses to save the rule). A network may be in only one
