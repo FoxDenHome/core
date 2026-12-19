@@ -12,7 +12,7 @@
 
 int alloc_init(denfs *fs) {
     size_t words = (size_t)((fs->total_blocks + 63) / 64);
-    fs->bitmap = calloc(words, sizeof(uint64_t));
+    fs->bitmap = d_calloc(words, sizeof(uint64_t));
     if (!fs->bitmap) return -ENOMEM;
     // Reserved area and the bits past the end
     for (uint64_t i = 0; i < FIRST_DATA_BLOCK; i++) BIT_SET(fs->bitmap, i);
@@ -137,7 +137,7 @@ void alloc_free(denfs *fs, uint64_t addr, uint64_t n, uint64_t birth_gen) {
     }
     if (fs->npending == fs->cap_pending) {
         size_t cap = fs->cap_pending ? fs->cap_pending * 2 : 256;
-        dfrag *p = realloc(fs->pending, cap * sizeof(*p));
+        dfrag *p = d_realloc(fs->pending, cap * sizeof(*p));
         if (!p) {
             // Leak the blocks until the next mount rather than risk reusing them early
             dlog(fs, DENFS_LOG_WARN, "out of memory; leaking %llu blocks until remount", (unsigned long long)n);

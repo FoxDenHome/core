@@ -32,6 +32,9 @@ extern td_status_t g_td;
 /* eth.c */
 esp_err_t td_eth_start(void);
 esp_err_t td_eth_wait_link(uint32_t timeout_ms);
+/* Answer pings or not: off asks a switch with PoE auto power cycle for one. */
+void td_eth_set_ping_replies(bool on);
+bool td_eth_ping_replies(void);
 
 /* clock.c */
 void td_clock_start(void);
@@ -50,6 +53,14 @@ void td_storage_io_hint(void *ctx, uint32_t mount_id, uint64_t ino, uint64_t end
 uint32_t td_storage_watchdog_restarts(void);
 /* Devices on the USB bus, the hub included; -1 if unknown */
 int td_storage_usb_devices(void);
+/* No stick has turned up, even after a watchdog restart (see usbrescue.c). */
+bool td_storage_no_sticks_timed_out(void);
+
+/* usbrescue.c */
+void td_usb_rescue_start(void);
+int td_usb_ports_wedged(void);
+int td_usb_ports_wedged_total(void);
+bool td_usb_power_cycle_wanted(void);
 
 /* kanidm.c */
 void td_kanidm_init(void);

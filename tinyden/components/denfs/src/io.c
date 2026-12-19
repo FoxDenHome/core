@@ -89,7 +89,7 @@ static int combine(denfs *fs, const dfrag *frags, int nfrag, uint32_t len, uint6
     int nc = 0, r = -EIO;
     for (int i = 0; i < fs->ndevs; i++) {
         if (!fs->devs[i].present) continue;
-        uint8_t *c = malloc(bytes);
+        uint8_t *c = d_malloc(bytes);
         if (!c) break;
         if (dev_read(fs, i, frags, nfrag, c) < 0) {
             free(c);

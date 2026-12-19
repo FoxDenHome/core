@@ -134,6 +134,11 @@ static esp_err_t metrics_get(httpd_req_t *req)
     metric(&o, "free_heap_bytes", "gauge", "Free heap", esp_get_free_heap_size());
     metric(&o, "usb_sticks", "gauge", "USB mass storage devices attached", s.sticks_attached);
     metric(&o, "usb_devices", "gauge", "Devices on the USB bus, the hub included", td_storage_usb_devices());
+    metric(&o, "usb_ports_wedged", "gauge", "Hub ports with a stick that needs a power cycle", td_usb_ports_wedged());
+    metric(&o, "usb_ports_wedged_total", "counter", "Hub ports found with a wedged stick since power-on",
+           td_usb_ports_wedged_total());
+    metric(&o, "power_cycle_wanted", "gauge", "The USB sticks need a power cycle (pings are not answered)",
+           td_usb_power_cycle_wanted());
     metric(&o, "usb_watchdog_restarts", "gauge", "Restarts in a row because no USB stick turned up",
            td_storage_watchdog_restarts());
     outf(&o, "# HELP tinyden_reset_reason Why the device last started\n# TYPE tinyden_reset_reason gauge\n"

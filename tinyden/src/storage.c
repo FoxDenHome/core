@@ -28,7 +28,9 @@
  * enumerating. If no stick is present for CONFIG_TD_NO_STICKS_RESTART_S, the
  * device restarts. A restart doesn't power-cycle the hub or the sticks, so it
  * may not help: each restart in a row by the watchdog doubles the wait (up to
- * 64 times), and a stick turning up, or a power-on, starts over.
+ * 64 times), and a stick turning up, or a power-on, starts over. It holds off
+ * while usbrescue.c has found a wedged stick, which only a power cycle helps.
+ * Before any restart, storage_shutdown() unmounts and stops USB.
  */
 #include <string.h>
 #include <sys/time.h>
@@ -516,6 +518,11 @@ static void no_sticks_watchdog(void)
     }
     uint32_t shift = s_wd_restarts < WD_MAX_SHIFT ? s_wd_restarts : WD_MAX_SHIFT;
     int64_t wait_s = (int64_t)CONFIG_TD_NO_STICKS_RESTART_S << shift;
+    if (td_usb_ports_wedged() > 0) {
+        /* Only a power cycle helps a wedged stick, and pings are off to ask
+         * for one: a restart would answer them again for a while. */
+        return;
+    }
     if (now - s_no_sticks_since >= wait_s * 1000000) {
         s_wd_restarts++;
         ESP_LOGE(TAG, "no USB stick for %llds; restarting (%lu in a row)", (long long)wait_s,
@@ -523,6 +530,33 @@ static void no_sticks_watchdog(void)
         esp_restart();
     }
 #endif
+}
+
+/*
+ * Runs in esp_restart() (OTA, /restart, the watchdog, the rollback timer):
+ * unmounts the vault, lets go of the sticks and turns the root port off, so
+ * the sticks aren't left configured, maybe mid-command, on a bus that goes
+ * quiet while the chip boots. A stick sometimes comes up wedged after a
+ * restart (see usbrescue.c); this is to make that rarer.
+ */
+static void storage_shutdown(void)
+{
+    if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(5000)) == pdTRUE) {
+        unmount_locked();
+    } else {
+        ESP_LOGW(TAG, "shutdown: storage busy, restarting anyway");
+    }
+    for (int i = 0; i < MAX_STICKS; i++) {
+        stick_t *s = &s_sticks[i];
+        if (s->used) {
+            msc_host_release_blockdev(s->bdl);
+            msc_host_uninstall_device(s->msc);
+            s->used = false;
+        }
+    }
+    usb_host_lib_set_root_port_power(false);
+    vTaskDelay(pdMS_TO_TICKS(200));
+    ESP_LOGI(TAG, "shutdown: USB stopped");
 }
 
 /* Read ahead or write back for a session; see td_storage_io_hint(). */
@@ -591,6 +625,16 @@ void td_storage_unlock(void)
     xSemaphoreGive(s_lock);
 }
 
+bool td_storage_no_sticks_timed_out(void)
+{
+#if CONFIG_TD_NO_STICKS_RESTART_S > 0
+    /* A restart in a row by the watchdog didn't bring one back: it won't. */
+    return g_td.sticks_attached == 0 && s_wd_restarts > 0;
+#else
+    return false;
+#endif
+}
+
 uint32_t td_storage_watchdog_restarts(void)
 {
     return s_wd_restarts;
@@ -629,6 +673,8 @@ void td_storage_start(void)
         .callback = msc_event_cb,
     };
     ESP_ERROR_CHECK(msc_host_install(&msc_cfg));
+    esp_register_shutdown_handler(storage_shutdown);
+    td_usb_rescue_start();
     xTaskCreate(storage_task, "storage", 8192, NULL, 4, NULL);
     ESP_LOGI(TAG, "waiting for USB sticks");
 }

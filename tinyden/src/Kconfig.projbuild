@@ -93,6 +93,17 @@ menu "tinyden"
                 doesn't power-cycle the USB devices, so it may not help:
                 then power-cycle the board.
 
+        config TD_PING_POWER_CYCLE
+            bool "Stop answering pings when a USB stick needs a power cycle"
+            default y
+            help
+                A wedged stick only comes back when its power is cut, which
+                the firmware can't do. With this, tinyden stops answering
+                pings (ICMP and ICMPv6 echo) while a stick is wedged, or
+                while no stick has turned up even after a watchdog restart,
+                so a switch that power-cycles PoE devices that stop
+                answering pings does it.
+
         config TD_COMMIT_INTERVAL_S
             int "Commit buffered writes after this many seconds"
             default 5

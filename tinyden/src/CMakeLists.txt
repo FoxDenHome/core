@@ -10,6 +10,7 @@ idf_component_register(
         "metrics.c"
         "ota.c"
         "hwcrypto.c"
+        "usbrescue.c"
     INCLUDE_DIRS "."
     REQUIRES
         esp_eth

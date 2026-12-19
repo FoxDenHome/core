@@ -2,6 +2,7 @@
  * Ethernet: the internal EMAC with one IP interface (DHCP or static IPv4,
  * SLAAC IPv6 plus an optional static address).
  */
+#include <stdlib.h>
 #include <string.h>
 
 #include "esp_check.h"
@@ -23,6 +24,49 @@ static const char *TAG = "eth";
 
 static EventGroupHandle_t s_events;
 static esp_netif_t *s_netif;
+static volatile bool s_ping_replies = true;
+
+/* An ICMP or ICMPv6 echo request (untagged Ethernet; no IPv6 extension headers). */
+static bool is_echo_request(const uint8_t *f, uint32_t len)
+{
+    if (len < 14 + 20) {
+        return false;
+    }
+    uint16_t type = (f[12] << 8) | f[13];
+    if (type == 0x0800) {
+        uint32_t ihl = (f[14] & 0x0f) * 4;
+        return f[14 + 9] == 1 && len > 14 + ihl && f[14 + ihl] == 8;
+    }
+    if (type == 0x86dd) {
+        return len > 14 + 40 && f[14 + 6] == 58 && f[14 + 40] == 128;
+    }
+    return false;
+}
+
+/* The netif glue's input path, except that echo requests can be dropped. */
+static esp_err_t eth_input(esp_eth_handle_t eth, uint8_t *buf, uint32_t len, void *priv, void *info)
+{
+    if (!s_ping_replies && is_echo_request(buf, len)) {
+        free(buf);
+        return ESP_OK;
+    }
+    return esp_netif_receive((esp_netif_t *)priv, buf, len, NULL);
+}
+
+void td_eth_set_ping_replies(bool on)
+{
+#if CONFIG_TD_PING_POWER_CYCLE
+    if (s_ping_replies != on) {
+        ESP_LOGW(TAG, "%s answering pings", on ? "back to" : "USB needs a power cycle: stopped");
+    }
+    s_ping_replies = on;
+#endif
+}
+
+bool td_eth_ping_replies(void)
+{
+    return s_ping_replies;
+}
 
 static void add_static_ip6(const char *addr)
 {
@@ -117,6 +161,8 @@ esp_err_t td_eth_start(void)
     esp_eth_config_t eth_cfg = ETH_DEFAULT_CONFIG(mac, phy);
     ESP_RETURN_ON_ERROR(esp_eth_driver_install(&eth_cfg, &eth), TAG, "driver install");
     ESP_RETURN_ON_ERROR(esp_netif_attach(s_netif, esp_eth_new_netif_glue(eth)), TAG, "attach");
+    /* After the glue's own (attach sets it): ours can drop pings. */
+    ESP_RETURN_ON_ERROR(esp_eth_update_input_path_info(eth, eth_input, s_netif), TAG, "input path");
     ESP_RETURN_ON_ERROR(esp_netif_set_hostname(s_netif, CONFIG_TD_HOSTNAME), TAG, "hostname");
 #if CONFIG_TD_STATIC_IP
     ESP_RETURN_ON_ERROR(apply_static_ip(), TAG, "static ip");

@@ -150,18 +150,37 @@ bad), `tinyden_scrub_last_unrecoverable > 0`, and `tinyden_hw_aes_gcm == 0`
 
 ### Sticks that don't come back
 
-A stick can hang so that it no longer answers a USB reset: the hub sees it
-plugged in, but it never enumerates (`tinyden_usb_devices` counts the hub
-too, so hub-but-no-sticks is `tinyden_usb_devices 1`). It has happened after
-soft restarts, more so after several in a row. Only cutting the sticks'
-power clears that, and the board can't: the hub's port power switching
-doesn't reach them. Power-cycle the board (PoE).
+A stick can come up wedged after a restart: its port resets fine, then it
+never answers its first control transfer, or it doesn't take the reset at
+all. Only cutting the sticks' power clears that, and the board can't: the
+hub's port power switching doesn't reach them. Power-cycle the board (PoE).
+
+The USB host library enumerates one device at a time, with no timeout, so a
+wedged stick used to keep the other one from being enumerated as well. A
+rescue task (`src/usbrescue.c`) asks the hub for its ports' status every 5
+seconds. A port that stays enabled with nothing enumerated on it for about
+15 seconds gets disabled, so the library goes on with the other ports; the
+vault then mounts from the other stick, degraded and read-only. A port with
+a stick connected that the library gave up on (never enabled for 30
+seconds) counts as wedged too. `tinyden_usb_ports_wedged` is how many ports
+have one, and `tinyden_power_cycle_wanted` is 1 while a power cycle is
+needed.
+
+While it is, tinyden stops answering pings (ICMP and ICMPv6 echo,
+`CONFIG_TD_PING_POWER_CYCLE`), for a switch that power-cycles PoE devices
+that stop answering them. tinyden also wants a power cycle when no stick
+turns up even after a watchdog restart.
+
+Before every restart it means to do (OTA, `/restart`, the watchdog), tinyden
+unmounts the vault, lets go of the sticks and turns the USB port off, so the
+sticks aren't left mid-command when the bus goes quiet.
 
 If no stick turns up for 5 minutes (`CONFIG_TD_NO_STICKS_RESTART_S`), tinyden
 restarts, which sometimes helps. Each restart in a row by this watchdog
 doubles the wait, up to 64 times (5 min, 10 min, … about 5 h); a stick
 turning up, or a power-on, starts over. `tinyden_usb_watchdog_restarts` is
-the count, and `tinyden_reset_reason` says why it last started.
+the count, and `tinyden_reset_reason` says why it last started. It doesn't
+restart while a port is wedged: that wouldn't help.
 
 ## Limits and caveats
 
@@ -204,6 +223,10 @@ the count, and `tinyden_reset_reason` says why it last started.
   byte (the EMAC receive and tcpip tasks take 30 to 60% of a core at under
   3 MB/s).
 - Keeping scrub schedules across reboots.
+- Power cycling tinyden's PoE port when `tinyden_power_cycle_wanted` stays
+  1, through the UniFi API (from Home Assistant or next to `unifi/`). The
+  switch's own ping-based PoE auto power cycle didn't react to tinyden
+  dropping pings when tried; find out why.
 
 ## Layout
 

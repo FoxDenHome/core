@@ -12,6 +12,21 @@
 #include <string.h>
 #include <sys/stat.h>
 
+#ifdef ESP_PLATFORM
+#include "esp_heap_caps.h"
+// On the ESP32-P4, denfs keeps everything (node cache, bitmap, chunk caches)
+// in PSRAM: allocations of 16 KiB and under would otherwise come from internal
+// RAM, and a full node cache would leave none for TLS, DMA and task stacks.
+#define DENFS_CAPS_PREFERRED (MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)
+#define d_malloc(n) heap_caps_malloc_prefer((n), 2, DENFS_CAPS_PREFERRED, MALLOC_CAP_8BIT)
+#define d_calloc(n, m) heap_caps_calloc_prefer((n), (m), 2, DENFS_CAPS_PREFERRED, MALLOC_CAP_8BIT)
+#define d_realloc(p, n) heap_caps_realloc_prefer((p), (n), 2, DENFS_CAPS_PREFERRED, MALLOC_CAP_8BIT)
+#else
+#define d_malloc malloc
+#define d_calloc calloc
+#define d_realloc realloc
+#endif
+
 // ---- On-disk constants ------------------------------------------------------
 
 #define DEV_MAGIC "DENFSDEV"

@@ -362,7 +362,7 @@ static int dir_add(denfs *fs, uint64_t dir, const char *name, uint64_t ino, uint
     size_t nl = strlen(name);
     dkey k = {dir, T_DIRENT, name_hash(name, nl)};
     uint32_t cap = max_item(fs), len = 0;
-    uint8_t *buf = malloc(cap);
+    uint8_t *buf = d_malloc(cap);
     if (!buf) return -ENOMEM;
     int r = bt_get(fs, &k, buf, cap, &len);
     if (r == 0) {
@@ -391,7 +391,7 @@ static int dir_remove(denfs *fs, uint64_t dir, const char *name) {
     size_t nl = strlen(name);
     dkey k = {dir, T_DIRENT, name_hash(name, nl)};
     uint32_t cap = max_item(fs), len = 0;
-    uint8_t *buf = malloc(cap);
+    uint8_t *buf = d_malloc(cap);
     if (!buf) return -ENOMEM;
     int r = bt_get(fs, &k, buf, cap, &len);
     if (r == 0) {
@@ -829,7 +829,7 @@ int denfs_open(denfs *fs, uint64_t ino) {
         }
     if (fs->nopen == fs->cap_open) {
         size_t cap = fs->cap_open ? fs->cap_open * 2 : 16;
-        openent *o = realloc(fs->open, cap * sizeof(*o));
+        openent *o = d_realloc(fs->open, cap * sizeof(*o));
         if (!o) return -ENOMEM;
         fs->open = o;
         fs->cap_open = cap;

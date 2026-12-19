@@ -35,7 +35,7 @@ typedef struct fctx {
     do {                                                                                                               \
         if ((n) == (cap)) {                                                                                            \
             size_t c2 = (cap) ? (cap) * 2 : 64;                                                                        \
-            void *p2 = realloc((arr), c2 * sizeof(*(arr)));                                                            \
+            void *p2 = d_realloc((arr), c2 * sizeof(*(arr)));                                                            \
             if (!p2) return -ENOMEM;                                                                                   \
             (arr) = p2;                                                                                                \
             (cap) = c2;                                                                                                \
@@ -180,7 +180,7 @@ static fino *find_ino(fctx *c, uint64_t ino) {
 long denfs_fsck(denfs *fs) {
     fctx c = {0};
     size_t words = (size_t)((fs->total_blocks + 63) / 64);
-    c.bits = calloc(words, sizeof(uint64_t));
+    c.bits = d_calloc(words, sizeof(uint64_t));
     if (!c.bits) return -ENOMEM;
     int r = check_node(fs, &c, fs->root_addr, fs->root_csum, fs->root_level, NULL, NULL);
     if (r < 0) goto out;

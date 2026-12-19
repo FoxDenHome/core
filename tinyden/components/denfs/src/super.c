@@ -179,7 +179,7 @@ int denfs_mkfs(denfs_dev *devs, int ndevs, const denfs_env *env, const denfs_mkf
     h.created = env->now ? env->now(env->ctx, NULL) : 0;
     if (opts && opts->label) snprintf(h.label, sizeof(h.label), "%s", opts->label);
 
-    uint8_t *blk = calloc(1, bs);
+    uint8_t *blk = d_calloc(1, bs);
     if (!blk) return -ENOMEM;
     superblock sb = {.bs = bs, .gen = 1, .root_addr = FIRST_DATA_BLOCK, .ndevs = ndevs, .total_blocks = total,
                      .next_ino = FIRST_INO, .commit_time = h.created};
@@ -273,7 +273,7 @@ static void fs_free(denfs *fs) {
 
 int denfs_mount(denfs_dev *devs, int ndevs, const denfs_env *env, const denfs_mount_opts *opts, denfs **out) {
     if (ndevs < 1 || ndevs > DENFS_MAX_DEVS) return -EINVAL;
-    denfs *fs = calloc(1, sizeof(*fs));
+    denfs *fs = d_calloc(1, sizeof(*fs));
     if (!fs) return -ENOMEM;
     fs->env = *env;
     if (opts) fs->opts = *opts;
@@ -283,7 +283,7 @@ int denfs_mount(denfs_dev *devs, int ndevs, const denfs_env *env, const denfs_mo
     if (!fs->opts.max_dirty_nodes) fs->opts.max_dirty_nodes = 1024;
 
     int r = 0;
-    uint8_t *buf = malloc(32768);
+    uint8_t *buf = d_malloc(32768);
     if (!buf) {
         free(fs);
         return -ENOMEM;
@@ -388,18 +388,18 @@ int denfs_mount(denfs_dev *devs, int ndevs, const denfs_env *env, const denfs_mo
         fs->ro = true;
     }
 
-    fs->scratch = malloc(DENFS_CHUNK_SIZE);
-    fs->scratch2 = malloc(DENFS_CHUNK_SIZE);
-    fs->nodetmp = malloc(fs->bs);
+    fs->scratch = d_malloc(DENFS_CHUNK_SIZE);
+    fs->scratch2 = d_malloc(DENFS_CHUNK_SIZE);
+    fs->nodetmp = d_malloc(fs->bs);
     fs->nwc = fs->opts.wcache_chunks;
-    fs->wc = calloc(fs->nwc, sizeof(wchunk));
+    fs->wc = d_calloc(fs->nwc, sizeof(wchunk));
     fs->nrc = fs->opts.rcache_chunks;
-    fs->rc = calloc(fs->nrc, sizeof(rchunk));
+    fs->rc = d_calloc(fs->nrc, sizeof(rchunk));
     if (!fs->scratch || !fs->scratch2 || !fs->nodetmp || !fs->wc || !fs->rc) r = -ENOMEM;
     for (size_t i = 0; r == 0 && i < fs->nwc; i++)
-        if (!(fs->wc[i].buf = malloc(DENFS_CHUNK_SIZE))) r = -ENOMEM;
+        if (!(fs->wc[i].buf = d_malloc(DENFS_CHUNK_SIZE))) r = -ENOMEM;
     for (size_t i = 0; r == 0 && i < fs->nrc; i++)
-        if (!(fs->rc[i].buf = malloc(DENFS_CHUNK_SIZE))) r = -ENOMEM;
+        if (!(fs->rc[i].buf = d_malloc(DENFS_CHUNK_SIZE))) r = -ENOMEM;
     if (r == 0) r = alloc_init(fs);
     if (r == 0) r = cache_init(fs);
     if (r == 0) {
@@ -467,7 +467,7 @@ int commit(denfs *fs) {
     if (fs->ndirty == 0 && !fs->sb_dirty) return 0;
 
     dlist l = {.cap = fs->ndirty};
-    l.v = malloc((l.cap ? l.cap : 1) * sizeof(dnode *));
+    l.v = d_malloc((l.cap ? l.cap : 1) * sizeof(dnode *));
     if (!l.v) return -ENOMEM;
     dnode *root = cache_lookup(fs, fs->root_addr);
     if (root && root->dirty) {
@@ -596,7 +596,7 @@ int denfs_statfs(denfs *fs, denfs_fsinfo *st) {
 int denfs_attach(denfs *fs, denfs_dev *dev) {
     int r = check_rw(fs);
     if (r) return r;
-    uint8_t *buf = malloc(fs->bs > 4096 ? fs->bs : 4096);
+    uint8_t *buf = d_malloc(fs->bs > 4096 ? fs->bs : 4096);
     if (!buf) return -ENOMEM;
     devhdr h;
     superblock sb;
@@ -643,7 +643,7 @@ int denfs_replace(denfs *fs, int slot, denfs_dev *dev) {
     memcpy(h.fs_uuid, fs->fs_uuid, 16);
     memcpy(h.label, fs->label, 32);
     fs->env.random(fs->env.ctx, h.dev_uuid, 16);
-    uint8_t *blk = malloc(fs->bs);
+    uint8_t *blk = d_malloc(fs->bs);
     if (!blk) return -ENOMEM;
     r = write_member_header(dev, fs->bs, &h, blk);
     free(blk);

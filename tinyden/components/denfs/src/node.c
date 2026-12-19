@@ -8,7 +8,7 @@ int cache_init(denfs *fs) {
     size_t want = fs->opts.cache_nodes + fs->opts.max_dirty_nodes;
     fs->hsize = 64;
     while (fs->hsize < want) fs->hsize <<= 1;
-    fs->htab = calloc(fs->hsize, sizeof(dnode *));
+    fs->htab = d_calloc(fs->hsize, sizeof(dnode *));
     if (!fs->htab) return -ENOMEM;
     fs->lru.lprev = fs->lru.lnext = &fs->lru;
     return 0;
@@ -79,9 +79,9 @@ void cache_destroy(denfs *fs) {
 }
 
 static dnode *node_alloc(denfs *fs) {
-    dnode *n = calloc(1, sizeof(*n));
+    dnode *n = d_calloc(1, sizeof(*n));
     if (!n) return NULL;
-    n->buf = malloc(fs->bs);
+    n->buf = d_malloc(fs->bs);
     if (!n->buf) {
         free(n);
         return NULL;
