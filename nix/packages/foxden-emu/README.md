@@ -5,7 +5,7 @@ In-browser retro game player for nasweb. jsindex shows a Play button on ROMs
 package serves the player at `/_jsindex-static/emu/?system=<id>&rom=<path>`
 (`foxDen.services.nasweb.emulator.enable`).
 
-- `www/`: the player page (`play.js` maps a system to its core).
+- `www/`: the player page; `src/`: its scripts in TypeScript (`play.ts` maps a system to its core), which tsc type-checks against Nostalgist's own declarations and emits next to the page.
 - `nostalgist.js`: [Nostalgist.js](https://nostalgist.js.org) (MIT), which runs
   RetroArch's Emscripten build of a libretro core.
 - `cores/`: those builds, made from source here (`libretro.nix`). Nothing is
@@ -28,8 +28,9 @@ in nixpkgs, one derivation per core:
 
 Differences from the buildbot, which uses Emscripten 3.1.x:
 
-- `nostalgist-compat.js` (`--post-js`) hands Nostalgist what it gets out of the
-  older output (`JSEvents`, `exit`, `setCanvasSize`, the run-dependency signal).
+- `compat/nostalgist-compat.ts` (`--post-js`, its types stripped by esbuild) hands
+  Nostalgist what it gets out of the older output (`JSEvents`, `exit`,
+  `setCanvasSize`, the run-dependency signal).
 - Linked with `em++`, which C++ cores need since Emscripten 6.0.6.
 - The zlib port (`-sUSE_ZLIB`) and the system libraries are built once in an
   Emscripten cache derivation, so builds need no network.
@@ -43,8 +44,8 @@ core is pinned to its newest commit that links against RetroArch 1.22.2.
 ## Updating
 
 - Nostalgist: bump `nostalgistVersion` in `package.nix` and its hash. Nostalgist's
-  core loading is replaced by `resolveCoreJs`/`resolveCoreWasm` in `play.js`, and
-  `nostalgist-compat.js` stands in for its patching of the core's JS; check its
+  core loading is replaced by `resolveCoreJs`/`resolveCoreWasm` in `src/play.ts`, and
+  `nostalgist-compat.ts` stands in for its patching of the core's JS; check its
   changelog for changes to those.
 - A core: set `rev` in `package.nix` and refresh `hash` (set it to `""`, build,
   take the hash nix reports). If the build fails on libretro-common, the core
@@ -57,9 +58,9 @@ core is pinned to its newest commit that links against RetroArch 1.22.2.
 1. Add its core to `cores` in `package.nix`: the libretro repo, commit and hash,
    plus `makefile`/`dir`/`makeFlags` (or `cmake`/`cmakeFlags`) as its libretro
    build needs (its `.gitlab-ci.yml` emscripten job shows how libretro builds it).
-2. Add the system to `SYSTEMS` in `www/play.js`.
+2. Add the system to `SYSTEMS` in `src/play.ts`.
 3. Add its extensions and directory names to `foxden-jsindex/src/roms.ts`.
-4. If it needs a BIOS, add it to `BIOS` in `www/content.js` and to `BIOS_SYSTEMS`
+4. If it needs a BIOS, add it to `BIOS` in `src/content.ts` and to `BIOS_SYSTEMS`
    in `roms.ts`.
 
 ## BIOS files and CD images
@@ -72,7 +73,7 @@ the nearest one (`&bios=`), and the player reads its listing. The core's own
 name (`bios_CD_U.bin`, `syscard3.pce`, `disksys.rom`, `lynxboot.img`,
 `colecovision.rom`) and the usual dump names (No-Intro's `Sega CD 2 (USA)
 (v2.00).bin`, `us_scd2_9306.bin`, ...) both work: see `BIOS` in
-`www/content.js`. Sega CD needs the BIOS of the game's region (from its name;
+`src/content.ts`. Sega CD needs the BIOS of the game's region (from its name;
 USA if it doesn't say). If it is missing, the player says which file to put
 where.
 
@@ -105,7 +106,7 @@ from tags in the file name as PUAE's Automatic model does: an A500 with Kickstar
   swaps the disk in DF0.
 - Input: RetroArch keeps keys bound to the RetroPad from the core, so for the Amiga
   only the joystick (arrow keys, fire on Right Ctrl and Right Alt) and keys the
-  Amiga lacks are bound (`SYSTEMS.amiga.retroarch` in `play.js`), and the player's
+  Amiga lacks are bound (`SYSTEMS.amiga.retroarch` in `src/play.ts`), and the player's
   own keys are off. The mouse is the Amiga's.
 - IPF images (SPS dumps of the original disks, copy protection included) are read
   by `puae-ipf/caps.c`, a port to C of MAME's IPF decoder (`ipf_dsk.cpp`,

@@ -78,7 +78,7 @@ const BIOS_SYSTEMS = ['megacd', 'pcecd', 'fds', 'lynx', 'coleco', 'amiga'];
 
 // Disk N of a game on several floppies ("(Disk 2 of 3)", "_Disk2"). The player loads
 // every disk of the set from disk 1, so the others get no Play link (isLaterDisk).
-// Same as the player's (foxden-emu content.js).
+// Same as the player's (foxden-emu src/content.ts).
 const DISK_NUMBER = /(?:\(\s*disk\s*(\d+)(?:\s*of\s*\d+)?[^)]*\)|[\s_-]disk[\s_-]*(\d+))/i;
 const MULTI_DISK_SYSTEMS = ['amiga'];
 

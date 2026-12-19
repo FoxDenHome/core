@@ -86,7 +86,7 @@ Static files come from the `plsrdp-web` Nix package (`PLSRDP_WEB_DIR`). They are
 - `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Cross-Origin-Opener-Policy: same-origin`, and `Cache-Control: no-cache` unless the handler set its own.
 - `Strict-Transport-Security: max-age=31536000`, only with a configured certificate (`services.plsrdp.tls`). With the self-signed one, browsers would no longer let users accept its warning.
 
-The login form has no native `action`. It stays hidden until `app.js` handles submission, so the JSON with the token is never shown as a page.
+The login form has no native `action`. It stays hidden until `app.js` (from `web/app.ts`) handles submission, so the JSON with the token is never shown as a page.
 
 ### One-time tokens
 

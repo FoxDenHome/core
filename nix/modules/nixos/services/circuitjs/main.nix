@@ -8,6 +8,20 @@
 let
   services = foxDenLib.services;
 
+  # js_import'ed by nginx
+  shortener = foxDenLib.typescript.mkScript {
+    inherit pkgs;
+    name = "shortener.js";
+    root = ../../../..;
+    files = [
+      ./shortener.ts
+      ./tsconfig.json
+      ../../../../files/typescript
+    ];
+    project = "modules/nixos/services/circuitjs";
+    entry = "modules/nixos/services/circuitjs/shortener.ts";
+  };
+
   svcConfig = config.foxDen.services.circuitjs;
 in
 {
@@ -66,7 +80,7 @@ in
 
             BindReadOnlyPaths = [
               "${pkgs.circuitjs}/share/circuitjs:/web"
-              "${./shortener.js}:/njs/lib/shortener.js"
+              "${shortener}:/njs/lib/shortener.js"
             ];
           };
         };

@@ -17,6 +17,9 @@ on:
 jobs:
   dashboard:
     runs-on: ${{ vars.MANAGED_RUNNER_TAG || 'ubuntu-26.04' }}
+    env:
+      # Nix and the Nix substituters come pre-configured in the runner image
+      NIX_CONFIG: access-tokens = github.com=${{ secrets.EXT_GITHUB_TOKEN }}
     steps:
       - name: Check out the repo
         uses: https://data.forgejo.org/actions/checkout@v7
@@ -27,6 +30,7 @@ jobs:
           cache: false
       - name: Test
         working-directory: dashboard
+        # The UI (web/) is type-checked and bundled with the nix flake's tsc and esbuild, as the nix build does
         run: |
-          make test
+          nix shell --inputs-from ../nix 'nixpkgs#typescript' 'nixpkgs#esbuild' -c make test
           go run ./cmd/foxden-dashboard -config config.json -check

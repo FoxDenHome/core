@@ -1,0 +1,7 @@
+{
+  "extends": "../../../files/typescript/tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2022", "DOM"]
+  },
+  "include": ["xsstest.ts"]
+}

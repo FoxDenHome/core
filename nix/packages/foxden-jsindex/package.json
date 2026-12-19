@@ -6,7 +6,7 @@
   "author": "Doridian",
   "type": "module",
   "scripts": {
-    "build": "rimraf lib && tsc"
+    "build": "rimraf lib www/_jsindex-static/browse.js && tsc && tsc -p tsconfig.browser.json"
   },
   "devDependencies": {
     "njs-types": "^1.0.0",

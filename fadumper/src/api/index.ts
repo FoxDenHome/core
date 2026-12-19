@@ -13,6 +13,8 @@ const app = express();
 
 app.use('/files', serveStatic(path.join(DOWNLOAD_PATH, 'hashes')));
 
+// The scripts of the search page are built into dist/ui, its static files are served from the source
+app.use('/ui', serveStatic(path.join(import.meta.dirname, '..', 'ui')));
 app.use('/ui', serveStatic(path.join(import.meta.dirname, '..', '..', 'ui')));
 
 app.use(text({ type: '*/*' }));

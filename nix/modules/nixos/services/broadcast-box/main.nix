@@ -8,6 +8,20 @@
 let
   services = foxDenLib.services;
 
+  # js_import'ed by nginx
+  sdpfixer = foxDenLib.typescript.mkScript {
+    inherit pkgs;
+    name = "sdpfixer.js";
+    root = ../../../..;
+    files = [
+      ./sdpfixer.ts
+      ./tsconfig.json
+      ../../../../files/typescript
+    ];
+    project = "modules/nixos/services/broadcast-box";
+    entry = "modules/nixos/services/broadcast-box/sdpfixer.ts";
+  };
+
   svcConfig = config.foxDen.services.broadcast-box;
   proxyTargetBase = "proxy_pass http://127.0.0.1:${builtins.toString config.services.broadcast-box.web.port}";
 in
@@ -91,7 +105,7 @@ in
           http-broadcast-box = {
             serviceConfig = {
               BindReadOnlyPaths = [
-                "${./sdpfixer.js}:/njs/lib/sdpfixer.js"
+                "${sdpfixer}:/njs/lib/sdpfixer.js"
               ];
             };
           };

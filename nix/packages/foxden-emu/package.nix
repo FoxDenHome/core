@@ -117,7 +117,7 @@ let
       hash = "sha256-+hEo6B42Bdvx4+IPHdDXJanMMevdzkc9b/7m1J8wIVA=";
       # Its stubs for unused features (input recording, bridgeboard, sound cards)
       # disagree with the real functions' signatures, which traps in wasm
-      # The player's absolute mouse and drive sound toggle (play.js), which it calls
+      # The player's absolute mouse and drive sound toggle (src/play.ts), which it calls
       # directly: RetroArch's web build can't change core options while a game runs
       patches = [
         ./patches/puae-signatures.patch
@@ -139,7 +139,7 @@ let
 
   builtCores = lib.mapAttrs libretro.mkCore cores;
 
-  # Versions the URLs of nostalgist.js and the cores (play.js), so they can be cached long
+  # Versions the URLs of nostalgist.js and the cores (src/play.ts), so they can be cached long
   cacheKey = builtins.substring 0 12 (
     builtins.hashString "sha256" (
       builtins.unsafeDiscardStringContext (
@@ -155,21 +155,41 @@ pkgs.stdenvNoCC.mkDerivation {
   pname = "foxden-emu";
   version = nostalgistVersion;
 
-  src = ./www;
+  # The pages (www/) and the player's scripts (src/*.ts, emitted next to them by tsc)
+  src = lib.fileset.toSource {
+    root = ./.;
+    fileset = lib.fileset.unions [
+      ./www
+      ./src
+      ./tsconfig.json
+    ];
+  };
 
-  nativeBuildInputs = [ pkgs.gzip ];
+  nativeBuildInputs = [
+    pkgs.gzip
+    pkgs.typescript
+  ];
 
   dontConfigure = true;
-  dontBuild = true;
+
+  # Type-checked against Nostalgist's own declarations, from the same package
+  buildPhase = ''
+    runHook preBuild
+    tar -xzf ${nostalgistTgz} -C "$TMPDIR" package/dist/nostalgist.js package/dist/nostalgist.d.ts package/license
+    cp "$TMPDIR/package/dist/nostalgist.d.ts" src/nostalgist.d.ts
+    tsc -p .
+    runHook postBuild
+  '';
 
   installPhase = ''
     dest=$out/share/foxden-emu
     mkdir -p $dest/cores
-    cp -r --no-preserve=mode,ownership . $dest/
+    cp -r --no-preserve=mode,ownership www/. out/. $dest/
 
-    substituteInPlace $dest/play.js --replace-fail '@cacheKey@' '${cacheKey}'
+    substituteInPlace $dest/play.js \
+      --replace-fail "from './nostalgist.js';" "from './nostalgist.js?v=@cacheKey@';" \
+      --replace-fail '@cacheKey@' '${cacheKey}'
 
-    tar -xzf ${nostalgistTgz} -C "$TMPDIR" package/dist/nostalgist.js package/license
     install -m644 "$TMPDIR/package/dist/nostalgist.js" $dest/nostalgist.js
     install -m644 "$TMPDIR/package/license" $dest/nostalgist.LICENSE
 

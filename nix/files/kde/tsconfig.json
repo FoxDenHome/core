@@ -1,0 +1,4 @@
+{
+  "extends": "../typescript/tsconfig.base.json",
+  "include": ["panels.ts", "plasma.d.ts"]
+}

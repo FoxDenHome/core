@@ -42,33 +42,61 @@ let
     };
   };
 
-  # Static files served by plsrdpd: our page plus the vendored web client.
-  web =
-    pkgs.runCommand "plsrdp-web-${version}"
-      {
-        meta = {
-          description = "plsrdp web client (login page and IronRDP web component)";
-          # Our page is AGPL; the vendored IronRDP modules are MIT OR Apache-2.0.
-          license = with lib.licenses; [
-            agpl3Plus
-            mit
-            asl20
-          ];
-        };
+  # Static files served by plsrdpd: our page (app.ts, type-checked against the IronRDP
+  # packages' own declarations and compiled to app.js) plus the vendored web client.
+  web = pkgs.stdenvNoCC.mkDerivation {
+    pname = "plsrdp-web";
+    inherit version;
+    src = lib.fileset.toSource {
+      root = root + "/web";
+      fileset = lib.fileset.fileFilter (f: !(f.name == ".gitignore")) (root + "/web");
+    };
+
+    nativeBuildInputs = [
+      pkgs.esbuild
+      pkgs.typescript
+    ];
+
+    buildPhase = ''
+      runHook preBuild
+      export HOME="$TMPDIR"
+      mkdir types
+      tar -xzf ${ironrdpWeb.core} -O package/index.d.ts > types/iron-remote-desktop.d.ts
+      # Its import points into IronRDP's source tree; the core package is the same file.
+      tar -xzf ${ironrdpWeb.rdp} -O package/index.d.ts \
+        | sed "s|'../../iron-remote-desktop/dist/index.d.ts'|'iron-remote-desktop'|" \
+        > types/iron-remote-desktop-rdp.d.ts
+      tsc -p .
+      esbuild app.ts --format=esm --target=es2022 --minify --sourcemap --outfile=app.js
+      runHook postBuild
+    '';
+
+    installPhase = ''
+      runHook preInstall
+      d=$out/share/plsrdp/web
+      mkdir -p $d/vendor
+      cp index.html app.css app.js app.js.map $d/
+      unpack() {
+        tar -xzf $1 -O package/$2.js > $d/vendor/$2.js
+        tar -xzf $1 -O package/package.json > $d/vendor/$2.package.json
       }
-      ''
-        d=$out/share/plsrdp/web
-        mkdir -p $d/vendor
-        cp ${root + "/web"}/* $d/
-        unpack() {
-          tar -xzf $1 -O package/$2.js > $d/vendor/$2.js
-          tar -xzf $1 -O package/package.json > $d/vendor/$2.package.json
-        }
-        unpack ${ironrdpWeb.core} iron-remote-desktop
-        unpack ${ironrdpWeb.rdp} iron-remote-desktop-rdp
-        # Served precompressed (the RDP module is ~6 MB).
-        ${pkgs.gzip}/bin/gzip -9 -k $d/vendor/*.js
-      '';
+      unpack ${ironrdpWeb.core} iron-remote-desktop
+      unpack ${ironrdpWeb.rdp} iron-remote-desktop-rdp
+      # Served precompressed (the RDP module is ~6 MB).
+      gzip -9 -k $d/vendor/*.js
+      runHook postInstall
+    '';
+
+    meta = {
+      description = "plsrdp web client (login page and IronRDP web component)";
+      # Our page is AGPL; the vendored IronRDP modules are MIT OR Apache-2.0.
+      license = with lib.licenses; [
+        agpl3Plus
+        mit
+        asl20
+      ];
+    };
+  };
 
   vmTest =
     file:

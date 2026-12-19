@@ -1,0 +1,4 @@
+{
+  "extends": "../../../files/typescript/tsconfig.base.json",
+  "include": ["nostalgist-compat.ts", "emscripten.d.ts"]
+}

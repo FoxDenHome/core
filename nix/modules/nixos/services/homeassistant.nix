@@ -79,12 +79,26 @@ let
     );
   };
   # Plus the firmware the nixie clock's ESPHome node flashes into its
-  # ATmega (custom-clock-nixie-dori.yaml), built from nixieclock/
-  esphomeConfig = pkgs.runCommand "esphome-config" { } ''
-    cp -r ${repoConfig + "/esphome"} $out
-    chmod u+w $out
-    install -Dm444 ${pkgs.nixieclock}/nixieclock.hex $out/firmware/nixieclock.hex
-  '';
+  # ATmega (custom-clock-nixie-dori.yaml), built from nixieclock/, and the
+  # linescope component's page script, type-checked and built from its
+  # TypeScript (its __init__.py inlines scope.js into scope.html)
+  esphomeConfig =
+    pkgs.runCommand "esphome-config"
+      {
+        nativeBuildInputs = [
+          pkgs.esbuild
+          pkgs.typescript
+        ];
+      }
+      ''
+        cp -r ${repoConfig + "/esphome"} $out
+        chmod -R u+w $out
+        install -Dm444 ${pkgs.nixieclock}/nixieclock.hex $out/firmware/nixieclock.hex
+        linescope=$out/components/linescope
+        tsc -p $linescope
+        esbuild $linescope/scope.ts --format=iife --target=es2020 --minify \
+          --log-level=warning --outfile=$linescope/scope.js
+      '';
 
   # Copies src over dst as plain writable files (UI edits work until the next
   # start) and deletes what an earlier copy put there but src no longer has.

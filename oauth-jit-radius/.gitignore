@@ -3,3 +3,5 @@
 *.exe
 /run.sh
 /config.yml
+# Built from web/ by esbuild
+/pkg/oauth/static/credentials.js

@@ -1,10 +1,10 @@
 # doridian's Plasma panel: one bottom panel on every screen, with these widgets in
-# this order. files/kde/panels.js makes the running shell match at login (and when
+# this order. files/kde/panels.ts makes the running shell match at login (and when
 # this changes); `foxden-plasma-panels` does it by hand, e.g. after plugging in a
 # screen. A screen's panel is only rebuilt when its widgets differ, and pinned
 # launchers carry over, so they stay unmanaged. Widget settings not listed here
 # (and everything on the desktop) stay unmanaged too.
-{ pkgs, ... }:
+{ pkgs, foxDenLib, ... }:
 let
   layout = {
     location = "bottom";
@@ -85,9 +85,24 @@ let
     ];
   };
 
-  script = pkgs.writeText "foxden-plasma-panels.js" ''
-    const layout = ${builtins.toJSON layout};
-    ${builtins.readFile ../../files/kde/panels.js}
+  # Plasma's JS engine (QJSEngine) only promises ES2016
+  panelsJs = foxDenLib.typescript.mkScript {
+    inherit pkgs;
+    name = "panels.js";
+    root = ../../files;
+    files = [
+      ../../files/kde/panels.ts
+      ../../files/kde/plasma.d.ts
+      ../../files/kde/tsconfig.json
+      ../../files/typescript/tsconfig.base.json
+    ];
+    project = "kde";
+    entry = "kde/panels.ts";
+    target = "es2016";
+  };
+
+  script = pkgs.runCommand "foxden-plasma-panels.js" { } ''
+    cat ${pkgs.writeText "layout.js" "const layout = ${builtins.toJSON layout};\n"} ${panelsJs} > $out
   '';
 
   apply = pkgs.writeShellApplication {

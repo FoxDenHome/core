@@ -39,4 +39,5 @@ jobs:
         run: |
           # The session test drives the same sharkd the host runs
           export SHARKD="$(nix build --no-link --print-out-paths --inputs-from ../nix 'nixpkgs#wireshark-cli')/bin/sharkd"
-          make test
+          # The UI (web/) is type-checked and bundled with the nix flake's tsc and esbuild, as the nix build does
+          nix shell --inputs-from ../nix 'nixpkgs#typescript' 'nixpkgs#esbuild' -c make test

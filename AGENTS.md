@@ -21,7 +21,7 @@ Monorepo controlling the FoxDen homelab. Four independent subprojects, all drive
 - `uds-proxy/` — uds-proxy (Go), which offers a Unix socket and forwards to HTTP(S) over pooled connections (OpenSearch uses it). Packaged into nix as `nix/packages/uds-proxy`.
 - `gitbackup/` — gitbackup (Python), which mirrors GitHub repositories (`foxDen.services.gitbackup`). Packaged into nix as `nix/packages/gitbackup` with uv2nix, from its `uv.lock`.
 - `nvfw-mirror/` — nvfw-mirror (Python), a continuously refreshing mirror of NVIDIA/Mellanox adapter firmware (`foxDen.services.nvfw-mirror`). Packaged into nix as `nix/packages/nvfw-mirror` with uv2nix, from its `uv.lock`.
-- `oauth-jit-radius/` — oauth-jit-radius (Go), the RADIUS server for device logins (switches, UPSes, BMCs): after an OAuth login it hands out short-lived credentials, mapped per device vendor (`pkg/radius/mappers`). `autofill/` is its browser extension, which fills those credentials into the devices' login pages (npm, not built by nix). Packaged into nix as `nix/packages/oauth-jit-radius`; runs on islandfox (`islandfox/auth.nix`).
+- `oauth-jit-radius/` — oauth-jit-radius (Go), the RADIUS server for device logins (switches, UPSes, BMCs): after an OAuth login it hands out short-lived credentials, mapped per device vendor (`pkg/radius/mappers`). `autofill/` is its browser extension (TypeScript), which fills those credentials into the devices' login pages (npm, not built by nix: `npm run build` type-checks it and makes the zip). Its credentials page's script is TypeScript too (`web/`), bundled into what the binary embeds. Packaged into nix as `nix/packages/oauth-jit-radius`; runs on islandfox (`islandfox/auth.nix`).
 - `superfan/` — superfan (Go), fan control for Supermicro boards over IPMI from lm-sensors temperatures, plus `ipmilocked`. Packaged into nix as `nix/packages/superfan`; runs on bengalfox and is used by the IPMI setup (`modules/nixos/ipmiconfig.nix`).
 - `fadumper/`, `e621dumper/` — the archivers (TypeScript) behind bengalfox's furchival (`bengalfox/furchival.nix`): each fetches new posts into OpenSearch, downloads the files and serves an API. Packaged into nix as `nix/packages/fadumper` and `nix/packages/e621dumper` with `buildNpmPackage`, its dependencies straight from `package-lock.json`.
 - `plsrdp/` — plsrdp (Rust), pre-login remote Plasma Wayland sessions in the browser over HTTPS (IronRDP), on fennec (`fennec/plsrdp.nix`). Its NixOS module (`services.plsrdp`) is `plsrdp/nix/module.nix`, imported on every host by `nix/modules/nixos/plsrdp.nix`. Packaged into nix as `nix/packages/plsrdp` (the web client is `pkgs.plsrdp.web`); its NixOS VM tests are `pkgs.plsrdp.tests` (`nix build ./nix#plsrdp.tests.vm-browser -L`, needs KVM, not in CI). See `plsrdp/README.md`.
@@ -103,6 +103,10 @@ nix develop ../nix#foxcast -c sh -c 'golangci-lint run ./... && go test ./...'
 # plscam360 (run from plscam360/; cgo needs Qt, so in the dev shell)
 nix develop ../nix#plscam360 -c sh -c 'golangci-lint run ./... && go test ./...'
 
+# The web UIs of the dashboard, PacketFox and oauth-jit-radius are TypeScript (web/), which make type-checks
+# and bundles into what the binary embeds, so make needs tsc and esbuild there:
+nix shell --inputs-from ../nix nixpkgs#typescript nixpkgs#esbuild -c make test
+
 # PacketFox (run from packetfox/)
 make test       # go vet + go test; SHARKD=<path> adds the sharkd end-to-end test
 
@@ -110,7 +114,7 @@ make test       # go vet + go test; SHARKD=<path> adds the sharkd end-to-end tes
 nix build ./nix#nixieclock                       # from the repo root: result/nixieclock.{hex,bin,elf}
 
 # tinytime (run from tinytime/; uvx comes with uv)
-uvx --from platformio pio run -e p4               # build; TT_OTA_PASSWORD=... tools/ota.py 10.2.0.123 flashes it
+nix shell nixpkgs#esbuild nixpkgs#typescript -c sh -c 'tsc -p . && uvx --from platformio pio run -e p4'   # build (the panel's script is TypeScript); TT_OTA_PASSWORD=... tools/ota.py 10.2.0.123 flashes it
 
 # tinyden (run from tinyden/)
 uvx --from platformio pio run -e p4               # firmware
@@ -143,6 +147,7 @@ Typical service pattern (see `systems/x86_64-linux/islandfox/rmfakecloud.nix` + 
 ## Gotchas (from README)
 
 - ZFS datasets must use `mountpoint=legacy`.
+- Our own JavaScript is always strict TypeScript (foxrun's tsconfig flags; no `any`, `@ts-ignore` or unchecked casts of untrusted data): browser pages, inline `<script>`s in firmware pages, nginx njs, Plasma and Emscripten scripts, ESLint configs. Never commit a `.js`: tsc type-checks and esbuild (or tsc) builds the JS at build time, into a gitignored path. Vendored upstream code is exempt.
 - Never use `/var/run`; always use `/run`.
 - `nix/modules/lib/routers.nix` (flake output `routers.json`) is still written for the two VRRP MikroTik routers: `unifi/` maps it onto the one gateway (VIPs become the gateway's addresses, the routers' own addresses become the gateway, their DHCP pools merge). The gateway name `router` (`foxDen.hosts.gateway`, `*.json.router`) is kept.
 - `dns/dns.py apply` deletes every record in a public zone that nix doesn't declare, except apex NS records and the contents of the ACME zones. Likewise it deletes every OVH reverse that nix doesn't declare in an OVH IP block holding any IP nix names (OVH only takes a reverse whose name already resolves to the IP, so it retries for a minute). Declare new public records in nix (`foxDen.dns.records`, horizon `external` or `*`), never in the ClouDNS panel. Records whose value someone else keeps (`dynDns` A) keep their live value. Zones are never deleted.

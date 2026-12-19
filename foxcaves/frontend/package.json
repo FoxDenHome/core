@@ -22,8 +22,8 @@
     "scripts": {
         "start": "vite",
         "build": "tsc --noEmit && vite build",
-        "lint": "eslint --report-unused-disable-directives --cache --color ./src ./test vite.*.ts playwright.*.ts && prettier --check ./src ./test vite.*.ts playwright.*.ts",
-        "fmt": "eslint --fix ./src ./test vite.*.ts playwright.*.ts && prettier --write ./src ./test vite.*.ts playwright.*.ts",
+        "lint": "eslint --report-unused-disable-directives --cache --color ./src ./test eslint.config.ts vite.*.ts playwright.*.ts && prettier --check ./src ./test eslint.config.ts vite.*.ts playwright.*.ts",
+        "fmt": "eslint --fix ./src ./test eslint.config.ts vite.*.ts playwright.*.ts && prettier --write ./src ./test eslint.config.ts vite.*.ts playwright.*.ts",
         "test": "curl -f -v -s -XPOST http://app.foxcaves:8080/api/v1/system/testing/reset && playwright test"
     },
     "devDependencies": {
@@ -45,6 +45,7 @@
         "eslint-plugin-react-hooks": "^7.1.1",
         "eslint-plugin-unicorn": "^81.0.0",
         "image-size": "^2.0.2",
+        "jiti": "^2.7.0",
         "prettier": "^3.9.1",
         "typescript": "^6.0.3",
         "typescript-eslint": "^8.62.0",

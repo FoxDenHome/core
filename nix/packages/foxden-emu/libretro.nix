@@ -9,6 +9,19 @@
 let
   inherit (pkgs) emscripten;
 
+  # Linked into every core with --post-js (the retroarch objects below)
+  nostalgistCompat = (import ../../modules/lib/typescript.nix { }).mkScript {
+    inherit pkgs;
+    name = "nostalgist-compat.js";
+    root = ../..;
+    files = [
+      ./compat
+      ../../files/typescript/tsconfig.base.json
+    ];
+    project = "packages/foxden-emu/compat";
+    entry = "packages/foxden-emu/compat/nostalgist-compat.ts";
+  };
+
   retroarchVersion = "1.22.2";
 
   # The zlib port RetroArch links (-sUSE_ZLIB): Emscripten downloads it at build time,
@@ -65,7 +78,7 @@ let
     nativeBuildInputs = [ emscripten ];
 
     postPatch = ''
-      cp ${./nostalgist-compat.js} emscripten/nostalgist-compat.js
+      cp ${nostalgistCompat} emscripten/nostalgist-compat.js
       substituteInPlace Makefile.emscripten \
         --replace-fail '--extern-pre-js emscripten/pre.js' \
                        '--extern-pre-js emscripten/pre.js --post-js emscripten/nostalgist-compat.js'

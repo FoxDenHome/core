@@ -246,13 +246,16 @@ nix develop ../nix#plsrdp          # Rust toolchain and tools
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo nextest run --workspace
+nix build ../nix#plsrdp.web                    # the web client: type-checks and compiles web/app.ts
 nix build ../nix#plsrdp.tests.vm-browser -L    # one VM test (needs KVM)
 nix build ../nix#plsrdp.spikes.s1-s4 -L        # the spike runs behind docs/spikes
 ```
 
 The crates are `plsrdpd` (web server and gateway), `plsrdp-helper` (root PAM and session
 helper), `plsrdp-agent` (in-session RDP server), `plsrdp-ipc` (their protocols) and
-`plsrdp-testclient` (an RDP client for the VM tests). The tests are in `tests/vm-*.nix`;
+`plsrdp-testclient` (an RDP client for the VM tests). The web page is `web/` (TypeScript,
+`app.ts`, checked by tsc against the IronRDP packages' own declarations, which the nix
+build puts into `web/types/`, and compiled to `app.js` by esbuild). The tests are in `tests/vm-*.nix`;
 design notes and findings from spikes are in `docs/`.
 
 ## License

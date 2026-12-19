@@ -10,6 +10,7 @@ from esphome.components import sensor, web_server_base
 from esphome.components.esp32 import include_builtin_idf_component
 from esphome.components.web_server_base import CONF_WEB_SERVER_BASE_ID
 from esphome.const import CONF_ID, CONF_SAMPLE_RATE
+from esphome.core import EsphomeError
 
 CODEOWNERS = []
 DEPENDENCIES = ["esp32", "network"]
@@ -91,7 +92,7 @@ SENSORS = {
 def _power_of_two(value):
     value = cv.int_range(min=4096, max=262144)(value)
     if value & (value - 1):
-        raise cv.Invalid("ring_size must be a power of two")
+        raise EsphomeError("ring_size must be a power of two")
     return value
 
 
@@ -130,8 +131,22 @@ CONFIG_SCHEMA = cv.Schema(
 ).extend(cv.COMPONENT_SCHEMA)
 
 
+_SCRIPT_TAG = b'<script src="scope.js"></script>'
+
+
 def _page_bytes() -> bytes:
-    html = (Path(__file__).parent / "scope.html").read_bytes()
+    """scope.html with its script inlined: scope.js, which nix builds from scope.ts (homeassistant.nix)."""
+    here = Path(__file__).parent
+    script = here / "scope.js"
+    if not script.is_file():
+        raise EsphomeError(
+            f"linescope: {script} is missing: it is built from scope.ts "
+            "(esbuild scope.ts --format=iife --target=es2020 --minify --outfile=scope.js)"
+        )
+    html = (here / "scope.html").read_bytes()
+    if html.count(_SCRIPT_TAG) != 1:
+        raise EsphomeError(f"linescope: scope.html needs exactly one {_SCRIPT_TAG.decode()}")
+    html = html.replace(_SCRIPT_TAG, b"<script>" + script.read_bytes() + b"</script>")
     return gzip.compress(html, compresslevel=9, mtime=0)
 
 

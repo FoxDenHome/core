@@ -1,0 +1,23 @@
+{
+  // The player's scripts: tsc emits src/*.ts as they are (ES modules, no bundling) into
+  // the www output (package.nix). src/nostalgist.d.ts is Nostalgist's own, which the
+  // build copies out of its npm package (see .gitignore).
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "strict": true,
+    "isolatedModules": true,
+    "verbatimModuleSyntax": true,
+    "noFallthroughCasesInSwitch": true,
+    "noImplicitOverride": true,
+    "noImplicitReturns": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "skipLibCheck": true,
+    "rootDir": "src",
+    "outDir": "out"
+  },
+  "include": ["src"]
+}

@@ -24,6 +24,7 @@ on:
       - 'dashboard/go.sum'
       - 'dashboard/internal/**'
       - 'dashboard/vendor-hash.txt'
+      - 'dashboard/web/**'
       - 'dns/**'
       # So do foxIngress and foxMail
       - 'foxingress/cmd/**'

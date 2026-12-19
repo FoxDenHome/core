@@ -90,6 +90,11 @@ pio device monitor
 pio run -e p4 -t menuconfig    # pins, addresses, VLAN, servo gains, ptpd settings
 ```
 
+The build needs `esbuild` on `PATH` for the control panel's script, which is
+TypeScript (`src/panel.ts`, type-checked with `tsc -p .`): run it in
+`nix shell nixpkgs#esbuild nixpkgs#typescript`. It is inlined into `src/panel.html`
+in place of its `<script src="panel.js">`.
+
 The first flash, and any change to `partitions.csv`, has to go over USB. After that,
 updates can go over the network (below).
 

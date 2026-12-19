@@ -17,8 +17,8 @@ It polls devices directly and has no Prometheus dependency, so it keeps working 
 ## Running
 
 ```sh
-make                    # bin/foxden-dashboard
-make test
+make                    # bin/foxden-dashboard (needs tsc and esbuild: nix shell nixpkgs#typescript nixpkgs#esbuild)
+make test               # tsc + go vet + go test
 SNMP_COMMUNITY=... UNIFI_API_KEY=... ./bin/foxden-dashboard -config config.json
 ./bin/foxden-dashboard -modules                 # list modules
 ./bin/foxden-dashboard -config config.json -check   # validate layout
@@ -164,7 +164,7 @@ Modules live in `internal/modules/`, and each calls `register(Spec{...})` from `
   - `Skeleton()` returns the faceplate with every slot `unknown`.
   - `Poll(ctx)` returns a `rack.State` that fills the faceplate groups (`bay`, `port`, `outlet`, `meter`, `led`) and the detail sections.
 
-The UI is generic over those group kinds, so a new module needs no frontend work.
+The UI (TypeScript, `web/src/app.ts`, bundled by esbuild into the embedded `internal/web/static/app.js`) is generic over those group kinds, so a new module needs no frontend work.
 
 ## CI
 

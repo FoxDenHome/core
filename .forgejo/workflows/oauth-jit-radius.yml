@@ -1,4 +1,4 @@
-# Builds and tests oauth-jit-radius/. nix builds it as nix/packages/oauth-jit-radius, for islandfox (islandfox/auth.nix).
+# Builds and tests oauth-jit-radius/ and type-checks its autofill extension. nix builds it as nix/packages/oauth-jit-radius, for islandfox (islandfox/auth.nix).
 name: oauth-jit-radius
 
 concurrency:
@@ -15,6 +15,9 @@ on:
 jobs:
   oauth-jit-radius:
     runs-on: ${{ vars.MANAGED_RUNNER_TAG || 'ubuntu-26.04' }}
+    env:
+      # Nix and the Nix substituters come pre-configured in the runner image
+      NIX_CONFIG: access-tokens = github.com=${{ secrets.EXT_GITHUB_TOKEN }}
     steps:
       - name: Check out the repo
         uses: https://data.forgejo.org/actions/checkout@v7
@@ -31,4 +34,8 @@ jobs:
           working-directory: oauth-jit-radius
       - name: Test
         working-directory: oauth-jit-radius
-        run: make test
+        # The credentials page's script (web/) is type-checked and bundled with the nix flake's tsc and esbuild, as the nix build does
+        run: nix shell --inputs-from ../nix 'nixpkgs#typescript' 'nixpkgs#esbuild' -c make test
+      - name: Type-check the autofill extension
+        working-directory: oauth-jit-radius/autofill
+        run: nix shell --inputs-from ../../nix 'nixpkgs#nodejs' -c sh -c 'npm ci && npm run check'

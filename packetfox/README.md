@@ -87,8 +87,8 @@ Linux hosts see TCP after GRO (receive) and before TSO (send), so one large pack
 ## Development
 
 ```sh
-make            # bin/pfox, bin/pfox-agent
-make test       # go vet + go test; SHARKD=/path/to/sharkd adds the end-to-end session test
+make            # bin/pfox, bin/pfox-agent (needs tsc and esbuild: nix shell nixpkgs#typescript nixpkgs#esbuild)
+make test       # tsc + go vet + go test; SHARKD=/path/to/sharkd adds the end-to-end session test
 ./bin/pfox -config config.json
 ```
 

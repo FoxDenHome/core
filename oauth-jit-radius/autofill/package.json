@@ -4,12 +4,19 @@
   "description": "",
   "license": "MIT",
   "author": "Doridian",
-  "type": "commonjs",
+  "type": "module",
   "scripts": {
-    "build": "rimraf dist && node ./build.js"
+    "check": "tsc -p tsconfig.json && tsc -p tsconfig.build.json",
+    "build": "npm run check && node build.ts"
   },
   "devDependencies": {
+    "@types/firefox-webext-browser": "^143.0.1",
+    "@types/node": "^24.0.0",
+    "esbuild": "^0.28.2",
     "jszip": "^3.10.2",
-    "rimraf": "^6.1.5"
+    "typescript": "^7.1.2"
+  },
+  "engines": {
+    "node": ">=22.18"
   }
 }

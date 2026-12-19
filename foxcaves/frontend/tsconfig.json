@@ -27,5 +27,5 @@
         "noEmit": false,
         "ignoreDeprecations": "6.0"
     },
-    "include": ["src", "test", "vite.*.ts", "playwright.*.ts"]
+    "include": ["src", "test", "eslint.config.ts", "vite.*.ts", "playwright.*.ts"]
 }
