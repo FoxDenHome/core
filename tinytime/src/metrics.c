@@ -57,6 +57,21 @@ static int sample(char *buf, int off, const char *name, const char *labels, doub
     return n > 0 ? off + n : off;
 }
 
+static const char *reset_reason(void)
+{
+    switch (esp_reset_reason()) {
+    case ESP_RST_POWERON: return "poweron";
+    case ESP_RST_EXT: return "external";
+    case ESP_RST_SW: return "software";
+    case ESP_RST_PANIC: return "panic";
+    case ESP_RST_INT_WDT: return "int_wdt";
+    case ESP_RST_TASK_WDT: return "task_wdt";
+    case ESP_RST_WDT: return "wdt";
+    case ESP_RST_BROWNOUT: return "brownout";
+    default: return "unknown";
+    }
+}
+
 static const char *const GNSS_NAMES[TT_GNSS_COUNT] = {"GPS", "SBAS", "Galileo", "BeiDou", "IMES", "QZSS", "GLONASS"};
 static const char *const PTP_MSG_NAMES[TT_PTP_MSG_COUNT] = {"Sync", "Delay_Req", "Follow_Up", "Delay_Resp", "Announce"};
 
@@ -93,6 +108,12 @@ static esp_err_t metrics_get(httpd_req_t *req)
 #define C(name, help, v) o = append(buf, o, "tinytime_" name, "counter", help, (double)(v))
     G("uptime_seconds", "Seconds since boot", esp_timer_get_time() / 1e6);
     G("free_heap_bytes", "Free heap", esp_get_free_heap_size());
+    {
+        char labels[32];
+        snprintf(labels, sizeof(labels), "reason=\"%s\"", reset_reason());
+        o = header(buf, o, "tinytime_reset_reason", "gauge", "Why the device last started");
+        o = sample(buf, o, "tinytime_reset_reason", labels, 1);
+    }
 
     C("nmea_lines_total", "NMEA lines received", s.nmea_lines);
     C("nmea_bad_checksum_total", "NMEA lines with a bad checksum", s.nmea_bad_checksum);
