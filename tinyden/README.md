@@ -24,7 +24,7 @@ people already have in Kanidm.
                                      │
      browsers ── web.c (HTTPS :443) ─┘   login: Kanidm OAuth2
 
-             HTTP :80 ── /metrics (Prometheus), /ota, /restart, /cert
+             HTTP :80 ── /metrics (Prometheus), /ota, /restart, /cert, / (→ HTTPS)
 ```
 
 ## Hardware

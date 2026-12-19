@@ -191,5 +191,6 @@ void td_metrics_start(void)
     httpd_register_uri_handler(server, &uri);
     td_ota_register(server);
     td_cert_register(server);
-    ESP_LOGI(TAG, "serving /metrics, /ota, /restart and /cert on port %d", CONFIG_TD_METRICS_PORT);
+    td_web_register_http(server);
+    ESP_LOGI(TAG, "serving /metrics, /ota, /restart, /cert and / (to the web UI) on port %d", CONFIG_TD_METRICS_PORT);
 }

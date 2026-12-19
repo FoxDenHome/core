@@ -1029,6 +1029,30 @@ static const httpd_uri_t s_uris[] = {
     {.uri = "/api/rename", .method = HTTP_POST, .handler = rename_post},
 };
 
+/* GET / on port 80: on to the web UI */
+static esp_err_t http_root_get(httpd_req_t *req)
+{
+    const char *key, *chain;
+    if (!td_cert_get(&key, &chain)) {
+        httpd_resp_set_status(req, "503 Service Unavailable");
+        httpd_resp_set_type(req, "text/plain");
+        return httpd_resp_sendstr(req, "The web UI has no certificate yet (devicecerts on islandfox brings it).\n");
+    }
+    char url[96];
+    if (CONFIG_TD_WEB_PORT == 443) {
+        snprintf(url, sizeof(url), "https://%s/", CONFIG_TD_WEB_FQDN);
+    } else {
+        snprintf(url, sizeof(url), "https://%s:%d/", CONFIG_TD_WEB_FQDN, CONFIG_TD_WEB_PORT);
+    }
+    return redirect(req, url);
+}
+
+void td_web_register_http(httpd_handle_t server)
+{
+    static const httpd_uri_t root = {.uri = "/", .method = HTTP_GET, .handler = http_root_get};
+    httpd_register_uri_handler(server, &root);
+}
+
 void td_web_reload(void)
 {
     if (!s_server_lock) {
