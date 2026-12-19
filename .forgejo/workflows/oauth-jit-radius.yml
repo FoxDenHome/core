@@ -27,7 +27,7 @@ jobs:
           check-latest: true
           cache: false
       - name: golangci-lint
-        uses: https://github.com/golangci/golangci-lint-action@v9
+        uses: https://github.com/golangci/golangci-lint-action@v10.0.0
         with:
           # Pre-installed in the runner image
           install-mode: none
