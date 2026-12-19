@@ -101,6 +101,8 @@ int64_t td_cert_expiry(void);
 void td_web_start(void);
 /* (Re)starts the HTTPS server with the current certificate */
 void td_web_reload(void);
+/* GET / on the HTTP server: to the web UI, once it has a certificate */
+void td_web_register_http(httpd_handle_t server);
 
 /* metrics.c */
 void td_metrics_start(void);
