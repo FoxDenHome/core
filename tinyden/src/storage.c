@@ -36,11 +36,13 @@
 #include <sys/time.h>
 
 #include "esp_attr.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_system.h"
 #include "esp_random.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/idf_additions.h"
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
@@ -54,7 +56,10 @@ static const char *TAG = "storage";
 
 #define MAX_STICKS DENFS_MAX_DEVS
 #define SETTLE_US (3 * 1000000LL)  /* quiet time after a stick change before mounting */
-#define MAX_IO (64 * 1024)         /* per SCSI command; READ10 counts sectors in 16 bits */
+/* Per SCSI command, and so the size of each stick's transfer buffer, which the
+ * USB driver keeps in internal RAM: 32 KiB is as fast as 64 KiB, which took 64
+ * KiB more of it per stick (16 KiB slows reads). */
+#define MAX_IO (32 * 1024)
 #define SCRUB_BUDGET 16
 #ifdef CONFIG_TD_ALLOW_DEGRADED
 #define ALLOW_DEGRADED true
@@ -73,7 +78,7 @@ typedef struct {
 } stick_t;
 
 typedef struct {
-    enum { EV_CONNECTED, EV_DISCONNECTED, EV_READ_HINT, EV_WRITE_HINT } type;
+    enum { EV_CONNECTED, EV_DISCONNECTED, EV_READ_HINT, EV_WRITE_HINT, EV_SHUTDOWN } type;
     uint8_t address;
     msc_host_device_handle_t handle;
     /* hints */
@@ -102,7 +107,12 @@ typedef struct {
 
 static stick_t s_sticks[MAX_STICKS];
 static writer_t s_writers[MAX_STICKS];
+/* One call at a time per stick (write_start to write_wait counting as one):
+ * the write-back's device writes run without s_lock (denfs_wb_io). */
+static SemaphoreHandle_t s_stick_io[MAX_STICKS];
 static SemaphoreHandle_t s_lock;
+static TaskHandle_t s_task;           /* the storage task */
+static SemaphoreHandle_t s_shut_done; /* given by the storage task after EV_SHUTDOWN */
 static QueueHandle_t s_events;
 static denfs *s_fs;
 static int64_t s_last_change_us;
@@ -147,9 +157,8 @@ static const denfs_env s_env = {env_now, env_random, env_log, NULL};
 
 /* ---- Block device adapter -------------------------------------------------------- */
 
-static int dev_read(void *ctx, uint64_t off, void *buf, size_t len)
+static int stick_read(stick_t *s, uint64_t off, void *buf, size_t len)
 {
-    stick_t *s = ctx;
     if (s->gone) {
         return -EIO;
     }
@@ -164,9 +173,8 @@ static int dev_read(void *ctx, uint64_t off, void *buf, size_t len)
     return 0;
 }
 
-static int dev_write(void *ctx, uint64_t off, const void *buf, size_t len)
+static int stick_write(stick_t *s, uint64_t off, const void *buf, size_t len)
 {
-    stick_t *s = ctx;
     if (s->gone) {
         return -EIO;
     }
@@ -187,13 +195,39 @@ static int dev_write(void *ctx, uint64_t off, const void *buf, size_t len)
  * done; if one doesn't, a commit cut short by power loss falls back to an
  * older superblock, and the other member still has the data.
  */
-static int dev_flush(void *ctx)
+static int stick_flush(stick_t *s)
 {
-    stick_t *s = ctx;
     if (s->gone) {
         return -EIO;
     }
     return s->bdl->ops->sync(s->bdl) == ESP_OK ? 0 : -EIO;
+}
+
+static int dev_read(void *ctx, uint64_t off, void *buf, size_t len)
+{
+    stick_t *s = ctx;
+    xSemaphoreTake(s_stick_io[s - s_sticks], portMAX_DELAY);
+    int r = stick_read(s, off, buf, len);
+    xSemaphoreGive(s_stick_io[s - s_sticks]);
+    return r;
+}
+
+static int dev_write(void *ctx, uint64_t off, const void *buf, size_t len)
+{
+    stick_t *s = ctx;
+    xSemaphoreTake(s_stick_io[s - s_sticks], portMAX_DELAY);
+    int r = stick_write(s, off, buf, len);
+    xSemaphoreGive(s_stick_io[s - s_sticks]);
+    return r;
+}
+
+static int dev_flush(void *ctx)
+{
+    stick_t *s = ctx;
+    xSemaphoreTake(s_stick_io[s - s_sticks], portMAX_DELAY);
+    int r = stick_flush(s);
+    xSemaphoreGive(s_stick_io[s - s_sticks]);
+    return r;
 }
 
 static void writer_task(void *arg)
@@ -203,7 +237,7 @@ static void writer_task(void *arg)
     for (;;) {
         write_req_t r;
         xQueueReceive(w->req, &r, portMAX_DELAY);
-        w->result = dev_write(&s_sticks[i], r.off, r.buf, r.len);
+        w->result = stick_write(&s_sticks[i], r.off, r.buf, r.len); /* the caller holds s_stick_io */
         xSemaphoreGive(w->done);
     }
 }
@@ -212,6 +246,7 @@ static int dev_write_start(void *ctx, uint64_t off, const void *buf, size_t len)
 {
     stick_t *s = ctx;
     const write_req_t r = {off, buf, len};
+    xSemaphoreTake(s_stick_io[s - s_sticks], portMAX_DELAY); /* until dev_write_wait */
     xQueueSend(s_writers[s - s_sticks].req, &r, portMAX_DELAY);
     return 0;
 }
@@ -221,6 +256,7 @@ static int dev_write_wait(void *ctx)
     stick_t *s = ctx;
     writer_t *w = &s_writers[s - s_sticks];
     xSemaphoreTake(w->done, portMAX_DELAY);
+    xSemaphoreGive(s_stick_io[s - s_sticks]);
     return w->result;
 }
 
@@ -292,6 +328,23 @@ static void on_connected(uint8_t address)
         msc_host_uninstall_device(h);
         return;
     }
+    /*
+     * The MSC driver keeps one transfer buffer per stick and, when a command
+     * needs more, frees it and allocates a bigger one. If that allocation
+     * fails it keeps the freed pointer, and the next command frees it again
+     * (a heap double free that panics). So grow it to the largest command we
+     * send (MAX_IO) now, at attach, while there is memory to spare, and it
+     * never needs to grow later.
+     */
+    uint8_t *probe = heap_caps_malloc(MAX_IO, MALLOC_CAP_SPIRAM);
+    if (!probe || bdl->ops->read(bdl, probe, MAX_IO, 0, MAX_IO) != ESP_OK) {
+        free(probe);
+        ESP_LOGE(TAG, "USB device %u: first read failed (or no memory for its transfer buffer)", address);
+        msc_host_release_blockdev(bdl);
+        msc_host_uninstall_device(h);
+        return;
+    }
+    free(probe);
     char serial[24];
     wchar_to_ascii(info.iSerialNumber, serial, sizeof(serial));
     xSemaphoreTake(s_lock, portMAX_DELAY);
@@ -533,13 +586,12 @@ static void no_sticks_watchdog(void)
 }
 
 /*
- * Runs in esp_restart() (OTA, /restart, the watchdog, the rollback timer):
- * unmounts the vault, lets go of the sticks and turns the root port off, so
+ * Unmounts the vault, lets go of the sticks and turns the root port off, so
  * the sticks aren't left configured, maybe mid-command, on a bus that goes
  * quiet while the chip boots. A stick sometimes comes up wedged after a
- * restart (see usbrescue.c); this is to make that rarer.
+ * restart (see usbrescue.c); this is to make that rarer. In the storage task.
  */
-static void storage_shutdown(void)
+static void shutdown_storage_task(void)
 {
     if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(5000)) == pdTRUE) {
         unmount_locked();
@@ -559,21 +611,65 @@ static void storage_shutdown(void)
     ESP_LOGI(TAG, "shutdown: USB stopped");
 }
 
+/*
+ * Runs in esp_restart() (OTA, /restart, the watchdogs, the rollback timer),
+ * on whatever task called it. Unmounting writes out the write cache, which
+ * takes more stack than some of those have (the restart tasks have 2 KiB),
+ * so the storage task does it.
+ */
+static void storage_shutdown(void)
+{
+    if (xTaskGetCurrentTaskHandle() == s_task) {
+        shutdown_storage_task();
+        return;
+    }
+    const usb_event_t ev = {.type = EV_SHUTDOWN};
+    if (xQueueSendToFront(s_events, &ev, pdMS_TO_TICKS(5000)) != pdTRUE ||
+        xSemaphoreTake(s_shut_done, pdMS_TO_TICKS(15000)) != pdTRUE) {
+        ESP_LOGW(TAG, "shutdown: storage busy, restarting anyway");
+    }
+}
+
+/*
+ * Write back completely written chunks. The checksum and the writes to the
+ * sticks (most of the time) run without s_lock, so SFTP sessions go on
+ * meanwhile; only taking the chunk and pointing the tree at it need the lock.
+ */
+static void write_back(uint32_t mount_id)
+{
+    for (int k = 0; k < WRITEBACK_BATCH; k++) {
+        xSemaphoreTake(s_lock, portMAX_DELAY);
+        int r = s_fs && mount_id == g_td.mounts ? denfs_wb_begin(s_fs) : 0;
+        xSemaphoreGive(s_lock);
+        if (r > 0) {
+            /* s_fs stays: only this task unmounts (shutdown included) */
+            denfs_wb_io(s_fs);
+            xSemaphoreTake(s_lock, portMAX_DELAY);
+            r = denfs_wb_end(s_fs);
+            xSemaphoreGive(s_lock);
+            r = r < 0 ? r : 1;
+        }
+        if (r < 0) {
+            ESP_LOGW(TAG, "write-back failed (%d)", r);
+        }
+        if (r <= 0) {
+            return;
+        }
+    }
+}
+
 /* Read ahead or write back for a session; see td_storage_io_hint(). */
 static void on_hint(const usb_event_t *ev)
 {
+    if (ev->type == EV_WRITE_HINT) {
+        write_back(ev->mount_id);
+        return;
+    }
     xSemaphoreTake(s_lock, portMAX_DELAY);
     if (s_fs && ev->mount_id == g_td.mounts) {
-        if (ev->type == EV_WRITE_HINT) {
-            int r = denfs_writeback(s_fs, WRITEBACK_BATCH);
-            if (r < 0) {
-                ESP_LOGW(TAG, "write-back failed (%d)", r);
-            }
-        } else {
-            /* The chunk the next read starts in, and the one after */
-            denfs_prefetch(s_fs, ev->ino, ev->end);
-            denfs_prefetch(s_fs, ev->ino, ev->end + DENFS_CHUNK_SIZE);
-        }
+        /* The chunk the next read starts in, and the one after */
+        denfs_prefetch(s_fs, ev->ino, ev->end);
+        denfs_prefetch(s_fs, ev->ino, ev->end + DENFS_CHUNK_SIZE);
     }
     xSemaphoreGive(s_lock);
 }
@@ -590,6 +686,11 @@ static void storage_task(void *arg)
             switch (ev.type) {
             case EV_CONNECTED: on_connected(ev.address); break;
             case EV_DISCONNECTED: on_disconnected(ev.handle); break;
+            case EV_SHUTDOWN:
+                shutdown_storage_task();
+                xSemaphoreGive(s_shut_done);
+                vTaskSuspend(NULL); /* the chip restarts */
+                break;
             default: on_hint(&ev); break;
             }
             /* Hints can come back to back: still keep up with housekeeping */
@@ -654,11 +755,17 @@ void td_storage_start(void)
         s_wd_restarts = 0;
     }
     s_lock = xSemaphoreCreateMutex();
+    for (int i = 0; i < MAX_STICKS; i++) {
+        s_stick_io[i] = xSemaphoreCreateMutex();
+    }
     s_events = xQueueCreate(EVENT_QUEUE_LEN, sizeof(usb_event_t));
     for (int i = 0; i < MAX_STICKS; i++) {
         s_writers[i].req = xQueueCreate(1, sizeof(write_req_t));
         s_writers[i].done = xSemaphoreCreateBinary();
-        xTaskCreate(writer_task, "stick_writer", 4096, (void *)(intptr_t)i, 5, NULL);
+        /* Stacks in PSRAM, like every task's that never writes flash: internal
+         * RAM is for DMA and the network. */
+        xTaskCreateWithCaps(writer_task, "stick_writer", 4096, (void *)(intptr_t)i, 5, NULL,
+                            MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     }
 
     const usb_host_config_t host_cfg = {.intr_flags = ESP_INTR_FLAG_LEVEL1};
@@ -673,8 +780,9 @@ void td_storage_start(void)
         .callback = msc_event_cb,
     };
     ESP_ERROR_CHECK(msc_host_install(&msc_cfg));
-    esp_register_shutdown_handler(storage_shutdown);
     td_usb_rescue_start();
-    xTaskCreate(storage_task, "storage", 8192, NULL, 4, NULL);
+    s_shut_done = xSemaphoreCreateBinary();
+    xTaskCreate(storage_task, "storage", 8192, NULL, 4, &s_task);
+    esp_register_shutdown_handler(storage_shutdown);
     ESP_LOGI(TAG, "waiting for USB sticks");
 }

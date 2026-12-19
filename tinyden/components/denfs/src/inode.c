@@ -217,6 +217,7 @@ static void chunk_free_blocks(denfs *fs, const dchunk *c) {
 static int chunk_store(denfs *fs, uint64_t ino, uint64_t idx, uint8_t *buf, uint32_t len) {
     int r = check_rw(fs);
     if (r) return r;
+    if (fs->wb.active && fs->wb.ino == ino && fs->wb.idx == idx) fs->wb.stale = true; // this is newer
     uint8_t olditem[CHUNK_ITEM_MAX], item[CHUNK_ITEM_MAX];
     dchunk old, c = {.gen = fs->txn, .len = len};
     bool had = (r = chunk_item(fs, ino, idx, olditem, &old)) == 0;
@@ -279,27 +280,46 @@ static void wc_drop_ino(denfs *fs, uint64_t ino, uint64_t from_idx) {
         if (fs->wc[i].used && fs->wc[i].ino == ino && fs->wc[i].idx >= from_idx) fs->wc[i].used = false;
 }
 
+// The write-back running (denfs_wb_*) writes from this chunk's buffer. Before
+// the buffer changes, the chunk gets a copy and the write-back keeps the
+// original.
+static void wc_unshare(denfs *fs, wchunk *w) {
+    if (!w->wb) return;
+    memcpy(fs->wb.spare, w->buf, DENFS_CHUNK_SIZE);
+    uint8_t *b = w->buf;
+    w->buf = fs->wb.spare;
+    fs->wb.spare = b; // the write-back's until it ends; nothing else is shared
+    w->wb = false;
+}
+
 // Get the buffer for (ino, idx) for a write of n bytes at coff.
 static int wc_get(denfs *fs, uint64_t ino, uint64_t idx, uint32_t coff, uint32_t n, wchunk **out) {
     wchunk *w = wc_find(fs, ino, idx);
     if (!w) {
+        wchunk *busy = NULL;
         for (size_t i = 0; i < fs->nwc; i++) {
             if (!fs->wc[i].used) {
                 w = &fs->wc[i];
                 break;
             }
+            if (fs->wc[i].wb) { // it would be written out a second time, synchronously
+                busy = &fs->wc[i];
+                continue;
+            }
             if (!w || fs->wc[i].lru < w->lru) w = &fs->wc[i];
         }
+        if (!w) w = busy;
         int r = wc_flush(fs, w);
         if (r) return r;
         w->used = false;
+        wc_unshare(fs, w);
         uint8_t item[CHUNK_ITEM_MAX];
         dchunk c;
         r = chunk_item(fs, ino, idx, item, &c);
         if (r && r != -ENOENT) return r;
         if (r == -ENOENT || (coff == 0 && n >= c.len)) {
-            // Nothing there, or the write replaces all of it: skip the read
-            memset(w->buf, 0, DENFS_CHUNK_SIZE);
+            // Nothing there, or the write replaces all of it: skip the read.
+            // No need to zero the buffer: what's past len is never read.
             w->len = 0;
         } else if ((r = chunk_read(fs, ino, idx, w->buf, &w->len))) {
             return r;
@@ -309,6 +329,7 @@ static int wc_get(denfs *fs, uint64_t ino, uint64_t idx, uint32_t coff, uint32_t
         w->ino = ino;
         w->idx = idx;
     }
+    wc_unshare(fs, w); // the caller writes to it
     w->lru = ++fs->wc_tick;
     *out = w;
     return 0;
@@ -435,6 +456,7 @@ static bool is_open(denfs *fs, uint64_t ino) {
 
 // Delete items of `ino` with type `type` and offset >= from, freeing chunk blocks.
 static int delete_items(denfs *fs, uint64_t ino, uint8_t type, uint64_t from) {
+    if (type == T_CHUNK && fs->wb.active && fs->wb.ino == ino && fs->wb.idx >= from) fs->wb.stale = true;
     for (;;) {
         dpath p;
         int r = bt_seek(fs, &(dkey){ino, type, from}, &p);
@@ -874,6 +896,14 @@ long denfs_read(denfs *fs, uint64_t ino, uint64_t off, void *buf, size_t len) {
         wchunk *w = wc_find(fs, ino, idx);
         const uint8_t *src;
         if (w) {
+            // Past the buffer's len (the file goes on, but nothing was written there) reads zeros
+            size_t have = w->len > coff ? w->len - coff : 0;
+            if (have < n) {
+                memcpy(out + done, w->buf + coff, have);
+                memset(out + done + have, 0, n - have);
+                done += n;
+                continue;
+            }
             src = w->buf;
         } else {
             uint32_t clen;
@@ -909,6 +939,101 @@ int denfs_writeback(denfs *fs, int max) {
     return r ? r : n;
 }
 
+int denfs_wb_begin(denfs *fs) {
+    if (fs->ro || fs->failed || fs->wb.active) return 0;
+    wchunk *w = NULL;
+    for (size_t i = 0; i < fs->nwc; i++) {
+        wchunk *x = &fs->wc[i];
+        if (x->used && x->dirty && x->len == DENFS_CHUNK_SIZE && (!w || x->lru < w->lru)) w = x;
+    }
+    if (!w) return 0;
+    dchunk c = {.gen = fs->txn, .len = DENFS_CHUNK_SIZE};
+    int r = alloc_data(fs, DENFS_CHUNK_SIZE / fs->bs, c.frag, &c.nfrag);
+    if (r) return r;
+    fs->wb.data = w->buf; // shared until the chunk changes (wc_unshare)
+    fs->wb.active = true;
+    fs->wb.stale = false;
+    fs->wb.ino = w->ino;
+    fs->wb.idx = w->idx;
+    fs->wb.w = w;
+    fs->wb.lru = w->lru;
+    fs->wb.devgen = fs->devgen;
+    fs->wb.bs = fs->bs;
+    fs->wb.c = c;
+    fs->wb.ndevs = fs->ndevs;
+    for (int i = 0; i < fs->ndevs; i++) {
+        fs->wb.dev[i] = fs->devs[i].dev;
+        fs->wb.use[i] = fs->devs[i].present;
+        fs->wb.failed[i] = false;
+    }
+    w->wb = true;
+    return 1;
+}
+
+void denfs_wb_io(denfs *fs) {
+    // Only what begin set up, and nothing the lock guards
+    const uint8_t *buf = fs->wb.data;
+    const dchunk *c = &fs->wb.c;
+    fs->wb.c.csum = denfs_xxh64(buf, c->len, 0);
+    for (int f = 0; f < c->nfrag; f++) {
+        uint64_t off = c->frag[f].addr * fs->wb.bs;
+        size_t len = (size_t)c->frag[f].nblocks * fs->wb.bs;
+        bool started[DENFS_MAX_DEVS] = {0};
+        for (int i = 0; i < fs->wb.ndevs; i++) {
+            const denfs_dev *d = &fs->wb.dev[i];
+            if (!fs->wb.use[i] || fs->wb.failed[i] || !d->ops->write_start || !d->ops->write_wait) continue;
+            if (d->ops->write_start(d->ctx, off, buf, len) < 0)
+                fs->wb.failed[i] = true;
+            else
+                started[i] = true;
+        }
+        for (int i = 0; i < fs->wb.ndevs; i++) {
+            const denfs_dev *d = &fs->wb.dev[i];
+            if (!fs->wb.use[i] || fs->wb.failed[i] || started[i]) continue;
+            if (d->ops->write(d->ctx, off, buf, len) < 0) fs->wb.failed[i] = true;
+        }
+        for (int i = 0; i < fs->wb.ndevs; i++)
+            if (started[i] && fs->wb.dev[i].ops->write_wait(fs->wb.dev[i].ctx) < 0) fs->wb.failed[i] = true;
+        buf += len;
+    }
+}
+
+int denfs_wb_end(denfs *fs) {
+    if (!fs->wb.active) return 0;
+    fs->wb.active = false;
+    wchunk *w = fs->wb.w;
+    w->wb = false;
+    bool keep = !fs->wb.stale && fs->wb.devgen == fs->devgen;
+    if (fs->wb.devgen == fs->devgen) {
+        // As io_write would have: carry on without a member that failed
+        for (int i = 0; i < fs->wb.ndevs; i++) {
+            if (!fs->wb.failed[i]) continue;
+            fs->devs[i].write_errors++;
+            io_fail_dev(fs, i, "write error");
+        }
+    }
+    int r = 0;
+    if (keep && !fs->ro && !fs->failed) {
+        uint8_t olditem[CHUNK_ITEM_MAX], item[CHUNK_ITEM_MAX];
+        dchunk old;
+        r = chunk_item(fs, fs->wb.ino, fs->wb.idx, olditem, &old);
+        bool had = r == 0;
+        if (r == -ENOENT) r = 0;
+        if (r == 0) {
+            fs->wb.c.gen = fs->txn;
+            uint32_t ilen = chunk_encode(item, &fs->wb.c, fs->wb.data);
+            r = bt_put(fs, &(dkey){fs->wb.ino, T_CHUNK, fs->wb.idx}, item, ilen);
+        }
+        if (r == 0) {
+            if (had) chunk_free_blocks(fs, &old);
+            if (w->used && w->ino == fs->wb.ino && w->idx == fs->wb.idx && w->lru == fs->wb.lru) w->dirty = false;
+            return maybe_commit_dirty(fs);
+        }
+    }
+    chunk_free_blocks(fs, &fs->wb.c);
+    return r;
+}
+
 long denfs_write(denfs *fs, uint64_t ino, uint64_t off, const void *buf, size_t len) {
     int r = check_rw(fs);
     if (r) return r;
@@ -925,6 +1050,7 @@ long denfs_write(denfs *fs, uint64_t ino, uint64_t off, const void *buf, size_t 
         if (n > len - done) n = (uint32_t)(len - done);
         wchunk *w;
         if ((r = wc_get(fs, ino, idx, coff, n, &w))) break;
+        if (coff > w->len) memset(w->buf + w->len, 0, coff - w->len); // a hole
         memcpy(w->buf + coff, src + done, n);
         if (coff + n > w->len) w->len = coff + n;
         w->dirty = true;

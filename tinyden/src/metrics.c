@@ -8,6 +8,7 @@
 #include <stdlib.h>
 
 #include "esp_app_desc.h"
+#include "esp_heap_caps.h"
 #include "esp_http_server.h"
 #include "esp_log.h"
 #include "esp_system.h"
@@ -132,6 +133,10 @@ static esp_err_t metrics_get(httpd_req_t *req)
          esp_app_get_description()->version, td_sftp_host_key_fingerprint());
     metric(&o, "uptime_seconds", "gauge", "Seconds since boot", esp_timer_get_time() / 1e6);
     metric(&o, "free_heap_bytes", "gauge", "Free heap", esp_get_free_heap_size());
+    /* Internal RAM is the scarce part (TLS, hardware AES, network buffers, DMA) */
+    metric(&o, "internal_free_bytes", "gauge", "Free internal RAM", heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+    metric(&o, "internal_min_free_bytes", "gauge", "Least free internal RAM since boot",
+           heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL));
     metric(&o, "usb_sticks", "gauge", "USB mass storage devices attached", s.sticks_attached);
     metric(&o, "usb_devices", "gauge", "Devices on the USB bus, the hub included", td_storage_usb_devices());
     metric(&o, "usb_ports_wedged", "gauge", "Hub ports with a stick that needs a power cycle", td_usb_ports_wedged());

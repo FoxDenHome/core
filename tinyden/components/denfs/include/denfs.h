@@ -202,6 +202,20 @@ void denfs_prefetch(denfs *fs, uint64_t ino, uint64_t off);
 // the members now rather than when they are evicted. Returns how many were
 // written, or a negative errno.
 int denfs_writeback(denfs *fs, int max);
+// The same in three steps, so that the slow part (checksum, device writes) runs
+// without the lock the caller keeps around denfs calls. One at a time.
+// denfs_wb_begin, locked: copy the oldest such chunk and reserve blocks for it.
+//   1 if it did, 0 if there's nothing to write back, or a negative errno.
+// denfs_wb_io, not locked: checksum the copy and write it to every member.
+//   Meanwhile other denfs calls may use the devices, so the host has to keep
+//   a device to one call at a time (write_start to write_wait counting as one),
+//   and must not unmount until denfs_wb_end.
+// denfs_wb_end, locked: point the tree at the copy, unless the chunk was
+//   written out, truncated or deleted in the meantime (then the copy is
+//   dropped), and mark the cached chunk clean unless it was written to since.
+int denfs_wb_begin(denfs *fs);
+void denfs_wb_io(denfs *fs);
+int denfs_wb_end(denfs *fs);
 long denfs_read(denfs *fs, uint64_t ino, uint64_t off, void *buf, size_t len);
 long denfs_write(denfs *fs, uint64_t ino, uint64_t off, const void *buf, size_t len);
 int denfs_fsync(denfs *fs, uint64_t ino);

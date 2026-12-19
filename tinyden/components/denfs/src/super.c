@@ -267,6 +267,7 @@ static void fs_free(denfs *fs) {
     free(fs->open);
     free(fs->scratch);
     free(fs->scratch2);
+    free(fs->wb.spare);
     free(fs->nodetmp);
     free(fs);
 }
@@ -390,12 +391,13 @@ int denfs_mount(denfs_dev *devs, int ndevs, const denfs_env *env, const denfs_mo
 
     fs->scratch = d_malloc(DENFS_CHUNK_SIZE);
     fs->scratch2 = d_malloc(DENFS_CHUNK_SIZE);
+    fs->wb.spare = d_malloc(DENFS_CHUNK_SIZE);
     fs->nodetmp = d_malloc(fs->bs);
     fs->nwc = fs->opts.wcache_chunks;
     fs->wc = d_calloc(fs->nwc, sizeof(wchunk));
     fs->nrc = fs->opts.rcache_chunks;
     fs->rc = d_calloc(fs->nrc, sizeof(rchunk));
-    if (!fs->scratch || !fs->scratch2 || !fs->nodetmp || !fs->wc || !fs->rc) r = -ENOMEM;
+    if (!fs->scratch || !fs->scratch2 || !fs->wb.spare || !fs->nodetmp || !fs->wc || !fs->rc) r = -ENOMEM;
     for (size_t i = 0; r == 0 && i < fs->nwc; i++)
         if (!(fs->wc[i].buf = d_malloc(DENFS_CHUNK_SIZE))) r = -ENOMEM;
     for (size_t i = 0; r == 0 && i < fs->nrc; i++)
@@ -620,6 +622,7 @@ int denfs_attach(denfs *fs, denfs_dev *dev) {
     }
     d->dev = *dev;
     d->present = true;
+    fs->devgen++;
     d->diverged = false;
     d->dev_gen = dev_gen;
     d->state = DENFS_DEV_RESILVER;
@@ -653,6 +656,7 @@ int denfs_replace(denfs *fs, int slot, denfs_dev *dev) {
     d->dev = *dev;
     memcpy(d->uuid, h.dev_uuid, 16);
     d->present = true;
+    fs->devgen++;
     d->state = DENFS_DEV_RESILVER;
     if (slot == fs->ndevs) fs->ndevs++;
     fs->sb_dirty = true;
@@ -671,6 +675,7 @@ int denfs_detach(denfs *fs, int slot) {
     if (io_live_devs(fs) < 2) return -EBUSY;
     fsdev *d = &fs->devs[slot];
     d->present = false;
+    fs->devgen++;
     d->state = DENFS_DEV_MISSING;
     d->since_gen = fs->gen;
     fs->sb_dirty = true;

@@ -197,14 +197,21 @@ restart while a port is wedged: that wouldn't help.
   Clients without AES-GCM (OpenSSH 6.2 and later have it) can't connect.
   If the engine fails its self-test at boot (`tinyden_hw_aes_gcm 0`), all
   ciphers are offered in software, ChaCha20-Poly1305 being the fastest.
-  Packets under 256 bytes are faster in software and stay there.
+  All but the tiniest packets go to the engine: under load, software GCM's
+  tables are cold and even small packets cost more there.
   The sticks are kept busy in the background: the storage task reads ahead
   into a 4 MiB read cache and writes finished chunks from a 4 MiB write
   cache (both in PSRAM) while the session handles the network, and both
-  members of the mirror are written in parallel. SFTP now runs at about
-  2.6 MiB/s up and 3.5 MiB/s down. What's left is mostly the Ethernet and
-  TCP receive path: the client is held up by tinyden's TCP window about 70%
-  of the time.
+  members of the mirror are written in parallel. A chunk's checksum and
+  writes run without the filesystem lock, so sessions go on meanwhile.
+  SFTP now runs at about 2.8 MiB/s up and 3.6 MiB/s down, with the CPU the
+  limit: copies in wolfSSH and lwIP, wolfSSH zeroing its buffers, and the
+  Ethernet receive path.
+- **Memory.** Internal RAM (about 300 KiB free) is what runs out first: the
+  DMA buffers of Ethernet, USB and the AES engine must be there. TLS and the
+  stacks of tasks that never write flash live in PSRAM, and received frames
+  and lwIP's buffers (unacknowledged sends) move there when internal RAM
+  runs low (`tinyden_internal_min_free_bytes` shows how low it got).
 - **Time.** Scrub times are kept in RAM, so every boot starts a scrub.
 - **Kanidm.** Kanidm is asked at login, so it has to be reachable to log in.
   A revoked key or group membership takes up to a minute

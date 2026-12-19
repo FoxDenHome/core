@@ -66,3 +66,11 @@ CONFIG_TD_STATIC_IP6="fd2c:f4cb:63be:5::a03"
 # ESP-IDF's defaults on the P4; set here because tinyden depends on them.
 CONFIG_MBEDTLS_HARDWARE_AES=y
 CONFIG_MBEDTLS_HARDWARE_GCM=y
+
+# lwIP calls run under its core lock instead of as a message to the tcpip
+# thread and back, and frames go into lwIP from the EMAC task likewise.
+CONFIG_LWIP_TCPIP_CORE_LOCKING=y
+CONFIG_LWIP_TCPIP_CORE_LOCKING_INPUT=y
+# mbedTLS (the TLS to Kanidm at every login) allocates from PSRAM: internal
+# RAM is what the network and hardware crypto run short of.
+CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y

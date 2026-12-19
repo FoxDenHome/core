@@ -9,9 +9,12 @@
  */
 #include "bootloader_random.h"
 #include "esp_event.h"
+#include "esp_ipc_isr.h"
 #include "esp_log.h"
 #include "esp_netif.h"
 #include "esp_random.h"
+#include "esp_rom_sys.h"
+#include "esp_system.h"
 #include "nvs_flash.h"
 #include "sdkconfig.h"
 
@@ -28,8 +31,28 @@ int tinyden_rand_seed(unsigned char *output, unsigned int sz)
     return 0;
 }
 
+/*
+ * The last thing before a restart (shutdown handlers run newest first, and
+ * this is the first). esp_restart() resets the other core wherever it is, and
+ * one caught in the middle of a write can leave that line of internal RAM
+ * unwritable for the next boot, which panics filling a task stack there: a
+ * restart during an upload did, about one time in three. So park it in an
+ * interrupt first, between critical sections (it may hold a lock the restart
+ * needs inside one).
+ */
+static void park_other_core(void)
+{
+    for (int i = 0; i < 10000; i++) {
+        if (esp_ipc_isr_stall_other_cpu_safe() == ESP_OK) {
+            return;
+        }
+        esp_rom_delay_us(10);
+    }
+}
+
 void app_main(void)
 {
+    esp_register_shutdown_handler(park_other_core);
     ESP_LOGI(TAG, "starting");
     /* No radio on the P4: turn on the RNG's entropy source for good, so
      * esp_random() is a true RNG for host keys and SSH sessions. It shares

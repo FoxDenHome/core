@@ -45,11 +45,12 @@ static const char *TAG = "hwcrypto";
  * wolfSSH grants) go to software. */
 #define BOUNCE_LEN (36 * 1024)
 #define AAD_LEN 16 /* SSH's AAD is the 4-byte packet length */
-/* Below this the engine's fixed cost per operation (about 75 us: key, GHASH
- * key, DMA set-up) is more than software takes: on the P4, 16 bytes take 13 us
- * in software and 100 us on the engine, 256 bytes about 85 us either way.
- * Most such packets are SFTP status replies and window adjusts. */
-#define HW_MIN_LEN 256
+/* Everything from one block up goes to the engine. Its fixed cost per
+ * operation is about 85 us (key, GHASH key, DMA set-up); software takes 13 us
+ * for 16 bytes in a loop, but during a transfer, with AES's tables (in flash)
+ * pushed out of the cache by the data, a small packet (an SFTP status reply,
+ * a window adjust) took about 300 us there. */
+#define HW_MIN_LEN 16
 
 /* esp_aes_gcm modes (mbedtls/private/gcm.h, not exported) */
 #define GCM_DECRYPT 0
@@ -137,16 +138,22 @@ static int wc_gcm(const uint8_t *key, word32 key_sz, bool enc, uint8_t *out, con
     return ret;
 }
 
-/* Hardware against software, both key sizes, a size that isn't a whole
- * number of blocks, and a forged tag. */
-static bool self_test(bool hw, uint8_t (*ct)[1037], uint8_t (*tags)[16])
+/* Hardware against software: both key sizes; the smallest size the engine
+ * takes, a small one and a big one, neither a whole number of blocks; and a
+ * forged tag. */
+#define TEST_SIZES 3
+#define TEST_MAX 1037
+static const word32 s_test_sizes[TEST_SIZES] = {HW_MIN_LEN, 37, TEST_MAX};
+
+static bool self_test(bool hw, uint8_t (*ct)[TEST_MAX], uint8_t (*tags)[16])
 {
     static const word32 key_sizes[2] = {16, 32};
-    const word32 sz = sizeof(ct[0]);
     uint8_t key[32], iv[12], aad[4] = {0, 0, 4, 13};
-    uint8_t *pt = malloc(sz), *buf = malloc(sz);
+    uint8_t *pt = malloc(TEST_MAX), *buf = malloc(TEST_MAX);
     bool ok = pt && buf;
-    for (int k = 0; ok && k < 2; k++) {
+    for (int t = 0; ok && t < 2 * TEST_SIZES; t++) {
+        const int k = t % 2;
+        const word32 sz = s_test_sizes[t / 2];
         /* Same inputs both times: a fixed pattern */
         for (int i = 0; i < 32; i++) {
             key[i] = (uint8_t)(i * 7 + k);
@@ -161,17 +168,18 @@ static bool self_test(bool hw, uint8_t (*ct)[1037], uint8_t (*tags)[16])
         if (wc_gcm(key, key_sizes[k], true, buf, pt, sz, iv, tag, aad) != 0) {
             ok = false;
         } else if (!hw) {
-            memcpy(ct[k], buf, sz);
-            memcpy(tags[k], tag, 16);
-        } else if (memcmp(ct[k], buf, sz) != 0 || memcmp(tags[k], tag, 16) != 0) {
-            ESP_LOGE(TAG, "AES-%lu-GCM encrypt differs from software", (unsigned long)key_sizes[k] * 8);
+            memcpy(ct[t], buf, sz);
+            memcpy(tags[t], tag, 16);
+        } else if (memcmp(ct[t], buf, sz) != 0 || memcmp(tags[t], tag, 16) != 0) {
+            ESP_LOGE(TAG, "AES-%lu-GCM encrypt of %lu bytes differs from software", (unsigned long)key_sizes[k] * 8,
+                     (unsigned long)sz);
             ok = false;
-        } else if (wc_gcm(key, key_sizes[k], false, buf, ct[k], sz, iv, tag, aad) != 0 || memcmp(buf, pt, sz) != 0) {
-            ESP_LOGE(TAG, "AES-%lu-GCM decrypt failed", (unsigned long)key_sizes[k] * 8);
+        } else if (wc_gcm(key, key_sizes[k], false, buf, ct[t], sz, iv, tag, aad) != 0 || memcmp(buf, pt, sz) != 0) {
+            ESP_LOGE(TAG, "AES-%lu-GCM decrypt of %lu bytes failed", (unsigned long)key_sizes[k] * 8, (unsigned long)sz);
             ok = false;
         } else {
             tag[0] ^= 1;
-            if (wc_gcm(key, key_sizes[k], false, buf, ct[k], sz, iv, tag, aad) == 0) {
+            if (wc_gcm(key, key_sizes[k], false, buf, ct[t], sz, iv, tag, aad) == 0) {
                 ESP_LOGE(TAG, "AES-%lu-GCM accepted a bad tag", (unsigned long)key_sizes[k] * 8);
                 ok = false;
             }
@@ -184,7 +192,7 @@ static bool self_test(bool hw, uint8_t (*ct)[1037], uint8_t (*tags)[16])
 
 void td_hwcrypto_start(void)
 {
-    static uint8_t ct[2][1037], tags[2][16];
+    static uint8_t ct[2 * TEST_SIZES][TEST_MAX], tags[2 * TEST_SIZES][16];
     /* Before anything here: wolfCrypt_Init() sets up the crypto callback
      * device table (every slot INVALID_DEVID), and until then registering
      * finds no free slot. wolfSSH_Init() calls it too, but only later, in

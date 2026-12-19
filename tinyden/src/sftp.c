@@ -7,9 +7,11 @@
  */
 #include <string.h>
 
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/idf_additions.h"
 #include "lwip/inet.h"
 #include "lwip/sockets.h"
 #include "nvs.h"
@@ -93,7 +95,7 @@ static void conn_task(void *arg)
     close(c->fd);
     free(c);
     __atomic_fetch_sub(&g_td.sftp_sessions_active, 1, __ATOMIC_RELAXED);
-    vTaskDelete(NULL);
+    vTaskDeleteWithCaps(NULL);
 }
 
 static void format_peer(const struct sockaddr_storage *a, char *out, size_t cap)
@@ -138,7 +140,13 @@ static void listen_task(void *arg)
         format_peer(&peer, c->peer, sizeof(c->peer));
         __atomic_fetch_add(&g_td.sftp_sessions_active, 1, __ATOMIC_RELAXED);
         g_td.sftp_sessions_total++;
-        if (xTaskCreate(conn_task, "sftp_conn", CONFIG_TD_SFTP_TASK_STACK, c, 5, NULL) != pdPASS) {
+        /*
+         * The stack is in PSRAM: a session's is big, and internal RAM is what
+         * TLS, hardware AES and the network run short of. A session never
+         * writes flash, the one thing a task with its stack there can't do.
+         */
+        if (xTaskCreatePinnedToCoreWithCaps(conn_task, "sftp_conn", CONFIG_TD_SFTP_TASK_STACK, c, 5, NULL,
+                                            tskNO_AFFINITY, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) {
             ESP_LOGE(TAG, "no memory for a connection task");
             __atomic_fetch_sub(&g_td.sftp_sessions_active, 1, __ATOMIC_RELAXED);
             close(fd);
@@ -173,7 +181,7 @@ void td_sftp_start(void)
         ESP_LOGE(TAG, "densftp init failed; SFTP is off");
         return;
     }
-    xTaskCreate(listen_task, "sftp_listen", 4096, NULL, 5, NULL);
+    xTaskCreateWithCaps(listen_task, "sftp_listen", 4096, NULL, 5, NULL, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
 }
 
 const char *td_sftp_host_key_fingerprint(void)

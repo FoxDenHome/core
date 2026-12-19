@@ -311,7 +311,35 @@ static bool matches(denfs *fs, model *m) {
     return c.n == want;
 }
 
+// A write-back job (denfs_wb_*) that random_op moves one step at a time, so
+// that other operations run between its steps.
+static denfs *wb_fs;
+static int wb_step; // 0: none, 1: begun, 2: written
+static long wb_jobs;
+static void wb_advance(denfs *fs) {
+    if (wb_fs != fs) wb_step = 0; // remounted (or crashed) with one running
+    wb_fs = fs;
+    if (wb_step == 0) {
+        int r = denfs_wb_begin(fs);
+        CHECK(r >= 0, "wb_begin: %d", r);
+        wb_step = r;
+        wb_jobs += r;
+    } else if (wb_step == 1) {
+        denfs_wb_io(fs);
+        wb_step = 2;
+    } else {
+        int r = denfs_wb_end(fs);
+        CHECK(r >= 0, "wb_end: %d", r);
+        wb_step = 0;
+    }
+}
+static void wb_settle(denfs *fs) {
+    if (wb_fs != fs) wb_step = 0;
+    while (wb_step) wb_advance(fs);
+}
+
 static void fsck_clean(denfs *fs, const char *when) {
+    wb_settle(fs); // its reserved blocks aren't in the tree yet
     int before = log_errors;
     long p = denfs_fsck(fs);
     CHECK(p == 0 && log_errors == before, "%s: fsck found %ld problems", when, p);
@@ -326,7 +354,10 @@ static void random_op(denfs *fs, model *m, size_t maxsize) {
         uint64_t ino;
         if (!e->dir && denfs_resolve(fs, e->path, &ino) == 0)
             denfs_prefetch(fs, ino, rndn(e->size + 1));
-        CHECK(denfs_writeback(fs, (int)rndn(3)) >= 0, "writeback failed");
+        if (rndn(2))
+            CHECK(denfs_writeback(fs, (int)rndn(3)) >= 0, "writeback failed");
+        else
+            wb_advance(fs);
     }
     int op = (int)rndn(100);
     if (m->n == 0 || op < 15) {
@@ -877,6 +908,60 @@ static void test_overwrite_full(void) {
     m_free(b);
 }
 
+// Write-back outside the lock: the chunk changes between begin and end.
+static void test_wb_stale(void) {
+    printf("write-back of a chunk that changes while it is written\n");
+    memdev *a = m_new(DEVSIZE), *b = m_new(DEVSIZE);
+    denfs_dev d[2] = {m_dev(a, "a"), m_dev(b, "b")};
+    OK(denfs_mkfs(d, 2, &env, NULL));
+    denfs_mount_opts mo = {.wcache_chunks = 4};
+    static uint8_t one[DENFS_CHUNK_SIZE], two[DENFS_CHUNK_SIZE], out[2 * DENFS_CHUNK_SIZE];
+    memset(one, 1, sizeof(one));
+    memset(two, 2, sizeof(two));
+    for (int c = 0; c < 6; c++) {
+        denfs *fs = mount2(a, b, &mo);
+        uint64_t ino;
+        char name[8];
+        snprintf(name, sizeof(name), "f%d", c);
+        OK(denfs_create(fs, DENFS_ROOT_INO, name, 0644, &ino));
+        OK(denfs_write(fs, ino, 0, one, sizeof(one)));
+        CHECK(denfs_wb_begin(fs) == 1, "case %d: nothing to write back", c);
+        size_t want = DENFS_CHUNK_SIZE;
+        const uint8_t *expect = one;
+        switch (c) {
+        case 0: break;                                                         // nothing happens
+        case 1: OK(denfs_write(fs, ino, 0, two, sizeof(two))); expect = two; break; // rewritten (still cached)
+        case 2: OK(denfs_write(fs, ino, 0, two, sizeof(two))); OK(denfs_sync(fs)); expect = two; break; // and stored
+        case 3: OK(denfs_setattr(fs, ino, DENFS_SET_SIZE, &(denfs_stat){.size = 0})); want = 0; break;
+        case 4: // truncated, then extended without writing: zeros, not the old data
+            OK(denfs_setattr(fs, ino, DENFS_SET_SIZE, &(denfs_stat){.size = 0}));
+            OK(denfs_setattr(fs, ino, DENFS_SET_SIZE, &(denfs_stat){.size = DENFS_CHUNK_SIZE}));
+            expect = NULL;
+            break;
+        case 5: OK(denfs_unlink(fs, DENFS_ROOT_INO, name)); break;
+        }
+        denfs_wb_io(fs);
+        OK(denfs_wb_end(fs));
+        for (int pass = 0; pass < 2; pass++) {
+            if (c == 5) {
+                CHECK(denfs_lookup(fs, DENFS_ROOT_INO, name, &ino) == -ENOENT, "case %d: still there", c);
+            } else {
+                long n = denfs_read(fs, ino, 0, out, sizeof(out));
+                CHECK(n == (long)want, "case %d pass %d: read %ld", c, pass, n);
+                for (size_t i = 0; i < want; i++)
+                    CHECK(out[i] == (expect ? expect[i] : 0), "case %d pass %d: byte %zu is %u", c, pass, i, out[i]);
+            }
+            OK(denfs_sync(fs));
+            fsck_clean(fs, "after write-back");
+            OK(denfs_unmount(fs));
+            fs = mount2(a, b, &mo);
+        }
+        OK(denfs_unmount(fs));
+    }
+    m_free(a);
+    m_free(b);
+}
+
 int main(int argc, char **argv) {
     rng_state = argc > 1 ? strtoull(argv[1], NULL, 0) : 0x1234567;
     int rounds = argc > 2 ? atoi(argv[2]) : 25;
@@ -888,10 +973,11 @@ int main(int argc, char **argv) {
         test_many_files();
         test_open_unlink();
         test_overwrite_full();
+        test_wb_stale();
         test_bitrot();
         test_degraded();
         test_crash(rounds);
     }
-    printf("all tests passed\n");
+    printf("all tests passed (%ld write-back jobs between other operations)\n", wb_jobs);
     return 0;
 }

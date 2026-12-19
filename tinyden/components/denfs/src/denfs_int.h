@@ -156,10 +156,11 @@ typedef struct dinode {
 
 typedef struct wchunk {
     bool used, dirty;
+    bool wb; // being written back (denfs_wb_*): not evicted while that runs
     uint64_t ino, idx;
     uint32_t len;
     uint64_t lru;
-    uint8_t *buf; // DENFS_CHUNK_SIZE
+    uint8_t *buf; // DENFS_CHUNK_SIZE; what's past len is undefined
 } wchunk;
 
 typedef struct rchunk {
@@ -226,6 +227,26 @@ struct denfs {
     wchunk *wc;
     size_t nwc;
     uint64_t wc_tick; // also the read cache's LRU clock
+
+    // Write-back outside the lock (denfs_wb_*). Between begin and end only
+    // denfs_wb_io touches c.csum and failed, and it reads data; the rest is
+    // the lock's.
+    struct {
+        bool active, stale; // stale: the chunk changed, drop the copy
+        uint64_t ino, idx;
+        wchunk *w;
+        uint64_t lru;    // w->lru at begin; changes with every write to it
+        uint64_t devgen; // fs->devgen at begin
+        uint32_t bs;
+        dchunk c; // the reserved blocks; csum filled in by denfs_wb_io
+        const uint8_t *data; // what is written: the cached chunk's buffer, or
+                             // the original once the chunk changed (wc_unshare)
+        uint8_t *spare;      // DENFS_CHUNK_SIZE, for wc_unshare
+        int ndevs;
+        denfs_dev dev[DENFS_MAX_DEVS];
+        bool use[DENFS_MAX_DEVS], failed[DENFS_MAX_DEVS];
+    } wb;
+    uint64_t devgen; // bumped whenever a member comes or goes
 
     // Read cache. An entry is keyed by its chunk item's generation and first
     // block: a rewrite gets new blocks (freed ones are only reused after the

@@ -17,9 +17,11 @@
 #include <stdbool.h>
 #include <string.h>
 
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/idf_additions.h"
 #include "freertos/task.h"
 #include "sdkconfig.h"
 #include "usb/usb_host.h"
@@ -212,5 +214,6 @@ void td_usb_rescue_start(void)
         .async = {.client_event_callback = client_cb, .callback_arg = NULL},
     };
     ESP_ERROR_CHECK(usb_host_client_register(&cfg, &s_client));
-    xTaskCreate(rescue_task, "usb_rescue", 4096, NULL, 3, NULL);
+    /* Stack in PSRAM: it never writes flash. */
+    xTaskCreateWithCaps(rescue_task, "usb_rescue", 4096, NULL, 3, NULL, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
 }

@@ -34,6 +34,7 @@ void io_fail_dev(denfs *fs, int i, const char *why) {
     if (!d->present) return;
     dlog(fs, DENFS_LOG_ERR, "member %d (%s) failed: %s; continuing without it", i, d->dev.name, why);
     d->present = false;
+    fs->devgen++;
     d->state = DENFS_DEV_MISSING;
     // It may already have the superblock of the transaction being committed
     d->since_gen = fs->txn;

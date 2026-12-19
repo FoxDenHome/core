@@ -8,12 +8,15 @@
 #include "esp_check.h"
 #include "esp_eth.h"
 #include "esp_event.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_netif.h"
+#include "esp_system.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
 #include "lwip/ip4_addr.h"
 #include "lwip/ip6_addr.h"
+#include "lwip/mem.h"
 #include "sdkconfig.h"
 
 #include "tinyden.h"
@@ -43,12 +46,62 @@ static bool is_echo_request(const uint8_t *f, uint32_t len)
     return false;
 }
 
+static esp_eth_handle_t s_eth;
+
+/*
+ * A restart doesn't reset the EMAC, so its DMA could go on writing received
+ * frames into internal RAM that the next boot is already using. Stop it.
+ */
+static void eth_shutdown(void)
+{
+    esp_eth_stop(s_eth);
+}
+
+/* Below this much free internal RAM, received frames and lwIP's buffers go to
+ * PSRAM. Above it they stay internal: PSRAM costs about 10% of throughput. */
+#define NET_TO_PSRAM_BELOW (128 * 1024)
+
+/*
+ * lwIP allocates through mem_malloc (src/CMakeLists.txt wraps it): mostly
+ * the data a connection has sent and not had acknowledged, up to its 64 KiB
+ * send buffer, in internal RAM (below CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL).
+ * Four downloads at once left 13 KiB of it. So when it runs low, use PSRAM:
+ * not always, as that costs a download about 12%. The EMAC copies each frame
+ * into its own DMA buffer to send it, so PSRAM is fine.
+ */
+void *__real_mem_malloc(mem_size_t size);
+void *__wrap_mem_malloc(mem_size_t size)
+{
+    if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL) < NET_TO_PSRAM_BELOW) {
+        void *p = heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (p) {
+            return p;
+        }
+    }
+    return __real_mem_malloc(size);
+}
+
 /* The netif glue's input path, except that echo requests can be dropped. */
 static esp_err_t eth_input(esp_eth_handle_t eth, uint8_t *buf, uint32_t len, void *priv, void *info)
 {
     if (!s_ping_replies && is_echo_request(buf, len)) {
         free(buf);
         return ESP_OK;
+    }
+    /*
+     * The driver copies each frame into a fresh malloc(), which internal RAM
+     * serves (below CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL), and lwIP keeps it
+     * until the data is read: a TCP window of them per upload. With a few
+     * uploads at once that is all the internal RAM there is, and TLS and
+     * hardware AES fail. So when it runs low, move frames to PSRAM.
+     */
+    if (len >= 512 && heap_caps_get_free_size(MALLOC_CAP_INTERNAL) < NET_TO_PSRAM_BELOW) {
+        uint8_t *p = heap_caps_malloc(len, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (p) {
+            memcpy(p, buf, len);
+            free(buf);
+            buf = p;
+        }
     }
     return esp_netif_receive((esp_netif_t *)priv, buf, len, NULL);
 }
@@ -170,7 +223,9 @@ esp_err_t td_eth_start(void)
     ESP_RETURN_ON_ERROR(esp_event_handler_register(ETH_EVENT, ESP_EVENT_ANY_ID, on_eth_event, NULL), TAG, "eth evt");
     ESP_RETURN_ON_ERROR(esp_event_handler_register(IP_EVENT, IP_EVENT_ETH_GOT_IP, on_ip_event, NULL), TAG, "ip evt");
     ESP_RETURN_ON_ERROR(esp_event_handler_register(IP_EVENT, IP_EVENT_GOT_IP6, on_ip_event, NULL), TAG, "ip6 evt");
-    return esp_eth_start(eth);
+    ESP_RETURN_ON_ERROR(esp_eth_start(eth), TAG, "start");
+    s_eth = eth;
+    return esp_register_shutdown_handler(eth_shutdown);
 }
 
 esp_err_t td_eth_wait_link(uint32_t timeout_ms)
