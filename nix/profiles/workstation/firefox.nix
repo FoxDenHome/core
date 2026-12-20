@@ -10,7 +10,7 @@
 #              rules give the seat's user hidraw (uaccess), security keys excluded.
 #   awawausb   WebUSB over usbfs (awawausb). Not on AMO, so from its release (it
 #              doesn't update itself). A device needs a uaccess rule (udev.nix).
-{ pkgs, ... }:
+{ lib, pkgs, ... }:
 let
   amo = slug: "https://addons.mozilla.org/firefox/downloads/latest/${slug}/latest.xpi";
   fromAmo = builtins.mapAttrs (
@@ -20,6 +20,7 @@ let
     }
   );
   awawausbVersion = pkgs.awawausb.version;
+  autofillVersion = (lib.importJSON ../../../oauth-jit-radius/autofill/package.json).version;
 in
 {
   programs.firefox = {
@@ -42,6 +43,12 @@ in
         "webhid@k4zoku.dev" = "webhid";
       }
       // {
+        # oauth-jit-radius/autofill, signed on AMO (unlisted) and published to the
+        # package registry by radius-autofill.yml; it updates itself from there
+        "foxden-radius-autofill@foxden.network" = {
+          installation_mode = "normal_installed";
+          install_url = "https://git.foxden.network/api/packages/FoxDen/generic/foxden-radius-autofill/${autofillVersion}/foxden-radius-autofill-${autofillVersion}.xpi";
+        };
         "awawausb@arcanenibble.com" = {
           installation_mode = "normal_installed";
           install_url = "https://github.com/ArcaneNibble/awawausb/releases/download/v${awawausbVersion}/awawausb-signed-${awawausbVersion}.xpi";

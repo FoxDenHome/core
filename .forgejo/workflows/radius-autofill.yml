@@ -1,0 +1,46 @@
+# Signs oauth-jit-radius's autofill extension on AMO (unlisted) and publishes it to
+# the package registry, where the workstations' Firefox installs and updates it
+# from (oauth-jit-radius/autofill/publish.py). Only on main, only for changes to
+# the extension, and AMO only sees a version the registry doesn't have yet: bump
+# package.json (and updates.json) to release, nothing else uploads.
+name: radius-autofill
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - '.forgejo/workflows/radius-autofill.yml'
+      - 'oauth-jit-radius/autofill/**'
+  workflow_dispatch:
+
+# Never cancel a run halfway through signing
+concurrency:
+  group: radius-autofill
+  cancel-in-progress: false
+
+# For the registry token (get-actions-jwt)
+enable-openid-connect: true
+
+jobs:
+  publish:
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: ${{ vars.MANAGED_RUNNER_TAG || 'ubuntu-26.04' }}
+    env:
+      # Nix and the Nix substituters come pre-configured in the runner image
+      NIX_CONFIG: access-tokens = github.com=${{ secrets.EXT_GITHUB_TOKEN }}
+    defaults:
+      run:
+        working-directory: oauth-jit-radius/autofill
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@v7
+      - name: Build
+        run: nix shell --inputs-from ../../nix 'nixpkgs#nodejs' -c sh -c 'npm ci && npm run build'
+      - id: jwt
+        run: get-actions-jwt ${{ vars.PACKAGES_JWT_AUD }}
+      - name: Sign and publish
+        env:
+          AMO_JWT_ISSUER: ${{ vars.AMO_JWT_ISSUER }}
+          AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+          FORGEJO_TOKEN: ${{ steps.jwt.outputs.jwt }}
+        run: python3 publish.py publish dist/*.zip

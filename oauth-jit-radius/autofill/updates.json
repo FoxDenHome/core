@@ -1,0 +1,12 @@
+{
+  "addons": {
+    "foxden-radius-autofill@foxden.network": {
+      "updates": [
+        {
+          "version": "1.5.1",
+          "update_link": "https://git.foxden.network/api/packages/FoxDen/generic/foxden-radius-autofill/1.5.1/foxden-radius-autofill-1.5.1.xpi"
+        }
+      ]
+    }
+  }
+}
