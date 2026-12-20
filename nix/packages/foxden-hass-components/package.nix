@@ -72,23 +72,20 @@ let
         (old: rec {
           # renovate: datasource=github-tags depName=mbillow/localthings versioning=pep440
           version = "0.42.0";
-          src = fetchFromGitHub {
-            owner = "mbillow";
-            repo = "localthings";
-            tag = "v${version}";
-            hash = hashOf "mbillow-localthings";
-          };
-          # Probe /hood/control/vs/0 with a write, after reconnecting: a fresh
-          # max_fragment_length entry otherwise never gets an answer, leaving
-          # the microwave's vent fan, light and front vent read-only. Drop
-          # once upstream has it.
-          #
-          # And pick the vent fan's class by href: the microwave registry binds
-          # a copy of HOOD_STATUS, so it came up with no speeds.
-          patches = (old.patches or [ ]) ++ [
-            ./patches/localthings-hood-probe-reconnect.patch
-            ./patches/localthings-hood-fan-class.patch
-          ];
+          # Upstream main past v0.42.0, for the microwave's hood controls on a
+          # max_fragment_length board (#433, merged as 81dc8b7f). Once Renovate
+          # bumps version past 0.42.0 this falls back to the tag by itself;
+          # drop it then.
+          src =
+            let
+              unreleased."0.42.0" = "e779b7cf2e2866eecb429fc8e69b780ddcd53d12";
+            in
+            fetchFromGitHub {
+              owner = "mbillow";
+              repo = "localthings";
+              rev = unreleased.${version} or "v${version}";
+              hash = hashOf "mbillow-localthings";
+            };
           # Its tests trip HA 2026.12's DeviceInfo deprecation check, which only
           # warns at runtime
           doInstallCheck = false;
