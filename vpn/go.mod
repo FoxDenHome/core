@@ -6,7 +6,7 @@ require (
 	fyne.io/systray v1.12.2
 	github.com/coreos/go-oidc/v3 v3.22.0
 	github.com/godbus/dbus/v5 v5.2.4
-	github.com/quic-go/quic-go v0.66.0
+	github.com/quic-go/quic-go v0.67.0
 	github.com/vishvananda/netlink v1.3.1
 	golang.org/x/crypto v0.62.0
 	golang.org/x/net v0.65.0
