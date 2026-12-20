@@ -163,10 +163,16 @@ def publish(zip_path: Path) -> None:
         return
     xpi = signed(v, zip_path)
     req = urllib.request.Request(xpi_url(v), data=xpi, method="PUT")
-    req.add_header("Authorization", f"Bearer {os.environ['FORGEJO_TOKEN']}")
+    # The package registry takes the Actions JWT as a Basic password (as docker login
+    # does), not as a Bearer token like the /api/v1 API
+    basic = base64.b64encode(f"forgejo:{os.environ['FORGEJO_TOKEN']}".encode()).decode()
+    req.add_header("Authorization", f"Basic {basic}")
     req.add_header("Content-Type", "application/x-xpinstall")
-    with urllib.request.urlopen(req, timeout=120):
-        pass
+    try:
+        with urllib.request.urlopen(req, timeout=120):
+            pass
+    except urllib.error.HTTPError as e:
+        raise SystemExit(f"Registry PUT {xpi_url(v)}: {e.code} {e.read().decode(errors='replace')}") from e
     print(f"Published {xpi_url(v)}")
 
 
