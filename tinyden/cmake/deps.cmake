@@ -7,7 +7,7 @@ set(TD_WOLFSSL_REF v5.9.6-stable)
 # A commit on master until a release has chacha20-poly1305 and the SFTP
 # server fixes since v1.6.0-stable; then a -stable tag, like wolfSSL.
 # renovate: datasource=git-refs depName=wolfSSL/wolfssh packageName=https://github.com/wolfSSL/wolfssh branch=master
-set(TD_WOLFSSH_REF 46b7c2585073e7bed4197b10b84127d5aae6e3cb)
+set(TD_WOLFSSH_REF e223ac8584f710c1842803aa7f1616949c063c3c)
 
 set(TD_DEPS_DIR ${CMAKE_CURRENT_LIST_DIR}/../.deps)
 
