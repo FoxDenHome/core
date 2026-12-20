@@ -84,6 +84,22 @@
       }
     },
     {
+      "description": "The Firefox web API native hosts (webbt-server, webhid, awawausb): a version bump changes the source and with it Cargo.lock, so regenerate the fetchFromGitHub hash, then (from the new source) the cargo vendor hash",
+      "matchManagers": ["custom.regex"],
+      "matchDepNames": ["stevennyman/webbt", "OpenPolyfill/WebHID", "ArcaneNibble/awawausb"],
+      "postUpgradeTasks": {
+        "commands": [
+          "/repo/tools/auto-nix-hash nix/packages/webbt-server/src-hash.txt ./nix#nixosConfigurations.islandfox.pkgs.webbt-server.src",
+          "/repo/tools/auto-nix-hash nix/packages/webbt-server/cargo-hash.txt ./nix#nixosConfigurations.islandfox.pkgs.webbt-server.cargoDeps.vendorStaging",
+          "/repo/tools/auto-nix-hash nix/packages/webhid/src-hash.txt ./nix#nixosConfigurations.islandfox.pkgs.webhid.src",
+          "/repo/tools/auto-nix-hash nix/packages/webhid/cargo-hash.txt ./nix#nixosConfigurations.islandfox.pkgs.webhid.cargoDeps.vendorStaging",
+          "/repo/tools/auto-nix-hash nix/packages/awawausb/src-hash.txt ./nix#nixosConfigurations.islandfox.pkgs.awawausb.src",
+          "/repo/tools/auto-nix-hash nix/packages/awawausb/cargo-hash.txt ./nix#nixosConfigurations.islandfox.pkgs.awawausb.cargoDeps.vendorStaging"
+        ],
+        "executionMode": "branch"
+      }
+    },
+    {
       "description": "Home Assistant custom components and their Python deps (nix/packages/foxden-hass-components): a version or rev bump changes the source, so regenerate its hash, which lives in hashes/<sanitized depName>.txt and builds as srcs.<sanitized depName>",
       "matchManagers": ["custom.regex"],
       "matchFileNames": ["nix/packages/foxden-hass-components/**"],

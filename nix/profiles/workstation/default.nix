@@ -21,6 +21,7 @@ in
     ./udev.nix
     ./users.nix
     ./vpn.nix
+    ./firefox.nix
   ];
 
   # On the LAN behind the routers; their DHCP/DNS entries live in landevices/workstations.nix
