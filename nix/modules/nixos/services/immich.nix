@@ -130,11 +130,10 @@ in
           };
           machine-learning = {
             environment = {
-              MACHINE_LEARNING_MODEL_TTL = "0";
-              MACHINE_LEARNING_PRELOAD__CLIP__TEXTUAL = clipModelName;
-              MACHINE_LEARNING_PRELOAD__CLIP__VISUAL = clipModelName;
-              MACHINE_LEARNING_PRELOAD__FACIAL_RECOGNITION__DETECTION = facialRecognitionModelName;
-              MACHINE_LEARNING_PRELOAD__FACIAL_RECOGNITION__RECOGNITION = facialRecognitionModelName;
+              # Unload the models after 5 idle minutes: loaded, they hold over 10 GiB of RAM and GTT.
+              # Once all are unloaded the worker exits and gunicorn starts a fresh one, which gives
+              # back the ROCm runtime's memory too. Nothing is preloaded, since the TTL would unload it
+              MACHINE_LEARNING_MODEL_TTL = "300";
             }
             // lib.optionalAttrs config.foxDen.amdgpu.enable {
               # MIGraphX compiles each model on first load, which blocks the worker far longer than the default timeout

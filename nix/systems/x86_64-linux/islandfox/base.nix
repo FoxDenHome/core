@@ -1,4 +1,4 @@
-{ config, ... }:
+{ config, lib, ... }:
 {
   # Set to false for first boot after reinstall (before secrets exist)
   foxDen.sops.available = true;
@@ -25,6 +25,14 @@
   foxDen.amdgpu.enable = true;
   services.hardware.bolt.enable = true;
   powerManagement.cpuFreqGovernor = "performance";
+
+  # Compress idle anonymous memory in RAM. Swapping to zram is cheap, so let the
+  # kernel use it instead of the swappiness of 0 that servers get in base.nix
+  zramSwap = {
+    enable = true;
+    memoryPercent = 25;
+  };
+  boot.kernel.sysctl."vm.swappiness" = lib.mkForce 100;
 
   boot.swraid = {
     enable = true;
