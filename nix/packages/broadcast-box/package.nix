@@ -39,6 +39,10 @@ pkgs.buildGoModule {
   vendorHash = "sha256-YHFPZuZlgPrYo072pBU47vfGKwjr62YPCT5S3gAjhuI=";
   proxyVendor = true; # fixes darwin/linux hash mismatch
 
+  # NAT_ICE_CANDIDATE_PORT: the answers' srflx candidates get the port the gateway forwards (the
+  # mux port), not the one the NAT mapped for the STUN request
+  patches = [ ./nat-candidate-port.patch ];
+
   postPatch = ''
     substituteInPlace internal/environment/environment.go \
       --replace-fail './web/build' '${placeholder "out"}/share'

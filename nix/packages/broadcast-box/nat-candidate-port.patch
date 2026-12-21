@@ -1,0 +1,74 @@
+--- a/internal/environment/variables.go
++++ b/internal/environment/variables.go
+@@ -41,6 +41,7 @@
+ 	UDPMuxPortWHEP           = "UDP_MUX_PORT_WHEP"
+ 	NAT1To1IP                = "NAT_1_TO_1_IP"
+ 	NATICECandidateType      = "NAT_ICE_CANDIDATE_TYPE"
++	NATICECandidatePort      = "NAT_ICE_CANDIDATE_PORT"
+ 
+ 	// STUN
+ 	STUNServers = "STUN_SERVERS"
+--- a/internal/webrtc/utils/append_answer.go
++++ b/internal/webrtc/utils/append_answer.go
+@@ -2,11 +2,17 @@
+ 
+ import (
+ 	"os"
++	"regexp"
+ 	"strings"
+ 
+ 	"github.com/glimesh/broadcast-box/internal/environment"
+ )
+ 
++var (
++	relatedPort    = regexp.MustCompile(`rport [0-9]+`)
++	srflxCandidate = regexp.MustCompile(`[0-9]+ typ srflx`)
++)
++
+ // Appends a candidate to the list of candidates that are sent back to the client in the answer
+ func AppendCandidateToAnswer(localDescriptionSFP string) string {
+ 	if appendCandidate := os.Getenv(environment.AppendCandidate); appendCandidate != "" {
+@@ -14,5 +20,12 @@
+ 		localDescriptionSFP = localDescriptionSFP[:index] + appendCandidate + localDescriptionSFP[index:]
+ 	}
+ 
++	// Behind a NAT that forwards one fixed port (the mux port) to us, server reflexive candidates
++	// must carry that port, not the one the NAT mapped for the STUN request
++	if port := os.Getenv(environment.NATICECandidatePort); port != "" {
++		localDescriptionSFP = relatedPort.ReplaceAllLiteralString(localDescriptionSFP, "rport "+port)
++		localDescriptionSFP = srflxCandidate.ReplaceAllLiteralString(localDescriptionSFP, port+" typ srflx")
++	}
++
+ 	return localDescriptionSFP
+ }
+--- a/internal/webrtc/utils/append_answer_test.go
++++ b/internal/webrtc/utils/append_answer_test.go
+@@ -0,0 +1,28 @@
++package utils
++
++import (
++	"testing"
++
++	"github.com/glimesh/broadcast-box/internal/environment"
++)
++
++const answer = "a=candidate:1 1 udp 2130706431 10.2.0.5 3333 typ host\r\n" +
++	"a=candidate:2 1 udp 1694498815 203.0.113.7 51234 typ srflx raddr 0.0.0.0 rport 40000\r\n" +
++	"a=end-of-candidates\r\n"
++
++func TestCandidatePort(t *testing.T) {
++	t.Setenv(environment.NATICECandidatePort, "3333")
++	want := "a=candidate:1 1 udp 2130706431 10.2.0.5 3333 typ host\r\n" +
++		"a=candidate:2 1 udp 1694498815 203.0.113.7 3333 typ srflx raddr 0.0.0.0 rport 3333\r\n" +
++		"a=end-of-candidates\r\n"
++	if got := AppendCandidateToAnswer(answer); got != want {
++		t.Errorf("got\n%q\nwant\n%q", got, want)
++	}
++}
++
++func TestCandidatePortUnset(t *testing.T) {
++	t.Setenv(environment.NATICECandidatePort, "")
++	if got := AppendCandidateToAnswer(answer); got != answer {
++		t.Errorf("changed without NAT_ICE_CANDIDATE_PORT: %q", got)
++	}
++}
