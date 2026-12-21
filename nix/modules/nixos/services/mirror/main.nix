@@ -79,6 +79,10 @@ in
         rawConfig =
           { baseWebConfig, ... }:
           ''
+            # njs's own engine has no GC, so a listing keeps every temporary until the request ends:
+            # pool/packages (34k entries) peaked at 1.9 GiB per worker, and glibc kept it afterwards.
+            # QuickJS renders the same page in 63 MiB
+            js_engine qjs;
             js_shared_dict_zone zone=state:1m;
             js_shared_dict_zone zone=render_cache:1m;
             js_import files from files.js;
