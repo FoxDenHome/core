@@ -516,19 +516,17 @@ async function pollTrend(): Promise<void> {
     }
   setTimeout(() => void pollTrend(), 1000);
 }
-function range(arrs: Float32Array[], minSpan: number): [number, number] {
-  let lo = Infinity,
-    hi = -Infinity;
+// Nominal mains, which the trend keeps on its centre line.
+const NOMINAL_V = 120,
+  NOMINAL_F = 60;
+// A range centred on `mid`, wide enough for every valid sample (and at least `minSpan`).
+function range(arrs: Float32Array[], mid: number, minSpan: number): [number, number] {
+  let dev = minSpan / 2;
   for (const a of arrs)
     for (const v of a)
-      if (isFinite(v) && v > 0) {
-        if (v < lo) lo = v;
-        if (v > hi) hi = v;
-      }
-  if (!isFinite(lo)) return [0, 1];
-  const mid = (lo + hi) / 2,
-    span = Math.max(hi - lo, minSpan) * 1.15;
-  return [mid - span / 2, mid + span / 2];
+      if (isFinite(v) && v > 0) dev = Math.max(dev, Math.abs(v - mid));
+  const half = dev * 1.15;
+  return [mid - half, mid + half];
 }
 function drawTrend(ra: Float32Array, rb: Float32Array, fq: Float32Array): void {
   const cv = canvas("trend");
@@ -546,8 +544,8 @@ function drawTrend(ra: Float32Array, rb: Float32Array, fq: Float32Array): void {
     padB = 18 * d,
     pw = w - padL - padR,
     ph = h - padT - padB;
-  const [vlo, vhi] = range([ra, rb], 2),
-    [flo, fhi] = range([fq], 0.02);
+  const [vlo, vhi] = range([ra, rb], NOMINAL_V, 2),
+    [flo, fhi] = range([fq], NOMINAL_F, 0.02);
   const X = (i: number): number => padL + (pw * i) / (n - 1);
   g.font = `${10 * d}px ${css("--mono")}`;
   g.strokeStyle = C.grid;
@@ -565,6 +563,26 @@ function drawTrend(ra: Float32Array, rb: Float32Array, fq: Float32Array): void {
     g.fillStyle = C.ok;
     g.textAlign = "left";
     g.fillText((fhi - ((fhi - flo) * k) / 4).toFixed(3), padL + pw + 4 * d, y);
+  }
+  // Centre line (120 V / 60 Hz): brighter, with a bold tick at both ends of the plot.
+  {
+    const y = Math.round(padT + ph / 2) + 0.5,
+      tick = 10 * d;
+    g.strokeStyle = C.grid2;
+    g.lineWidth = 1;
+    g.beginPath();
+    g.moveTo(padL, y);
+    g.lineTo(padL + pw, y);
+    g.stroke();
+    g.strokeStyle = C.dim;
+    g.lineWidth = 2 * d;
+    g.beginPath();
+    g.moveTo(padL, y);
+    g.lineTo(padL + tick, y);
+    g.moveTo(padL + pw - tick, y);
+    g.lineTo(padL + pw, y);
+    g.stroke();
+    g.lineWidth = 1;
   }
   const line = (arr: Float32Array, lo: number, hi: number, col: string, lw: number): void => {
     g.strokeStyle = col;
