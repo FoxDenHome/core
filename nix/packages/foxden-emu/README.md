@@ -1,7 +1,7 @@
 # foxden-emu
 
-In-browser retro game player for nasweb. jsindex shows a Play button on ROMs
-(`foxden-jsindex/src/roms.ts` decides which files and which system), and this
+In-browser retro game player for nasweb. foxindex shows a Play button on ROMs
+(`foxindex/crates/foxindex-core/src/roms.rs` decides which files and which system), and this
 package serves the player at `/_jsindex-static/emu/?system=<id>&rom=<path>`
 (`foxDen.services.nasweb.emulator.enable`).
 
@@ -59,7 +59,7 @@ core is pinned to its newest commit that links against RetroArch 1.22.2.
    plus `makefile`/`dir`/`makeFlags` (or `cmake`/`cmakeFlags`) as its libretro
    build needs (its `.gitlab-ci.yml` emscripten job shows how libretro builds it).
 2. Add the system to `SYSTEMS` in `src/play.ts`.
-3. Add its extensions and directory names to `foxden-jsindex/src/roms.ts`.
+3. Add its extensions and directory names to `foxindex/crates/foxindex-core/src/roms.rs`.
 4. If it needs a BIOS, add it to `BIOS` in `src/content.ts` and to `BIOS_SYSTEMS`
    in `roms.ts`.
 
@@ -68,7 +68,7 @@ core is pinned to its newest commit that links against RetroArch 1.22.2.
 Sega CD, PC Engine CD, Famicom Disk System and ColecoVision need a BIOS (the Amiga
 its Kickstart: see below); Lynx
 uses one if it is there. Put it into a `BIOS` folder in the system's folder
-(`/games/Roms/MegaCD/BIOS/`), or in any folder above the games: jsindex links
+(`/games/Roms/MegaCD/BIOS/`), or in any folder above the games: foxindex links
 the nearest one (`&bios=`), and the player reads its listing. The core's own
 name (`bios_CD_U.bin`, `syscard3.pce`, `disksys.rom`, `lynxboot.img`,
 `colecovision.rom`) and the usual dump names (No-Intro's `Sega CD 2 (USA)
@@ -94,12 +94,12 @@ from tags in the file name as PUAE's Automatic model does: an A500 with Kickstar
 `(A600)`: an A600 with 3.1, `(A500+)`: 2.04).
 
 - Kickstart ROMs are found by content (SHA-1, from PUAE's ROM table), whatever they
-  are called. The player looks in the BIOS folder jsindex passes, the folder above
+  are called. The player looks in the BIOS folder foxindex passes, the folder above
   it (the system folder, `/games/Roms/Amiga/`) and the game's own folder, and
   downloads every file there that may be one (`*.rom`, `kick*`, ...). Encrypted
   Amiga Forever ROMs (`rom.key`) aren't read. Without the A1200's 3.1 (40.068), AGA
   games get the A600's (40.063).
-- Games on several disks (`(Disk 1 of 3)`, `_Disk1`): jsindex only links disk 1,
+- Games on several disks (`(Disk 1 of 3)`, `_Disk1`): foxindex only links disk 1,
   and the player loads every disk of the set from its folder (or every disk in the
   zip) into an m3u. PUAE puts
   up to four into drives DF0-DF3 (Floppy MultiDrive), and the toolbar's disk menu

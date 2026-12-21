@@ -148,6 +148,7 @@ let
       [
         "foxcast"
         "foxcaves"
+        "foxindex"
         "netcmdr"
         "nixieclock"
         "plscam360"

@@ -1,0 +1,21 @@
+[package]
+name = "foxindex-module"
+description = "foxindex, the nginx module: directives and the content handler"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+# Built by nginx's build system (config, config.make) into a dynamic module
+name = "ngx_http_foxindex"
+# Only links into nginx: its tests are foxindex-nginx-tests's
+test = false
+doctest = false
+
+[dependencies]
+foxindex-core = { path = "../foxindex-core" }
+ngx = { version = "0.5.1", default-features = false, features = ["std"] }
+
+[lints]
+workspace = true

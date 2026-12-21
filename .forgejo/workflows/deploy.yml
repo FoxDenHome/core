@@ -5,7 +5,7 @@ on:
     paths:
       - '.forgejo/workflows/deploy.yml'
       - 'nix/**'
-      # The sources nix/packages/{backupmgr,doridian-website,e621dumper,fadumper,foxcast,foxcaves,foxden-netplay,foxden-vpn,foxingress,foxmail,foxrun-relay,gitbackup,netcmdr,nixieclock,nvfw-mirror,oauth-jit-radius,packetfox,plscam360,plsrdp,sheetfox,superfan,tapemgr,uds-proxy} build from
+      # The sources nix/packages/{backupmgr,doridian-website,e621dumper,fadumper,foxcast,foxcaves,foxden-netplay,foxden-vpn,foxindex,foxingress,foxmail,foxrun-relay,gitbackup,netcmdr,nixieclock,nvfw-mirror,oauth-jit-radius,packetfox,plscam360,plsrdp,sheetfox,superfan,tapemgr,uds-proxy} build from
       - 'backupmgr/cmd/**'
       - 'backupmgr/go.mod'
       - 'backupmgr/restic/**'
@@ -23,6 +23,15 @@ on:
       - 'foxcaves/config/**'
       - 'foxcaves/frontend/**'
       - 'foxcaves/nginx/**'
+      - 'foxindex/Cargo.lock'
+      - 'foxindex/Cargo.toml'
+      - 'foxindex/auto/**'
+      - 'foxindex/config'
+      - 'foxindex/config.make'
+      - 'foxindex/crates/**'
+      - 'foxindex/templates/**'
+      - 'foxindex/web/**'
+      - 'foxindex/www/**'
       - 'foxingress/cmd/**'
       - 'foxingress/config/**'
       - 'foxingress/conn/**'

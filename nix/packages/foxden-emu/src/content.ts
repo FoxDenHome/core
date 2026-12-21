@@ -3,7 +3,7 @@ import type { Nostalgist } from './nostalgist.js';
 // Loads what a game needs before the core starts: the ROM (or a CD image: a cue sheet
 // and its tracks, a CHD, or a zip of either) and the BIOS files from the NAS.
 //
-// BIOS files: jsindex passes the nearest "BIOS" folder above the ROM (&bios=, or where
+// BIOS files: foxindex passes the nearest "BIOS" folder above the ROM (&bios=, or where
 // one should go if there is none). We read that folder's listing and pick the files by
 // name, so both the core's own names (bios_CD_U.bin) and dump names (No-Intro's
 // "Sega CD 2 (USA) (v2.00).bin", "us_scd2_9306.bin") work. The core gets them under its
@@ -635,7 +635,7 @@ async function fetchSmall(url: URL, max: number): Promise<Uint8Array<ArrayBuffer
 }
 
 // -> Nostalgist `bios` entries for every Kickstart found, under PUAE's names. Looks in the
-// BIOS folder jsindex passed, the folder above it (the system's folder: /Roms/Amiga/BIOS/
+// BIOS folder foxindex passed, the folder above it (the system's folder: /Roms/Amiga/BIOS/
 // -> /Roms/Amiga/) and the game's own folder.
 async function loadKickstarts(gameName: string, biosUrl: URL | null, romUrl: URL, onStatus: OnStatus): Promise<NostalgistFile[]> {
     const need = amigaKickstart(gameName);
@@ -701,7 +701,7 @@ async function loadKickstarts(gameName: string, biosUrl: URL | null, romUrl: URL
     return [...found].map(([fileName, data]) => ({ fileName, fileContent: new Blob([data]) }));
 }
 
-// Disk N of a game on several floppies; matches jsindex's roms.ts (DISK_NUMBER, diskOf)
+// Disk N of a game on several floppies; matches foxindex's roms.rs (DISK_NUMBER, diskOf)
 const DISK_NUMBER = /(?:\(\s*disk\s*(\d+)(?:\s*of\s*\d+)?[^)]*\)|[\s_-]disk[\s_-]*(\d+))/i;
 const DISK_EXTS = ['adf', 'adz', 'dms', 'ipf'];
 // Most a zip of floppies may unpack to

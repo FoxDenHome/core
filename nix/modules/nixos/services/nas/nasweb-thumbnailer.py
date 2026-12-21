@@ -1,11 +1,11 @@
 # Renders and caches thumbnails for nasweb's grid view.
 #
-# nginx (njs) has already checked access (login or share token) and maps
+# nginx (foxindex) has already checked access (login or share token) and maps
 # "?thumb=<size>" to an internal "/_jsindex-static/_thumb/<size>/<fs path>"
 # location proxied here. Results are cached on disk keyed by path, mtime and
 # size, so a changed file gets a fresh thumbnail and nothing is rendered twice.
 #
-# ROMs (jsindex adds "?boxart=<system>") get box art instead: the matching
+# ROMs (foxindex adds "?boxart=<system>") get box art instead: the matching
 # Named_Boxarts image of libretro-thumbnails (No-Intro names, like the ROMs),
 # fetched from GitHub the first time it's asked for and cached like the rest.
 import hashlib
@@ -47,7 +47,7 @@ IMAGE_EXTS = {
 }
 VIDEO_EXTS = {"mp4", "webm", "m4v", "mov", "ogv", "mkv"}
 
-# jsindex system id (src/roms.ts) -> libretro-thumbnails repos, best first
+# foxindex system id (foxindex-core's roms.rs) -> libretro-thumbnails repos, best first
 BOXART_REPOS = {
     "nes": ["Nintendo - Nintendo Entertainment System"],
     "fds": ["Nintendo - Family Computer Disk System"],

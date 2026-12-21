@@ -10,6 +10,15 @@ let
   svcConfig = config.foxDen.services.nasweb;
 
   thumbnailerListen = "127.0.0.1:4190";
+  shareKey = "/var/lib/foxden/nasweb/share.key";
+  # Generated once; replacing it ends every share link
+  makeShareKey = pkgs.writeShellScript "nasweb-share-key" ''
+    if [ ! -s ${shareKey} ]; then
+      umask 077
+      ${pkgs.coreutils}/bin/head -c 16 /dev/urandom > ${shareKey}.new
+      ${pkgs.coreutils}/bin/mv ${shareKey}.new ${shareKey}
+    fi
+  '';
   vipsBin = lib.getBin pkgs.vips;
   ffmpegBin = lib.getBin pkgs.ffmpeg-headless;
   gitBin = lib.getBin pkgs.gitMinimal;
@@ -82,54 +91,48 @@ in
         inherit svcConfig pkgs config;
         name = "nasweb";
         modules = [
-          pkgs.nginxModules.njs
+          pkgs.foxindex
         ];
+        # Behind the login: listings, and share links of what's in them
         target = ''
-          include ${pkgs.foxden-jsindex}/lib/node_modules/foxden-jsindex/nginx-location.conf;
-          include ${pkgs.foxden-jsindex}/lib/node_modules/foxden-jsindex/shares-location.conf;
-          if ($arg_thumb != "") {
-            js_content files.thumb;
-          }
+          foxindex on;
+          foxindex_share_links on;
         '';
-        extraHttpConfig =
-          { ... }:
-          ''
-            # Persisted so share links (and their revocations) survive restarts
-            js_shared_dict_zone zone=state:1m state=/var/lib/foxden/nasweb/state.json;
-            js_shared_dict_zone zone=shares_revocations:1m timeout=30d state=/var/lib/foxden/nasweb/shares_revocations.json;
-            js_shared_dict_zone zone=render_cache:1m;
-            js_import files from files.js;
-            js_import shares from shares.js;
-          '';
         extraConfig =
           { securityHeaderConfig, ... }:
           ''
-            set $jsindex_ignore "/tmp";
-            set $jsindex_header "/njs/templates/custom/nasweb_header.html";
-            set $jsindex_entry "/njs/templates/entry.html";
-            set $jsindex_footer "/njs/templates/footer.html";
-            set $jsindex_grid "true";
-            set $jsindex_thumbs "true";
-            ${lib.optionalString svcConfig.emulator.enable ''set $jsindex_emu "true";''}
+            foxindex_header ${templates}/nasweb_header.html;
+            foxindex_ignore /tmp;
+            foxindex_grid on;
+            foxindex_thumbs /_jsindex-static/_thumb/;
+            ${lib.optionalString svcConfig.emulator.enable "foxindex_emu /_jsindex-static/emu/;"}
+            foxindex_share_key ${shareKey};
+            foxindex_share_revocations /var/lib/foxden/nasweb/share-revocations;
 
             root /data;
 
+            # Public: listed, but no share links (anyone may fetch these anyway)
             location /pub/ {
               satisfy any;
               allow 0.0.0.0/0;
               allow ::0/0;
-              include ${pkgs.foxden-jsindex}/lib/node_modules/foxden-jsindex/nginx-location.conf;
-              if ($arg_thumb != "") {
-                js_content files.thumb;
-              }
+              foxindex on;
             }
 
-            include ${pkgs.foxden-jsindex}/lib/node_modules/foxden-jsindex/nginx.conf;
-            include ${pkgs.foxden-jsindex}/lib/node_modules/foxden-jsindex/shares.conf;
+            include ${pkgs.foxindex.nginxConf};
+
+            # Share links: the token is the access
+            location /_share/ {
+              foxindex_share_view on;
+            }
+            location ~ ^/_jsindex-static/_share/(.+)$ {
+              internal;
+              alias /$1;
+            }
 
             ${lib.optionalString svcConfig.emulator.enable (emuLocation securityHeaderConfig)}
 
-            # njs (files.thumb / shares.view) checks access, then redirects here
+            # foxindex checks access (login or share token), then redirects here
             location ^~ /_jsindex-static/_thumb/ {
               internal;
               proxy_pass http://${thumbnailerListen};
@@ -140,14 +143,15 @@ in
       {
         systemd.services.nasweb = {
           confinement.packages = [
-            pkgs.foxden-jsindex
+            pkgs.foxindex.www
+            pkgs.foxindex.nginxConf
+            templates
           ]
           ++ lib.optional svcConfig.emulator.enable pkgs.foxden-emu;
 
           serviceConfig = {
+            ExecStartPre = [ makeShareKey ];
             BindReadOnlyPaths = [
-              "${pkgs.foxden-jsindex}/lib/node_modules/foxden-jsindex:/njs"
-              "${templates}:/njs/templates/custom"
               "${svcConfig.root}:/data"
             ]
             ++ lib.optional svcConfig.emulator.enable "${pkgs.foxden-emu}/share/foxden-emu:/emu";

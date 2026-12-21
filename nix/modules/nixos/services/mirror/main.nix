@@ -73,30 +73,23 @@ in
         name = "mirror-nginx";
         dynamicUser = false;
         modules = [
-          pkgs.nginxModules.njs
+          pkgs.foxindex
           pkgs.nginxModules.fancyindex
         ];
         rawConfig =
           { baseWebConfig, ... }:
           ''
-            # njs's own engine has no GC, so a listing keeps every temporary until the request ends:
-            # pool/packages (34k entries) peaked at 1.9 GiB per worker, and glibc kept it afterwards.
-            # QuickJS renders the same page in 63 MiB
-            js_engine qjs;
-            js_shared_dict_zone zone=state:1m;
-            js_shared_dict_zone zone=render_cache:1m;
-            js_import files from files.js;
-            js_var $arch_mirror_id "${svcConfig.archMirrorId}";
+            map "" $arch_mirror_id {
+              default "${svcConfig.archMirrorId}";
+            }
 
             server {
               server_name ${findFqdnForPrefix "mirror"};
               ${baseWebConfig}
               root /data;
 
-              set $jsindex_ignore "/archlinux /cachyos /CACHEDIR.TAG";
-              set $jsindex_header "/njs/templates/custom/mirror_header.html";
-              set $jsindex_entry "/njs/templates/entry.html";
-              set $jsindex_footer "/njs/templates/footer.html";
+              foxindex_ignore /archlinux /cachyos /CACHEDIR.TAG;
+              foxindex_header ${./templates}/mirror_header.html;
 
               location /archlinux/ {
                 rewrite ^/archlinux/(.*)$  https://${findFqdnForPrefix "archlinux"}/$1 redirect;
@@ -106,9 +99,9 @@ in
                 rewrite ^/cachyos/(.*)$  https://${findFqdnForPrefix "cachyos"}/$1 redirect;
               }
 
-              include ${pkgs.foxden-jsindex}/lib/node_modules/foxden-jsindex/nginx.conf;
+              include ${pkgs.foxindex.nginxConf};
               location / {
-                include ${pkgs.foxden-jsindex}/lib/node_modules/foxden-jsindex/nginx-location.conf;
+                foxindex on;
               }
             }
 
@@ -117,14 +110,12 @@ in
               ${baseWebConfig}
               root /data/archlinux;
 
-              set $jsindex_ignore "/CACHEDIR.TAG";
-              set $jsindex_header "/njs/templates/custom/archlinux_header.html";
-              set $jsindex_entry "/njs/templates/entry.html";
-              set $jsindex_footer "/njs/templates/footer.html";
+              foxindex_ignore /CACHEDIR.TAG;
+              foxindex_header ${./templates}/archlinux_header.html;
 
-              include ${pkgs.foxden-jsindex}/lib/node_modules/foxden-jsindex/nginx.conf;
+              include ${pkgs.foxindex.nginxConf};
               location / {
-                include ${pkgs.foxden-jsindex}/lib/node_modules/foxden-jsindex/nginx-location.conf;
+                foxindex on;
               }
             }
 
@@ -179,13 +170,13 @@ in
         systemd.services = {
           mirror-nginx = {
             confinement.packages = [
-              pkgs.foxden-jsindex
+              pkgs.foxindex.www
+              pkgs.foxindex.nginxConf
+              "${./templates}"
             ];
 
             serviceConfig = {
               BindReadOnlyPaths = [
-                "${pkgs.foxden-jsindex}/lib/node_modules/foxden-jsindex:/njs"
-                "${./templates}:/njs/templates/custom"
                 "${svcConfig.dataDir}:/data"
               ]
               ++ svcConfig.extraMirrorReadMounts;

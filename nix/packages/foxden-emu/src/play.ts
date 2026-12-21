@@ -2,7 +2,7 @@
 // Emscripten build, driven by Nostalgist.js).
 //
 // URL: ?system=<id>&rom=<URL path of the ROM on this site>[&bios=<URL path of a
-// BIOS folder>]. jsindex links here from its listing (src/roms.ts decides the
+// BIOS folder>]. foxindex links here from its listing (foxindex's roms.rs decides the
 // system). Cores are served next to this file (cores/<core>_libretro.{js,wasm}),
 // nothing is fetched off-site. content.ts loads the ROM, CD images and BIOS files.
 //

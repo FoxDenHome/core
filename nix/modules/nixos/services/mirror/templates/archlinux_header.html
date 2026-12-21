@@ -1,4 +1,4 @@
-[[/njs/templates/header_pre.html]]
+[[@header_pre]]
     <title>
       {{titlePrefix}} {{path}} - Doridian's Arch Linux mirror
     </title>
@@ -10,7 +10,7 @@
       <p>This is a mirror of the Arch Linux package repositories.</p>
       <p>
         It is updated <strong>every hour</strong> from the
-        <a href="https://archlinux.org/mirrors/{{archMirrorId}}/">{{archMirrorId}} mirror</a>.
+        <a href="https://archlinux.org/mirrors/{{$arch_mirror_id}}/">{{$arch_mirror_id}} mirror</a>.
       </p>
       <p>
         For any questions about this mirror, contact me at:
@@ -20,11 +20,11 @@
       <ul>
         <li>
           HTTPS:
-          <a href="https://{{domain}}/">https://{{domain}}/</a>
+          <a href="https://{{$host}}/">https://{{$host}}/</a>
         </li>
         <li>
           rsync:
-          <a href="rsync://{{domain}}/archlinux/">rsync://{{domain}}/archlinux/</a>
+          <a href="rsync://{{$host}}/archlinux/">rsync://{{$host}}/archlinux/</a>
         </li>
       </ul>
       <h2>Quick links</h2>
@@ -44,4 +44,4 @@
         </li>
         <li><a href="{{rootUrl}}">Root directory</a></li>
       </ul>
-[[/njs/templates/header_post.html]]
+[[@header_post]]

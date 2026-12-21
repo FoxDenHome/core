@@ -1,0 +1,39 @@
+# Lints and tests foxindex/ (the nginx module) in its dev shell (nix/packages/foxindex), then
+# builds nginx with it and runs the tests against that nginx. The mirror and nasweb run it.
+name: foxindex
+
+concurrency:
+  group: foxindex-${{ github.ref }}
+  cancel-in-progress: true
+
+on:
+  pull_request:
+    paths:
+      - '.forgejo/workflows/foxindex.yml'
+      - 'nix/packages/foxindex/**'
+      - 'foxindex/**'
+      - '!foxindex/**.md'
+
+jobs:
+  foxindex:
+    runs-on: ${{ vars.MANAGED_RUNNER_TAG || 'ubuntu-26.04' }}
+    env:
+      # Nix and its substituters come pre-configured in the runner image
+      NIX_CONFIG: access-tokens = github.com=${{ secrets.EXT_GITHUB_TOKEN }}
+      # Warnings fail build and test too, Cargo's own lints included
+      CARGO_BUILD_WARNINGS: deny
+    defaults:
+      run:
+        working-directory: foxindex
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@v7
+      - name: Build the dev shell
+        run: nix develop ../nix#foxindex --command true
+      - name: Rust format
+        run: nix develop ../nix#foxindex --command cargo fmt --all --check
+      - name: Clippy
+        run: nix develop ../nix#foxindex --command cargo clippy --workspace --all-targets -- -D warnings
+      - name: Test (with nginx)
+        run: nix develop ../nix#foxindex --command cargo test --workspace
+      - name: Build nginx with it, and test that
+        run: nix build ../nix#foxindex.tests.nginx ../nix#foxindex.www --no-link -L

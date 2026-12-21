@@ -722,6 +722,9 @@ in
           {
             environment.etc.${confFileEtc} = {
               text = ''
+                ${nixpkgs.lib.optionalString (
+                  package.dynamicModules != [ ]
+                ) "include ${package}/etc/nginx/dynamic-modules.conf;"}
                 worker_processes auto;
                 worker_cpu_affinity auto;
                 worker_rlimit_nofile 100000;

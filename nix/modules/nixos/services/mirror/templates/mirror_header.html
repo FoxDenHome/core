@@ -1,4 +1,4 @@
-[[/njs/templates/header_pre.html]]
+[[@header_pre]]
     <title>
       {{titlePrefix}} {{path}} - Doridian's mirror
     </title>
@@ -16,15 +16,15 @@
       <ul>
         <li>
           HTTPS:
-          <a href="https://{{domain}}/">https://{{domain}}/</a>
+          <a href="https://{{$host}}/">https://{{$host}}/</a>
         </li>
         <li>
           rsync:
-          <a href="rsync://{{domain}}/mirror/">rsync://{{domain}}/mirror/</a>
+          <a href="rsync://{{$host}}/mirror/">rsync://{{$host}}/mirror/</a>
         </li>
       </ul>
       <h2>Quick links</h2>
       <ul class="header-bottom">
         <li><a href="{{rootUrl}}">Root directory</a></li>
       </ul>
-[[/njs/templates/header_post.html]]
+[[@header_post]]

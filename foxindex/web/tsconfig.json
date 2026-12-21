@@ -1,0 +1,18 @@
+{
+  // browse.ts, the listing's script (browse.js beside browse.css): a classic script, not a
+  // module, so its functions stay globals for the listing's onclick
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "outDir": "../www",
+    "strict": true,
+    "noFallthroughCasesInSwitch": true,
+    "noImplicitOverride": true,
+    "noImplicitReturns": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true
+  },
+  "include": ["browse.ts"]
+}

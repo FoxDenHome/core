@@ -1,0 +1,14 @@
+[package]
+name = "foxindex-nginx-tests"
+description = "foxindex's tests against a real nginx with the module (FOXINDEX_TEST_NGINX)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

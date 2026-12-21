@@ -1,0 +1,19 @@
+[package]
+name = "foxindex-core"
+description = "Directory listings of foxindex, without nginx: templates, ROM detection, sorting, share links"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+aes-gcm = "0.10"
+base64 = "0.22"
+libc = "0.2"
+regex = { version = "1", default-features = false, features = ["std", "unicode-case", "unicode-perl"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true
