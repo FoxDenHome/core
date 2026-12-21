@@ -1,16 +1,16 @@
-# Our own scripts that run outside a browser bundle (nginx njs, Plasma's desktop
-# scripting, Emscripten --post-js, …) are TypeScript: tsc type-checks them, and esbuild
+# Our own scripts that run outside a browser bundle (Plasma's desktop scripting,
+# Emscripten --post-js, …) are TypeScript: tsc type-checks them, and esbuild
 # strips the types into one JavaScript file. esbuild leaves the code's shape alone (a
 # script stays a script, with no wrapper, and an ES module keeps its exports) and, given
 # no tsconfig, adds no "use strict" either.
 #
 #   foxDenLib.typescript.mkScript {
 #     inherit pkgs;
-#     name = "shortener.js";
-#     root = ../../..;                  # a directory holding everything below
-#     files = [ ./. ../../../files/typescript ];
-#     project = "modules/nixos/services/circuitjs";   # has the tsconfig.json, relative to root
-#     entry = "modules/nixos/services/circuitjs/shortener.ts";
+#     name = "panels.js";
+#     root = ../../files;               # a directory holding everything below
+#     files = [ ../../files/kde ../../files/typescript/tsconfig.base.json ];
+#     project = "kde";                  # has the tsconfig.json, relative to root
+#     entry = "kde/panels.ts";
 #   }
 { ... }:
 {

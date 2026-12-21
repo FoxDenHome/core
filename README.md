@@ -85,7 +85,7 @@ The runners reach foxMail's DKIM keys (for `dns.py`) through the forward rules i
 
 ## TODO: Not-yet automated update cycles
 
-- Every GitHub release artifact download where upstream does not have a digest (likely big files, currently njs/acme.js)
+- Every GitHub release artifact download where upstream does not have a digest (likely big files)
 - ZFS Linux kernel lag-behind
 - Kanidm version in nix
 - UniFi OS and Network application

@@ -8,19 +8,8 @@
 let
   services = foxDenLib.services;
 
-  # js_import'ed by nginx
-  shortener = foxDenLib.typescript.mkScript {
-    inherit pkgs;
-    name = "shortener.js";
-    root = ../../../..;
-    files = [
-      ./shortener.ts
-      ./tsconfig.json
-      ../../../../files/typescript
-    ];
-    project = "modules/nixos/services/circuitjs";
-    entry = "modules/nixos/services/circuitjs/shortener.ts";
-  };
+  # CircuitJS's "Create short URL" (packages/circuitjs-shortener), behind nginx at /shorturl
+  shortenerListen = "127.0.0.1:8090";
 
   svcConfig = config.foxDen.services.circuitjs;
 in
@@ -37,22 +26,8 @@ in
         inherit svcConfig pkgs config;
         name = "circuitjs";
         target = "root /web;";
-        modules = [
-          pkgs.nginxModules.njs
-        ];
-        extraHttpConfig =
-          { ... }:
-          ''
-            js_import shortener from shortener.js;
-          '';
-        extraMainConfig =
-          { ... }:
-          ''
-            env FOXCAVES_USERNAME;
-            env FOXCAVES_API_KEY;
-          '';
         extraConfig =
-          { securityHeaderConfig, ... }:
+          { securityHeaderConfig, proxyConfig, ... }:
           ''
             location ~ \.cache\. {
               ${securityHeaderConfig}
@@ -65,9 +40,14 @@ in
             }
 
             location = /shorturl {
-              js_content shortener.create;
+              ${proxyConfig}
+              proxy_pass http://${shortenerListen};
             }
           '';
+      }).config
+      (services.make {
+        inherit svcConfig pkgs config;
+        name = "circuitjs-shortener";
       }).config
       {
         sops.secrets.foxcaves-shortener = config.lib.foxDen.sops.mkIfAvailable {
@@ -76,13 +56,20 @@ in
 
         systemd.services.circuitjs = {
           serviceConfig = {
-            EnvironmentFile = config.lib.foxDen.sops.mkIfAvailable config.sops.secrets.foxcaves-shortener.path;
-
             BindReadOnlyPaths = [
               "${pkgs.circuitjs}/share/circuitjs:/web"
-              "${shortener}:/njs/lib/shortener.js"
             ];
           };
+        };
+
+        systemd.services.circuitjs-shortener = {
+          serviceConfig = {
+            ExecStart = "${lib.getExe pkgs.circuitjs-shortener} -listen ${shortenerListen}";
+            EnvironmentFile = config.lib.foxDen.sops.mkIfAvailable config.sops.secrets.foxcaves-shortener.path;
+            DynamicUser = true;
+            Type = "simple";
+          };
+          wantedBy = [ "multi-user.target" ];
         };
       }
     ]

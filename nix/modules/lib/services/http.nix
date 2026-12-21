@@ -792,16 +792,6 @@ in
 
                   ${(inputs.extraHttpConfig or (data: "")) configFuncData}
 
-                  ${
-                    if builtins.elem pkgs.nginxModules.njs modules then
-                      ''
-                        js_path "/njs/lib/";
-                        js_fetch_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
-                      ''
-                    else
-                      ""
-                  }
-
                   server {
                     server_name _;
                     listen 80 default_server;
