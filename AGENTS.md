@@ -20,6 +20,7 @@ Monorepo controlling the FoxDen homelab. Four independent subprojects, all drive
 - `tapemgr/` — tapemgr (Go), the tape library manager on bengalfox: age-encrypted backups onto LTFS tapes, with an inventory of what's on which tape. Its SCSI layer is `tapemgr/internal/goscsi` (a fork of Platina Systems' goscsi, GPLv2+). Packaged into nix as `nix/packages/tapemgr`, with the LTFS it mounts tapes through (and the libfuse 2 LTFS needs) in `nix/packages/tapemgr-ltfs`.
 - `uds-proxy/` — uds-proxy (Go), which offers a Unix socket and forwards to HTTP(S) over pooled connections (OpenSearch uses it). Packaged into nix as `nix/packages/uds-proxy`.
 - `gitbackup/` — gitbackup (Python), which mirrors GitHub repositories (`foxDen.services.gitbackup`). Packaged into nix as `nix/packages/gitbackup` with uv2nix, from its `uv.lock`.
+- `mediashrink/` — mediashrink (Python, stdlib only), which re-encodes films and shows on bengalfox to HEVC where that saves space without a visible loss, and only replaces an original once the new file is proven to have the same audio, subtitles, chapters and dynamic HDR metadata. Packaged into nix as `nix/packages/mediashrink`, run by `foxDen.services.mediashrink`, whose unit is only ever started by hand. See `mediashrink/README.md`.
 - `nvfw-mirror/` — nvfw-mirror (Python), a continuously refreshing mirror of NVIDIA/Mellanox adapter firmware (`foxDen.services.nvfw-mirror`). Packaged into nix as `nix/packages/nvfw-mirror` with uv2nix, from its `uv.lock`.
 - `oauth-jit-radius/` — oauth-jit-radius (Go), the RADIUS server for device logins (switches, UPSes, BMCs): after an OAuth login it hands out short-lived credentials, mapped per device vendor (`pkg/radius/mappers`). `autofill/` is its browser extension (TypeScript), which fills those credentials into the devices' login pages (npm, not built by nix: `npm run build` type-checks it and makes the zip). On `main`, `.forgejo/workflows/radius-autofill.yml` signs a new version on AMO (unlisted; variable `AMO_JWT_ISSUER`, secret `AMO_JWT_SECRET`) and publishes it to the package registry, which the workstations' Firefox installs it from (`profiles/workstation/firefox.nix`) and updates it from (`updates.json`), so a release is a bump of its `package.json` and `updates.json` (`publish.py check` says what goes in). Its credentials page's script is TypeScript too (`web/`), bundled into what the binary embeds. Packaged into nix as `nix/packages/oauth-jit-radius`; runs on islandfox (`islandfox/auth.nix`).
 - `superfan/` — superfan (Go), fan control for Supermicro boards over IPMI from lm-sensors temperatures, plus `ipmilocked`. Packaged into nix as `nix/packages/superfan`; runs on bengalfox and is used by the IPMI setup (`modules/nixos/ipmiconfig.nix`).
@@ -82,6 +83,10 @@ make test       # go vet + go test
 
 # foxIngress, foxMail, tapemgr, backupmgr, uds-proxy, oauth-jit-radius, superfan (run from their directory)
 make test       # go vet + go test (CI also runs golangci-lint)
+
+# mediashrink (run from mediashrink/; needs ffmpeg-full, mkvtoolnix-cli, dovi-tool and hdr10plus_tool)
+./mediashrink.py analyze --min-age-days 0 FILE    # find a file's setting; writes nothing
+python3 -m unittest                               # tests (nix build of the package runs them too)
 
 # nvfw-mirror (run from nvfw-mirror/)
 uv run --frozen pytest

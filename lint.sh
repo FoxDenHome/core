@@ -31,6 +31,7 @@ mypy_projects() {
 	run "mypy dns" sh -c "cd dns && uvx $MYPY --config-file '$root/mypy.ini' ."
 	run "mypy cdn" sh -c "cd cdn && uvx $MYPY --config-file '$root/mypy.ini' ."
 	run "mypy unifi" sh -c "cd unifi && uvx $MYPY --config-file '$root/mypy.ini' ."
+	run "mypy mediashrink" sh -c "cd mediashrink && uvx $MYPY --config-file '$root/mypy.ini' ."
 	run "mypy gitbackup" sh -c "cd gitbackup && uv run --frozen --with ${MYPY/@/==} mypy --config-file '$root/mypy.ini' gitbackup"
 	run "mypy nvfw-mirror" sh -c "cd nvfw-mirror && uv run --frozen --with ${MYPY/@/==} mypy --config-file '$root/mypy.ini' src tests"
 	run "mypy esphome components" sh -c "cd homeassistant/esphome && uvx --with $ESPHOME $MYPY --config-file '$root/mypy.ini' components"
@@ -38,7 +39,7 @@ mypy_projects() {
 
 mypy_scripts() {
 	local scripts=()
-	mapfile -t scripts < <(git ls-files '*.py' | grep -vE '^(dns|cdn|unifi|gitbackup|nvfw-mirror|homeassistant/esphome)/')
+	mapfile -t scripts < <(git ls-files '*.py' | grep -vE '^(dns|cdn|unifi|mediashrink|gitbackup|nvfw-mirror|homeassistant/esphome)/')
 	# Each on its own: scripts don't share a module namespace
 	local f
 	for f in "${scripts[@]}"; do

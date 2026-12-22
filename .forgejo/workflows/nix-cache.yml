@@ -67,6 +67,7 @@ on:
       - 'gitbackup/gitbackup/**'
       - 'gitbackup/pyproject.toml'
       - 'gitbackup/uv.lock'
+      - 'mediashrink/**.py'
       - 'netcmdr/Cargo.lock'
       - 'netcmdr/Cargo.toml'
       - 'netcmdr/crates/**'

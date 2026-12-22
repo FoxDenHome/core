@@ -92,6 +92,17 @@ in
         imageFile = ../../../files/icons/kiwix.svg;
       };
     };
+    mediashrink = {
+      enable = true;
+      # YouTube is left out: it is AV1, VP9 or already small
+      paths = [
+        "/mnt/zhdd/nas/movies"
+        "/mnt/zhdd/nas/shows"
+        "/mnt/zhdd/nas/video/Nebula"
+      ];
+      # Outside /nix/persist and /mnt/zssd, which restic backs up
+      workDir = "/nix/mediashrink";
+    };
     nasweb = {
       host = "nas";
       enable = true;
