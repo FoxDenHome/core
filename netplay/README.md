@@ -19,6 +19,8 @@ binary, `foxden-netplay`, built from the standard library alone:
 | game | path | topology | the port's own server |
 | --- | --- | --- | --- |
 | Bomberman 64 (Fuse64) | `/fuse64` | mesh | `matchbox_server`, `port/tools/signal_server.py` |
+| Steel Reign (FutureTankSR) | `/futuretanksr` | mesh | `port/tools/signal_server.py` |
+| Future Cop: L.A.P.D. (MechaJudgeLA) | `/mechajudgela` | mesh | `port/tools/signal_server.py` |
 | Mega Bomberman (MegaFuse) | `/megafuse` | star | `megafuse-server` (`crates/server`) |
 | Holiday Island (VacationDestination) | `/vacationdestination` | star | `vacationdestination-server` (`crates/server`) |
 
@@ -37,6 +39,7 @@ Each port takes the server's address and appends `/<room>`:
 
 ```sh
 fuse64 --netplay room=ABCDE,server=wss://netplay.doridian.net/fuse64,ice=stun:netplay.doridian.net:3478 ROM
+mechajudgela --netplay host --net-server wss://netplay.doridian.net/mechajudgela --net-ice stun:netplay.doridian.net:3478 DISC
 megafuse ROM --host ROOM --signal wss://netplay.doridian.net/megafuse --stun stun:netplay.doridian.net:3478
 vacationdestination --join=island --signal=wss://netplay.doridian.net/vacationdestination \
   --stun=stun:netplay.doridian.net:3478

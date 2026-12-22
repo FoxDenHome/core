@@ -84,6 +84,8 @@ type Config struct {
 func DefaultGames() map[string]Topology {
 	return map[string]Topology{
 		"fuse64":              Mesh, // Bomberman 64 (Fuse64): matchbox_server's rooms
+		"futuretanksr":        Mesh, // Steel Reign (FutureTankSR): two players
+		"mechajudgela":        Mesh, // Future Cop: L.A.P.D. (MechaJudgeLA): two players
 		"megafuse":            Star, // Mega Bomberman (MegaFuse)
 		"vacationdestination": Star, // Holiday Island (VacationDestination)
 	}
