@@ -15,6 +15,14 @@ on:
       - 'nix/packages/plsrdp/**'
       - 'plsrdp/**'
       - '!plsrdp/**.md'
+  push:
+    branches:
+      - main
+    paths:
+      - '.forgejo/workflows/plsrdp.yml'
+      - 'nix/flake.lock'
+      - 'plsrdp/Cargo.lock'
+  workflow_dispatch:
   schedule:
     - cron: "23 5 * * 1"
 
@@ -24,12 +32,32 @@ jobs:
     runs-on: ${{ vars.MANAGED_RUNNER_TAG || 'ubuntu-26.04' }}
     env:
       # Nix and its substituters come pre-configured in the runner image
-      NIX_CONFIG: access-tokens = github.com=${{ secrets.EXT_GITHUB_TOKEN }}
+      # islandfox's binary cache too: its store has most of what these jobs would otherwise build
+      NIX_CONFIG: |
+        access-tokens = github.com=${{ secrets.EXT_GITHUB_TOKEN }}
+        extra-substituters = http://nix-cache.foxden.network
+        extra-trusted-public-keys = nix-cache.foxden.network-1:d9rS/tOXkE+v/mwq14ZgtGJ/SI4G5Nl51aM3OpeDHFI=
+        connect-timeout = 5
+        fallback = true
+      # Keeps the cached target directory small
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     defaults:
       run:
         working-directory: plsrdp
     steps:
       - uses: https://data.forgejo.org/actions/checkout@v7
+      # Written by the cache job on main
+      - uses: https://data.forgejo.org/actions/cache/restore@v6
+        with:
+          path: |
+            plsrdp/target
+            /usr/local/cargo/registry/index
+            /usr/local/cargo/registry/cache
+          key: cargo-plsrdp-v1-${{ hashFiles('nix/flake.lock') }}-${{ hashFiles('plsrdp/Cargo.lock') }}
+          restore-keys: |
+            cargo-plsrdp-v1-${{ hashFiles('nix/flake.lock') }}-
+            cargo-plsrdp-v1-
       - name: Build the dev shell
         run: nix develop ../nix#plsrdp --command true
       - name: Rust format
@@ -38,13 +66,86 @@ jobs:
         run: nix develop ../nix#plsrdp --command cargo clippy --workspace --all-targets -- -D warnings
       - name: Test
         run: nix develop ../nix#plsrdp --command cargo nextest run --workspace
+
+  package:
+    if: github.event_name == 'pull_request'
+    runs-on: ${{ vars.MANAGED_RUNNER_TAG || 'ubuntu-26.04' }}
+    env:
+      # islandfox's binary cache too: its store has most of what these jobs would otherwise build
+      NIX_CONFIG: |
+        access-tokens = github.com=${{ secrets.EXT_GITHUB_TOKEN }}
+        extra-substituters = http://nix-cache.foxden.network
+        extra-trusted-public-keys = nix-cache.foxden.network-1:d9rS/tOXkE+v/mwq14ZgtGJ/SI4G5Nl51aM3OpeDHFI=
+        connect-timeout = 5
+        fallback = true
+    defaults:
+      run:
+        working-directory: plsrdp
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@v7
       - name: Build
         run: nix build ../nix#plsrdp ../nix#plsrdp.web --no-link
 
+  # PRs can only read caches written on main, and each runner keeps its own, so this
+  # fills both runners' whenever the dependencies change
+  cache:
+    if: github.event_name != 'pull_request' && github.event_name != 'schedule'
+    strategy:
+      fail-fast: false
+      matrix:
+        runner:
+          - ubuntu-26.04-manycore # bengalfox
+          - ubuntu-26.04-fastcore # islandfox
+    runs-on: ${{ matrix.runner }}
+    env:
+      # Nix and its substituters come pre-configured in the runner image
+      # islandfox's binary cache too: its store has most of what these jobs would otherwise build
+      NIX_CONFIG: |
+        access-tokens = github.com=${{ secrets.EXT_GITHUB_TOKEN }}
+        extra-substituters = http://nix-cache.foxden.network
+        extra-trusted-public-keys = nix-cache.foxden.network-1:d9rS/tOXkE+v/mwq14ZgtGJ/SI4G5Nl51aM3OpeDHFI=
+        connect-timeout = 5
+        fallback = true
+      # Keeps the cached target directory small
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+    defaults:
+      run:
+        working-directory: plsrdp
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@v7
+      - id: cache
+        uses: https://data.forgejo.org/actions/cache/restore@v6
+        with:
+          path: |
+            plsrdp/target
+            /usr/local/cargo/registry/index
+            /usr/local/cargo/registry/cache
+          key: cargo-plsrdp-v1-${{ hashFiles('nix/flake.lock') }}-${{ hashFiles('plsrdp/Cargo.lock') }}
+          restore-keys: cargo-plsrdp-v1-${{ hashFiles('nix/flake.lock') }}-
+      - name: Build the dependencies
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: nix develop ../nix#plsrdp --command sh -c 'cargo clippy --workspace --all-targets -- -D warnings && cargo nextest run --workspace'
+      - uses: https://data.forgejo.org/actions/cache/save@v6
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            plsrdp/target
+            /usr/local/cargo/registry/index
+            /usr/local/cargo/registry/cache
+          key: cargo-plsrdp-v1-${{ hashFiles('nix/flake.lock') }}-${{ hashFiles('plsrdp/Cargo.lock') }}
+
   audit:
+    if: github.event_name == 'pull_request' || github.event_name == 'schedule'
     runs-on: ${{ vars.MANAGED_RUNNER_TAG || 'ubuntu-26.04' }}
     env:
-      NIX_CONFIG: access-tokens = github.com=${{ secrets.EXT_GITHUB_TOKEN }}
+      # islandfox's binary cache too: its store has most of what these jobs would otherwise build
+      NIX_CONFIG: |
+        access-tokens = github.com=${{ secrets.EXT_GITHUB_TOKEN }}
+        extra-substituters = http://nix-cache.foxden.network
+        extra-trusted-public-keys = nix-cache.foxden.network-1:d9rS/tOXkE+v/mwq14ZgtGJ/SI4G5Nl51aM3OpeDHFI=
+        connect-timeout = 5
+        fallback = true
     defaults:
       run:
         working-directory: plsrdp
@@ -52,4 +153,5 @@ jobs:
       - uses: https://data.forgejo.org/actions/checkout@v7
       # Known advisories we cannot reach are listed, with reasons, in plsrdp/.cargo/audit.toml.
       - name: cargo audit
-        run: nix develop ../nix#plsrdp --command cargo audit
+        # Not the dev shell: it only reads Cargo.lock
+        run: nix shell --inputs-from ../nix 'nixpkgs#cargo-audit' -c cargo-audit audit

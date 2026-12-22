@@ -19,7 +19,13 @@ jobs:
     runs-on: ${{ vars.MANAGED_RUNNER_TAG || 'ubuntu-26.04' }}
     env:
       # Nix and its substituters come pre-configured in the runner image
-      NIX_CONFIG: access-tokens = github.com=${{ secrets.EXT_GITHUB_TOKEN }}
+      # islandfox's binary cache too: its store has most of what these jobs would otherwise build
+      NIX_CONFIG: |
+        access-tokens = github.com=${{ secrets.EXT_GITHUB_TOKEN }}
+        extra-substituters = http://nix-cache.foxden.network
+        extra-trusted-public-keys = nix-cache.foxden.network-1:d9rS/tOXkE+v/mwq14ZgtGJ/SI4G5Nl51aM3OpeDHFI=
+        connect-timeout = 5
+        fallback = true
       # Warnings fail build and test too, Cargo's own lints included
       CARGO_BUILD_WARNINGS: deny
     defaults:

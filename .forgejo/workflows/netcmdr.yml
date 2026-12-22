@@ -13,20 +13,49 @@ on:
       - 'nix/packages/netcmdr/**'
       - 'netcmdr/**'
       - '!netcmdr/**.md'
+  push:
+    branches:
+      - main
+    paths:
+      - '.forgejo/workflows/netcmdr.yml'
+      - 'nix/flake.lock'
+      - 'netcmdr/Cargo.lock'
+  workflow_dispatch:
 
 jobs:
   netcmdr:
+    if: github.event_name == 'pull_request'
     runs-on: ${{ vars.MANAGED_RUNNER_TAG || 'ubuntu-26.04' }}
     env:
       # Nix and its substituters come pre-configured in the runner image
-      NIX_CONFIG: access-tokens = github.com=${{ secrets.EXT_GITHUB_TOKEN }}
+      # islandfox's binary cache too: its store has most of what these jobs would otherwise build
+      NIX_CONFIG: |
+        access-tokens = github.com=${{ secrets.EXT_GITHUB_TOKEN }}
+        extra-substituters = http://nix-cache.foxden.network
+        extra-trusted-public-keys = nix-cache.foxden.network-1:d9rS/tOXkE+v/mwq14ZgtGJ/SI4G5Nl51aM3OpeDHFI=
+        connect-timeout = 5
+        fallback = true
       # Warnings fail build and test too, Cargo's own lints included
       CARGO_BUILD_WARNINGS: deny
+      # Keeps the cached target directory small
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     defaults:
       run:
         working-directory: netcmdr
     steps:
       - uses: https://data.forgejo.org/actions/checkout@v7
+      # Written by the cache job on main
+      - uses: https://data.forgejo.org/actions/cache/restore@v6
+        with:
+          path: |
+            netcmdr/target
+            /usr/local/cargo/registry/index
+            /usr/local/cargo/registry/cache
+          key: cargo-netcmdr-v1-${{ hashFiles('nix/flake.lock') }}-${{ hashFiles('netcmdr/Cargo.lock') }}
+          restore-keys: |
+            cargo-netcmdr-v1-${{ hashFiles('nix/flake.lock') }}-
+            cargo-netcmdr-v1-
       - name: Build the dev shell
         run: nix develop ../nix#netcmdr --command true
       - name: Rust format
@@ -35,5 +64,73 @@ jobs:
         run: nix develop ../nix#netcmdr --command cargo clippy --workspace --all-targets -- -D warnings
       - name: Test
         run: nix develop ../nix#netcmdr --command cargo test --workspace
+
+  package:
+    if: github.event_name == 'pull_request'
+    runs-on: ${{ vars.MANAGED_RUNNER_TAG || 'ubuntu-26.04' }}
+    env:
+      # islandfox's binary cache too: its store has most of what these jobs would otherwise build
+      NIX_CONFIG: |
+        access-tokens = github.com=${{ secrets.EXT_GITHUB_TOKEN }}
+        extra-substituters = http://nix-cache.foxden.network
+        extra-trusted-public-keys = nix-cache.foxden.network-1:d9rS/tOXkE+v/mwq14ZgtGJ/SI4G5Nl51aM3OpeDHFI=
+        connect-timeout = 5
+        fallback = true
+    defaults:
+      run:
+        working-directory: netcmdr
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@v7
       - name: Build
         run: nix build ../nix#netcmdr --no-link
+
+  # PRs can only read caches written on main, and each runner keeps its own, so this
+  # fills both runners' whenever the dependencies change
+  cache:
+    if: github.event_name != 'pull_request' && github.event_name != 'schedule'
+    strategy:
+      fail-fast: false
+      matrix:
+        runner:
+          - ubuntu-26.04-manycore # bengalfox
+          - ubuntu-26.04-fastcore # islandfox
+    runs-on: ${{ matrix.runner }}
+    env:
+      # Nix and its substituters come pre-configured in the runner image
+      # islandfox's binary cache too: its store has most of what these jobs would otherwise build
+      NIX_CONFIG: |
+        access-tokens = github.com=${{ secrets.EXT_GITHUB_TOKEN }}
+        extra-substituters = http://nix-cache.foxden.network
+        extra-trusted-public-keys = nix-cache.foxden.network-1:d9rS/tOXkE+v/mwq14ZgtGJ/SI4G5Nl51aM3OpeDHFI=
+        connect-timeout = 5
+        fallback = true
+      # Warnings fail build and test too, Cargo's own lints included
+      CARGO_BUILD_WARNINGS: deny
+      # Keeps the cached target directory small
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+    defaults:
+      run:
+        working-directory: netcmdr
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@v7
+      - id: cache
+        uses: https://data.forgejo.org/actions/cache/restore@v6
+        with:
+          path: |
+            netcmdr/target
+            /usr/local/cargo/registry/index
+            /usr/local/cargo/registry/cache
+          key: cargo-netcmdr-v1-${{ hashFiles('nix/flake.lock') }}-${{ hashFiles('netcmdr/Cargo.lock') }}
+          restore-keys: cargo-netcmdr-v1-${{ hashFiles('nix/flake.lock') }}-
+      - name: Build the dependencies
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: nix develop ../nix#netcmdr --command sh -c 'cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace'
+      - uses: https://data.forgejo.org/actions/cache/save@v6
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            netcmdr/target
+            /usr/local/cargo/registry/index
+            /usr/local/cargo/registry/cache
+          key: cargo-netcmdr-v1-${{ hashFiles('nix/flake.lock') }}-${{ hashFiles('netcmdr/Cargo.lock') }}

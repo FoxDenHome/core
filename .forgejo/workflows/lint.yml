@@ -38,9 +38,15 @@ jobs:
     steps:
       - uses: https://data.forgejo.org/actions/checkout@v7
       - name: Lint nix
-        run: |
-          cd ./nix
-          nix run --inputs-from . 'nixpkgs#nixfmt-tree' -- --ci
+        # nixfmt itself, not nixfmt-tree: that is a wrapper built on the spot, which fetches a whole compiler
+        run: git ls-files -z '*.nix' | xargs -0 nix run --inputs-from ./nix 'nixpkgs#nixfmt' -- --check
+      # uv's downloads, environments and the wheels it builds itself (esphome's dependencies)
+      - uses: https://data.forgejo.org/actions/cache@v6
+        with:
+          path: |
+            /home/runner/.cache/uv
+            /home/runner/.local/share/uv/python
+          key: uv-lint-v1-${{ hashFiles('lint.sh', 'gitbackup/uv.lock', 'nvfw-mirror/uv.lock') }}
       # ruff (functions annotated) and mypy --strict over all of our Python
       - name: Lint and type-check python
         run: ./lint.sh python

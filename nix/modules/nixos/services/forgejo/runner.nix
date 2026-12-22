@@ -28,6 +28,7 @@ let
   images = [
     "ubuntu-26.04"
   ];
+  mkImageRef = image: "git.foxden.network/foxden/runner-image:${image}";
 
   # /etc/containers entries are symlinks into /etc/static, which confinement hides,
   # so bind each one from its store path. Follows the nixpkgs layout (*.conf.d etc.).
@@ -105,10 +106,7 @@ let
       fetch_interval = "2s";
       report_interval = "1s";
       labels = builtins.concatLists (
-        map (
-          suffix:
-          map (image: "${image}${suffix}:docker://git.foxden.network/foxden/runner-image:${image}") images
-        ) suffixes
+        map (suffix: map (image: "${image}${suffix}:docker://${mkImageRef image}") images) suffixes
       );
     };
     cache = {
@@ -175,6 +173,11 @@ in
       }).config
       (services.make {
         name = "podman-forgejo-runner-prune";
+        overrideHost = svcConfig.containerHost;
+        inherit svcConfig pkgs config;
+      }).config
+      (services.make {
+        name = "podman-forgejo-runner-pull";
         overrideHost = svcConfig.containerHost;
         inherit svcConfig pkgs config;
       }).config
@@ -264,6 +267,34 @@ in
             OnCalendar = "weekly";
             RandomizedDelaySec = "6h";
             Persistent = true;
+          };
+        };
+
+        # Jobs always pull (force_pull), so without this the first ones after an
+        # image rebuild all wait minutes for the new image.
+        systemd.services.podman-forgejo-runner-pull = lib.mkMerge [
+          podmanServiceBase
+          {
+            after = [ "podman-forgejo-runner.service" ];
+            requires = [ "podman-forgejo-runner.service" ];
+            serviceConfig = {
+              Type = "oneshot";
+              # Through the service's socket, as the runner itself pulls
+              ExecStart = map (
+                image:
+                "${pkgs.podman}/bin/podman --url unix:///var/lib/forgejo-runner/podman.sock pull --quiet ${mkImageRef image}"
+              ) images;
+              Restart = "no";
+              RemainAfterExit = false;
+            };
+          }
+        ];
+
+        systemd.timers.podman-forgejo-runner-pull = {
+          wantedBy = [ "timers.target" ];
+          timerConfig = {
+            OnCalendar = "*:0/15";
+            RandomizedDelaySec = "2min";
           };
         };
 

@@ -70,7 +70,7 @@ jobs:
           key: platformio-v2-${{ matrix.env }}-${{ hashFiles('tinytime/platformio.ini') }}
 
   deploy:
-    needs: build
+    # Not build: this job type-checks and builds everything again itself
     if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-26.04
     defaults:
@@ -85,6 +85,8 @@ jobs:
             /home/runner/cache/platformio/platforms
             /home/runner/cache/platformio/.cache
           key: platformio-v2-p4-${{ hashFiles('tinytime/platformio.ini') }}
+      - name: Type-check the panel's script
+        run: nix shell --inputs-from ../nix 'nixpkgs#typescript' -c tsc -p .
       # Built again rather than passed from the build job, so the image with
       # the OTA password baked in never leaves this job
       - name: Build with the OTA password

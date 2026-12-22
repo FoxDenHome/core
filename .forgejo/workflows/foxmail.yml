@@ -30,6 +30,8 @@ jobs:
         with:
           # Pre-installed in the runner image
           install-mode: none
+          # PRs can't read each other's caches, so it would only be written
+          skip-cache: true
           working-directory: foxmail
       - name: Test
         working-directory: foxmail
