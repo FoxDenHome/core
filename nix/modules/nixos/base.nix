@@ -165,7 +165,6 @@ in
   environment = {
     systemPackages = with pkgs; [
       age
-      bridge-utils
       btop
       cryptsetup
       curl
