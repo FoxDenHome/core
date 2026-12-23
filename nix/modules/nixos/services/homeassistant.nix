@@ -190,7 +190,29 @@ let
       '.data.info = {addon_slug: (.data.info.addon_slug // "esphome"), host: "127.0.0.1", port: $port}' \
       > "$store.foxden"
     mv "$store.foxden" "$store"
+
+    # The marketplace (formerly HACS) still has the integrations it installed
+    # on the HAOS VM on record, at the versions they had there. Nix installs
+    # them now, so it offers updates that are in already, and installing one
+    # would replace the symlink into the store. It won't uninstall what has
+    # config entries, but at startup it forgets installs whose folder
+    # (custom_components/<domain>) is gone, with their update entities. So
+    # send it looking for one that never exists.
+    store=${configDir}/.storage/marketplace.repositories
+    if [ -e "$store" ]; then
+      ${lib.getExe pkgs.jq} \
+        --argjson domains ${lib.escapeShellArg (builtins.toJSON nixDomains)} \
+        '.data |= map_values(
+          if .installed == true and .category == "integration"
+            and (.domain | IN($domains[]))
+          then .domain += "-managed-by-nix" else . end)' \
+        "$store" > "$store.foxden"
+      mv "$store.foxden" "$store"
+    fi
   '';
+
+  # The custom integrations nix links into custom_components/
+  nixDomains = map (c: c.domain) config.services.home-assistant.customComponents;
 
   foxdenPackage = (pkgs.formats.yaml { }).generate "foxden.yaml" {
     # hass_ingress: proxied through HA under /api/ingress/<name>, which it
