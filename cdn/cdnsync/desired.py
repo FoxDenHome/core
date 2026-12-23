@@ -25,6 +25,19 @@ STATIC_DIR = CDN_DIR / "static"
 # Its items are owned by foxden-vpn-portal (VPN provisioning blobs), not here
 VPN_DICTIONARY = "vpn_peers"
 
+BRICKS = "bricks.doridian.net"
+BRICKS_BACKEND: dict[str, Any] = {
+    "address": BRICKS,
+    "port": 443,
+    "use_ssl": True,
+    "ssl_cert_hostname": BRICKS,
+    "ssl_sni_hostname": BRICKS,
+    "override_host": BRICKS,
+    # Every Fastly location asks this one, near icefox, before the backend: a
+    # file fetched once is close to everyone
+    "shield": "yul-montreal-ca",
+}
+
 
 @dataclass
 class Service:
@@ -53,8 +66,10 @@ def load() -> Service:
     return Service(
         name=SERVICE_NAME,
         entities={
-            # Everything is answered in VCL; Fastly wants a backend anyway
-            "backend": {"dummy": {"address": "127.0.0.1", "port": 1}},
+            # The VCL answers everything itself but SuperBrick's game and
+            # sounds. As the only backend this is the one Fastly's own code
+            # picks, through the shield
+            "backend": {"superbrick": BRICKS_BACKEND},
             "vcl": {
                 "foxden_cdn_vcl": {
                     "content": (CDN_DIR / "foxden-cdn.vcl").read_text(),

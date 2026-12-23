@@ -45,16 +45,33 @@ sub vcl_recv {
     error 200;
   }
 
-  # If we ever have a real backend, we need to swap these sections below
+  # SuperBrick's game and sounds, from bricks.doridian.net: the only paths
+  # that go to the backend. Each build has its own, so what's there never
+  # changes
+  if (req.http.host == "cdn.foxden.network" && req.url.path ~ "^/(game|sounds)/") {
+    if (req.method == "FASTLYPURGE") {
+      set req.http.Fastly-Purge-Requires-Auth = "1";
+      return(lookup);
+    }
+    if (req.method != "HEAD" && req.method != "GET") {
+      error 405;
+    }
+    # What's asked for with a query is the same file
+    set req.url = req.url.path;
+    # The backend has them in Brotli, which Fastly would ask it for as gzip.
+    # (From another Fastly location it's been through here already)
+    if (req.http.Fastly-Orig-Accept-Encoding ~ "\bbr\b" || req.http.Accept-Encoding ~ "\bbr\b") {
+      set req.http.Accept-Encoding = "br";
+    } else {
+      unset req.http.Accept-Encoding;
+    }
+    unset req.http.Cookie;
+    unset req.http.Authorization;
+    return(lookup);
+  }
 
   set req.http.resp-body = digest.base64("Not found" + LF);
   error 404;
-
-  # if (req.method != "HEAD" && req.method != "GET" && req.method != "FASTLYPURGE") {
-  #   return(pass);
-  # }
-  # # Image optimization code here if in use
-  # return(lookup);
 }
 
 sub vcl_hash {
@@ -81,7 +98,12 @@ sub vcl_pass {
 
 sub vcl_fetch {
 #FASTLY fetch
-  return(pass);
+  # Kept for as long as the backend says. Anything else (missing, broken) is
+  # asked for again
+  if (beresp.status != 200 || beresp.http.Cache-Control !~ "max-age") {
+    return(pass);
+  }
+  return(deliver);
 }
 
 sub vcl_error {

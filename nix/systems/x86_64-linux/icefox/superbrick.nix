@@ -9,6 +9,7 @@ in
     enable = true;
     host = "bricks";
     registration = false;
+    cdn = "https://cdn.foxden.network";
     # On bengalfox
     ownServers = [ "bricks1.doridian.net:4433" ];
     tls = {

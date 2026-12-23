@@ -16,6 +16,21 @@ let
   reportsDir = "/var/lib/superbrick-reports";
   reportsGroup = "superbrick-reports";
 
+  # Fastly fetches files when they're first asked for. This asks for them all
+  # beforehand, as browsers do, so that no player waits for that
+  warmCdn = pkgs.writeShellApplication {
+    name = "superbrick-warm-cdn";
+    runtimeInputs = [
+      pkgs.curl
+      pkgs.findutils
+    ];
+    text = ''
+      cd ${pkgs.superbrick-web}
+      find -L game sounds -type f \( -name '*.wasm' -o -name '*.ogg' \) -printf '${svcConfig.cdn}/%p\n' |
+        xargs -P 8 -n 1 curl -sSf -o /dev/null --retry 5 --retry-all-errors --retry-delay 30 -H 'Accept-Encoding: br'
+    '';
+  };
+
   args = lib.escapeShellArgs (
     [
       # Passkeys are tied to this host name: changing it locks everyone out
@@ -32,6 +47,10 @@ let
       "--behind-proxy"
     ]
     ++ lib.optional (!svcConfig.registration) "--no-registration"
+    ++ lib.optionals (svcConfig.cdn != null) [
+      "--cdn"
+      svcConfig.cdn
+    ]
     ++ lib.concatMap (server: [
       "--own-server"
       server
@@ -45,6 +64,14 @@ in
 {
   options.foxDen.services.superbrick-master = {
     registration = lib.mkEnableOption "making an account without an invite (superbrick-invite prints one)";
+    cdn = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      description = ''
+        Where browsers get the game's large files instead: it has to have
+        /game/ and /sounds/ from here (cdn/foxden-cdn.vcl).
+      '';
+    };
     ownServers = lib.mkOption {
       type = lib.types.listOf lib.types.str;
       default = [ ];
@@ -110,6 +137,24 @@ in
           wantedBy = [ "multi-user.target" ];
         };
       }
+      (lib.mkIf (svcConfig.cdn != null) {
+        # On each new version, and daily, as Fastly drops what's rarely used
+        systemd.services.superbrick-warm-cdn = {
+          after = [
+            "superbrick-master.service"
+            "nginx.service"
+            "network-online.target"
+          ];
+          wants = [ "network-online.target" ];
+          wantedBy = [ "multi-user.target" ];
+          startAt = "daily";
+          serviceConfig = {
+            Type = "exec";
+            ExecStart = lib.getExe warmCdn;
+            DynamicUser = true;
+          };
+        };
+      })
     ]
   );
 }
