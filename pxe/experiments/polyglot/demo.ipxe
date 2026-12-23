@@ -1,0 +1,8 @@
+#!ipxe
+echo POLYGLOT: iPXE is running, buildarch=${buildarch} platform=${platform}
+dhcp || goto end
+echo POLYGLOT: ip=${ip} next-server=${next-server}
+chain tftp://${next-server}/next-${buildarch}.ipxe ||
+:end
+echo POLYGLOT: end
+sleep 600
