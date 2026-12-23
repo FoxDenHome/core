@@ -19,15 +19,14 @@ concurrency:
   group: radius-autofill
   cancel-in-progress: false
 
-# For the registry token (get-actions-jwt)
+# For the registry token
 enable-openid-connect: true
 
 jobs:
   publish:
     if: ${{ github.ref == 'refs/heads/main' }}
-    runs-on: ${{ vars.MANAGED_RUNNER_TAG || 'ubuntu-26.04' }}
+    runs-on: nix
     env:
-      # Nix and the Nix substituters come pre-configured in the runner image
       NIX_CONFIG: access-tokens = github.com=${{ secrets.EXT_GITHUB_TOKEN }}
     defaults:
       run:
@@ -35,9 +34,13 @@ jobs:
     steps:
       - uses: https://data.forgejo.org/actions/checkout@v7
       - name: Build
-        run: nix shell --inputs-from ../../nix 'nixpkgs#nodejs' -c sh -c 'npm ci && npm run build'
+        run: npm ci && npm run build
       - id: jwt
-        run: get-actions-jwt ${{ vars.PACKAGES_JWT_AUD }}
+        run: |
+          jwt="$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=${{ vars.PACKAGES_JWT_AUD }}" | jq -er .value)"
+          echo "::add-mask::$jwt"
+          echo "jwt=$jwt" >> "$GITHUB_OUTPUT"
       - name: Sign and publish
         env:
           AMO_JWT_ISSUER: ${{ vars.AMO_JWT_ISSUER }}

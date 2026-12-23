@@ -274,6 +274,9 @@ func (p *Pipeline) AddBin(desc string) (*Element, error) {
 		return nil, takeError(cerr, "parse bin")
 	}
 	C.gst_object_ref(C.gpointer(e)) // keep a reference past gst_bin_add's sink
+	// A pipeline still on its way to playing would start the bin along with its
+	// other elements, before it is linked. SyncState unlocks it.
+	C.gst_element_set_locked_state(e, C.TRUE)
 	if C.fc_add(p.e, e) == 0 {
 		C.gst_object_unref(C.gpointer(e))
 		C.gst_object_unref(C.gpointer(e))
@@ -316,6 +319,7 @@ func (e *Element) HasProperty(name string) bool {
 
 // SyncState brings an element added to a playing pipeline to its state.
 func (e *Element) SyncState() error {
+	C.gst_element_set_locked_state(e.e, C.FALSE)
 	if C.gst_element_sync_state_with_parent(e.e) == 0 {
 		return errors.New("element refused to follow the pipeline state")
 	}

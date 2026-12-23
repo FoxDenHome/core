@@ -15,15 +15,10 @@ on:
 
 jobs:
   netplay:
-    runs-on: ${{ vars.MANAGED_RUNNER_TAG || 'ubuntu-26.04' }}
+    runs-on: nix
     steps:
       - name: Check out the repo
         uses: https://data.forgejo.org/actions/checkout@v7
-      - uses: https://data.forgejo.org/actions/setup-go@v7
-        with:
-          go-version-file: netplay/go.mod
-          check-latest: true
-          cache: false
       - name: Test
         working-directory: netplay
         run: |

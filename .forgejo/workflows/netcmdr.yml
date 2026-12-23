@@ -25,16 +25,9 @@ on:
 jobs:
   netcmdr:
     if: github.event_name == 'pull_request'
-    runs-on: ${{ vars.MANAGED_RUNNER_TAG || 'ubuntu-26.04' }}
+    runs-on: nix
     env:
-      # Nix and its substituters come pre-configured in the runner image
-      # islandfox's binary cache too: its store has most of what these jobs would otherwise build
-      NIX_CONFIG: |
-        access-tokens = github.com=${{ secrets.EXT_GITHUB_TOKEN }}
-        extra-substituters = http://nix-cache.foxden.network
-        extra-trusted-public-keys = nix-cache.foxden.network-1:d9rS/tOXkE+v/mwq14ZgtGJ/SI4G5Nl51aM3OpeDHFI=
-        connect-timeout = 5
-        fallback = true
+      NIX_CONFIG: access-tokens = github.com=${{ secrets.EXT_GITHUB_TOKEN }}
       # Warnings fail build and test too, Cargo's own lints included
       CARGO_BUILD_WARNINGS: deny
       # Keeps the cached target directory small
@@ -54,8 +47,8 @@ jobs:
         with:
           path: |
             netcmdr/target
-            /usr/local/cargo/registry/index
-            /usr/local/cargo/registry/cache
+            /root/.cargo/registry/index
+            /root/.cargo/registry/cache
           key: cargo-netcmdr-v1-${{ steps.nixpkgs.outputs.rev }}-${{ hashFiles('netcmdr/Cargo.lock') }}
           restore-keys: |
             cargo-netcmdr-v1-${{ steps.nixpkgs.outputs.rev }}-
@@ -71,15 +64,9 @@ jobs:
 
   package:
     if: github.event_name == 'pull_request'
-    runs-on: ${{ vars.MANAGED_RUNNER_TAG || 'ubuntu-26.04' }}
+    runs-on: nix
     env:
-      # islandfox's binary cache too: its store has most of what these jobs would otherwise build
-      NIX_CONFIG: |
-        access-tokens = github.com=${{ secrets.EXT_GITHUB_TOKEN }}
-        extra-substituters = http://nix-cache.foxden.network
-        extra-trusted-public-keys = nix-cache.foxden.network-1:d9rS/tOXkE+v/mwq14ZgtGJ/SI4G5Nl51aM3OpeDHFI=
-        connect-timeout = 5
-        fallback = true
+      NIX_CONFIG: access-tokens = github.com=${{ secrets.EXT_GITHUB_TOKEN }}
     defaults:
       run:
         working-directory: netcmdr
@@ -96,18 +83,11 @@ jobs:
       fail-fast: false
       matrix:
         runner:
-          - ubuntu-26.04-manycore # bengalfox
-          - ubuntu-26.04-fastcore # islandfox
+          - nix-manycore # bengalfox
+          - nix-fastcore # islandfox
     runs-on: ${{ matrix.runner }}
     env:
-      # Nix and its substituters come pre-configured in the runner image
-      # islandfox's binary cache too: its store has most of what these jobs would otherwise build
-      NIX_CONFIG: |
-        access-tokens = github.com=${{ secrets.EXT_GITHUB_TOKEN }}
-        extra-substituters = http://nix-cache.foxden.network
-        extra-trusted-public-keys = nix-cache.foxden.network-1:d9rS/tOXkE+v/mwq14ZgtGJ/SI4G5Nl51aM3OpeDHFI=
-        connect-timeout = 5
-        fallback = true
+      NIX_CONFIG: access-tokens = github.com=${{ secrets.EXT_GITHUB_TOKEN }}
       # Warnings fail build and test too, Cargo's own lints included
       CARGO_BUILD_WARNINGS: deny
       # Keeps the cached target directory small
@@ -128,8 +108,8 @@ jobs:
         with:
           path: |
             netcmdr/target
-            /usr/local/cargo/registry/index
-            /usr/local/cargo/registry/cache
+            /root/.cargo/registry/index
+            /root/.cargo/registry/cache
           key: cargo-netcmdr-v1-${{ steps.nixpkgs.outputs.rev }}-${{ hashFiles('netcmdr/Cargo.lock') }}
           lookup-only: true
       - uses: https://data.forgejo.org/actions/cache/restore@v6
@@ -137,8 +117,8 @@ jobs:
         with:
           path: |
             netcmdr/target
-            /usr/local/cargo/registry/index
-            /usr/local/cargo/registry/cache
+            /root/.cargo/registry/index
+            /root/.cargo/registry/cache
           key: cargo-netcmdr-v1-${{ steps.nixpkgs.outputs.rev }}-${{ hashFiles('netcmdr/Cargo.lock') }}
           restore-keys: cargo-netcmdr-v1-${{ steps.nixpkgs.outputs.rev }}-
       - name: Build the dependencies
@@ -149,6 +129,6 @@ jobs:
         with:
           path: |
             netcmdr/target
-            /usr/local/cargo/registry/index
-            /usr/local/cargo/registry/cache
+            /root/.cargo/registry/index
+            /root/.cargo/registry/cache
           key: cargo-netcmdr-v1-${{ steps.nixpkgs.outputs.rev }}-${{ hashFiles('netcmdr/Cargo.lock') }}

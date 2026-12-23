@@ -16,23 +16,13 @@ on:
 
 jobs:
   foxmail:
-    runs-on: ${{ vars.MANAGED_RUNNER_TAG || 'ubuntu-26.04' }}
+    runs-on: nix
     steps:
       - name: Check out the repo
         uses: https://data.forgejo.org/actions/checkout@v7
-      - uses: https://data.forgejo.org/actions/setup-go@v7
-        with:
-          go-version-file: foxmail/go.mod
-          check-latest: true
-          cache: false
       - name: golangci-lint
-        uses: https://github.com/golangci/golangci-lint-action@v10.0.0
-        with:
-          # Pre-installed in the runner image
-          install-mode: none
-          # PRs can't read each other's caches, so it would only be written
-          skip-cache: true
-          working-directory: foxmail
+        working-directory: foxmail
+        run: golangci-lint run
       - name: Test
         working-directory: foxmail
         run: make test

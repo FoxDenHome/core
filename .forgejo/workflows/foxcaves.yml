@@ -17,62 +17,38 @@ on:
 
 jobs:
   frontend:
-    runs-on: ${{ vars.MANAGED_RUNNER_TAG || 'ubuntu-26.04' }}
+    runs-on: nix
     defaults:
       run:
         working-directory: foxcaves/frontend
     steps:
       - uses: https://data.forgejo.org/actions/checkout@v7
-      - uses: https://data.forgejo.org/actions/setup-node@v7
-        with:
-          node-version: lts/*
-          cache: npm
-          cache-dependency-path: foxcaves/frontend/package-lock.json
-          token: ${{ secrets.EXT_GITHUB_TOKEN }}
       - run: npm ci
       - run: npm run lint
 
   backend:
-    runs-on: ${{ vars.MANAGED_RUNNER_TAG || 'ubuntu-26.04' }}
+    runs-on: nix
+    env:
+      NIX_CONFIG: access-tokens = github.com=${{ secrets.EXT_GITHUB_TOKEN }}
     defaults:
       run:
         working-directory: foxcaves/backend
     steps:
       - uses: https://data.forgejo.org/actions/checkout@v7
       - name: luacheck
-        uses: https://github.com/nebularg/actions-luacheck@v1.1.2
-        with:
-          path: foxcaves/backend
-          annotate: error
-      - uses: https://data.forgejo.org/actions/setup-node@v7
-        with:
-          node-version: lts/*
-          cache: npm
-          cache-dependency-path: foxcaves/backend/package-lock.json
-          token: ${{ secrets.EXT_GITHUB_TOKEN }}
+        run: nix shell --inputs-from ../../nix 'nixpkgs#luajitPackages.luacheck' -c luacheck .
       - run: npm ci
       - run: npm run lint:prettier
 
   test:
-    runs-on: ${{ vars.MANAGED_RUNNER_TAG || 'ubuntu-26.04' }}
+    runs-on: nix
     env:
-      # Nix and its substituters come pre-configured in the runner image
-      # islandfox's binary cache too: its store has most of what these jobs would otherwise build
-      NIX_CONFIG: |
-        access-tokens = github.com=${{ secrets.EXT_GITHUB_TOKEN }}
-        extra-substituters = http://nix-cache.foxden.network
-        extra-trusted-public-keys = nix-cache.foxden.network-1:d9rS/tOXkE+v/mwq14ZgtGJ/SI4G5Nl51aM3OpeDHFI=
-        connect-timeout = 5
-        fallback = true
+      NIX_CONFIG: access-tokens = github.com=${{ secrets.EXT_GITHUB_TOKEN }}
     defaults:
       run:
         working-directory: foxcaves
     steps:
       - uses: https://data.forgejo.org/actions/checkout@v7
-      - uses: https://data.forgejo.org/actions/setup-node@v7
-        with:
-          node-version: lts/*
-          token: ${{ secrets.EXT_GITHUB_TOKEN }}
       - name: Build
         run: |
           set -exuo pipefail
@@ -80,10 +56,15 @@ jobs:
           nix build ../nix#foxcaves.dev
           nix build ../nix#foxcaves.dev.stack --out-link result-stack
       - name: Add to hostsfile
-        run: sudo bash -c "echo '127.0.0.1 app.foxcaves cdn.foxcaves' >> /etc/hosts"
+        run: echo '127.0.0.1 app.foxcaves cdn.foxcaves' >> /etc/hosts
       - name: Start the stack
         run: |
-          nohup ./result-stack/bin/foxcaves-stack > stack.log 2>&1 &
+          # Not as root (which jobs run as): foxCaves then wants to switch users itself
+          echo 'foxcaves:x:1000:1000::/tmp:/bin/sh' >> /etc/passwd
+          echo 'foxcaves:x:1000:' >> /etc/group
+          install -d -o foxcaves -g foxcaves data
+          nohup setpriv --reuid=foxcaves --regid=foxcaves --clear-groups \
+            ./result-stack/bin/foxcaves-stack > stack.log 2>&1 &
           echo "$!" > stack.pid
       - name: Run some basic tests
         run: |
@@ -99,7 +80,7 @@ jobs:
           [ "$($HTTP_GET http://app.foxcaves:8080/api/v1/system/info | jq -r .release)" == "$GIT_REVISION" ]
       - name: Prepare tests
         working-directory: foxcaves/frontend
-        run: npm ci && npx playwright install chromium --with-deps
+        run: npm ci && npx playwright install chromium
       - name: Run tests
         working-directory: foxcaves/frontend
         run: |

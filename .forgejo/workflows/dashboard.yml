@@ -16,18 +16,12 @@ on:
 
 jobs:
   dashboard:
-    runs-on: ${{ vars.MANAGED_RUNNER_TAG || 'ubuntu-26.04' }}
+    runs-on: nix
     env:
-      # Nix and the Nix substituters come pre-configured in the runner image
       NIX_CONFIG: access-tokens = github.com=${{ secrets.EXT_GITHUB_TOKEN }}
     steps:
       - name: Check out the repo
         uses: https://data.forgejo.org/actions/checkout@v7
-      - uses: https://data.forgejo.org/actions/setup-go@v7
-        with:
-          go-version-file: dashboard/go.mod
-          check-latest: true
-          cache: false
       - name: Test
         working-directory: dashboard
         # The UI (web/) is type-checked and bundled with the nix flake's tsc and esbuild, as the nix build does

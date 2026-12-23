@@ -1,6 +1,6 @@
-# Tries out the runners' `nix` label (nix/modules/nixos/services/forgejo/runner.nix):
-# job containers without a store of their own, on the host's. Started by hand
-# until other workflows move to it.
+# Tests the runners' `nix` label (nix/modules/nixos/services/forgejo/runner.nix):
+# job containers without a store of their own, on the host's. Started by hand,
+# to check both hosts after a change to the runners or their image.
 name: Nix runner
 
 on:

@@ -29,15 +29,14 @@ env:
   # (PlatformIO's and ESP-IDF's Python venvs) is not: venvs point at the
   # interpreter uvx installed outside the cache, and a restored ESP-IDF venv
   # failed with "No module named idf_component_manager.prepare_components".
-  PLATFORMIO_CORE_DIR: /home/runner/cache/platformio
-  # Nix and the Nix substituters come pre-configured in the runner image: the
-  # flake's tsc type-checks the panel's script (src/panel.ts) and its esbuild
+  PLATFORMIO_CORE_DIR: /root/cache/platformio
+  # The flake's tsc type-checks the panel's script (src/panel.ts) and its esbuild
   # builds it into the firmware
   NIX_CONFIG: access-tokens = github.com=${{ secrets.EXT_GITHUB_TOKEN }}
 
 jobs:
   build:
-    runs-on: ubuntu-26.04
+    runs-on: nix
     strategy:
       fail-fast: false
       matrix:
@@ -51,28 +50,27 @@ jobs:
         uses: https://data.forgejo.org/actions/cache/restore@v6
         with:
           path: |
-            /home/runner/cache/platformio/packages
-            /home/runner/cache/platformio/platforms
-            /home/runner/cache/platformio/.cache
+            /root/cache/platformio/packages
+            /root/cache/platformio/platforms
+            /root/cache/platformio/.cache
           key: platformio-v2-${{ matrix.env }}-${{ hashFiles('tinytime/platformio.ini') }}
       - name: Type-check the panel's script
         run: nix shell --inputs-from ../nix 'nixpkgs#typescript' -c tsc -p .
       - name: Build
-        # uv comes pre-installed in the runner image
         run: nix shell --inputs-from ../nix 'nixpkgs#esbuild' -c uvx --from "platformio==$PLATFORMIO_VERSION" pio run -e ${{ matrix.env }}
       - uses: https://data.forgejo.org/actions/cache/save@v6
         if: steps.cache.outputs.cache-hit != 'true'
         with:
           path: |
-            /home/runner/cache/platformio/packages
-            /home/runner/cache/platformio/platforms
-            /home/runner/cache/platformio/.cache
+            /root/cache/platformio/packages
+            /root/cache/platformio/platforms
+            /root/cache/platformio/.cache
           key: platformio-v2-${{ matrix.env }}-${{ hashFiles('tinytime/platformio.ini') }}
 
   deploy:
     # Not build: this job type-checks and builds everything again itself
     if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
-    runs-on: ubuntu-26.04
+    runs-on: nix
     defaults:
       run:
         working-directory: tinytime
@@ -81,9 +79,9 @@ jobs:
       - uses: https://data.forgejo.org/actions/cache/restore@v6
         with:
           path: |
-            /home/runner/cache/platformio/packages
-            /home/runner/cache/platformio/platforms
-            /home/runner/cache/platformio/.cache
+            /root/cache/platformio/packages
+            /root/cache/platformio/platforms
+            /root/cache/platformio/.cache
           key: platformio-v2-p4-${{ hashFiles('tinytime/platformio.ini') }}
       - name: Type-check the panel's script
         run: nix shell --inputs-from ../nix 'nixpkgs#typescript' -c tsc -p .

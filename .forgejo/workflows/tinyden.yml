@@ -28,15 +28,14 @@ env:
   PLATFORMIO_VERSION: 6.2.0
   # Its packages, platforms and download cache are cached between runs (see
   # tinytime.yml for why penv is not).
-  PLATFORMIO_CORE_DIR: /home/runner/cache/platformio
-  # Nix and the Nix substituters come pre-configured in the runner image: the
-  # flake's tsc type-checks the web UI's script (src/web/app.ts) and its
+  PLATFORMIO_CORE_DIR: /root/cache/platformio
+  # The flake's tsc type-checks the web UI's script (src/web/app.ts) and its
   # esbuild builds it into the firmware (tools/build_web.py)
   NIX_CONFIG: access-tokens = github.com=${{ secrets.EXT_GITHUB_TOKEN }}
 
 jobs:
   build:
-    runs-on: ubuntu-26.04
+    runs-on: nix
     strategy:
       fail-fast: false
       matrix:
@@ -50,29 +49,28 @@ jobs:
         uses: https://data.forgejo.org/actions/cache/restore@v6
         with:
           path: |
-            /home/runner/cache/platformio/packages
-            /home/runner/cache/platformio/platforms
-            /home/runner/cache/platformio/.cache
+            /root/cache/platformio/packages
+            /root/cache/platformio/platforms
+            /root/cache/platformio/.cache
           key: platformio-tinyden-v1-${{ matrix.env }}-${{ hashFiles('tinyden/platformio.ini') }}
       - name: Type-check the web UI's script
         run: nix shell --inputs-from ../nix 'nixpkgs#typescript' -c tsc -p .
       - name: Build
-        # uv comes pre-installed in the runner image
         run: nix shell --inputs-from ../nix 'nixpkgs#esbuild' -c uvx --from "platformio==$PLATFORMIO_VERSION" pio run -e ${{ matrix.env }}
       - uses: https://data.forgejo.org/actions/cache/save@v6
         if: steps.cache.outputs.cache-hit != 'true'
         with:
           path: |
-            /home/runner/cache/platformio/packages
-            /home/runner/cache/platformio/platforms
-            /home/runner/cache/platformio/.cache
+            /root/cache/platformio/packages
+            /root/cache/platformio/platforms
+            /root/cache/platformio/.cache
           key: platformio-tinyden-v1-${{ matrix.env }}-${{ hashFiles('tinyden/platformio.ini') }}
 
   deploy:
     # Not build: this job type-checks and builds everything again itself
     needs: linux
     if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
-    runs-on: ubuntu-26.04
+    runs-on: nix
     defaults:
       run:
         working-directory: tinyden
@@ -81,9 +79,9 @@ jobs:
       - uses: https://data.forgejo.org/actions/cache/restore@v6
         with:
           path: |
-            /home/runner/cache/platformio/packages
-            /home/runner/cache/platformio/platforms
-            /home/runner/cache/platformio/.cache
+            /root/cache/platformio/packages
+            /root/cache/platformio/platforms
+            /root/cache/platformio/.cache
           key: platformio-tinyden-v1-p4-${{ hashFiles('tinyden/platformio.ini') }}
       - name: Type-check the web UI's script
         run: nix shell --inputs-from ../nix 'nixpkgs#typescript' -c tsc -p .
@@ -101,7 +99,7 @@ jobs:
         run: python3 tools/ota.py "$TARGET" .pio/build/p4/firmware.bin --timeout 300
 
   linux:
-    runs-on: ubuntu-26.04
+    runs-on: nix
     defaults:
       run:
         working-directory: tinyden
@@ -117,7 +115,6 @@ jobs:
           for seed in 1 2 3 4 5 6 7 8; do build/denfs-test "$seed" 10 > /dev/null; done
       - name: SFTP end to end
         run: |
-          command -v sftp || (sudo apt-get update && sudo apt-get install -y openssh-client)
           bin="$PWD/build"
           cd "$(mktemp -d)"
           truncate -s 256M a.img b.img

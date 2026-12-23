@@ -16,15 +16,16 @@ let
 
   hashOf = key: lib.trim (builtins.readFile ./hashes/${key}.txt);
 
+  # Not bumped by Renovate: it has to be exactly what hass_dyson's manifest.json
+  # pins, so it moves by hand when a hass_dyson bump fails to build.
   libdyson-rest = py.buildPythonPackage rec {
     pname = "libdyson-rest";
-    # renovate: datasource=pypi depName=libdyson-rest
-    version = "0.18.0";
+    version = "0.17.2";
     pyproject = true;
     src = py.fetchPypi {
       pname = "libdyson_rest";
       inherit version;
-      hash = hashOf "libdyson-rest";
+      hash = "sha256-/chxl2UbEn14GQZD1Ebtpji3CfkuEDnpbDBwxShXcKc=";
     };
     build-system = [ py.setuptools ];
     dependencies = with py; [
@@ -213,7 +214,6 @@ lib.recurseIntoAttrs components
 // {
   # What Renovate's hash regeneration builds, by the key of hashes/<key>.txt
   srcs = {
-    libdyson-rest = libdyson-rest.src;
     quiteyellow-smartthings-local = smartthings-local.src;
     mbillow-localthings = components.localthings.src;
     snuggert-hass-vacuula = components.vacuula.src;

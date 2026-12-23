@@ -135,7 +135,7 @@ concurrency:
 
 jobs:
   wait:
-    runs-on: ubuntu-26.04
+    runs-on: nix
     timeout-minutes: 180
     steps:
       - name: Find the cached toplevels

@@ -38,20 +38,14 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  # Nix and the Nix substituters come pre-configured in the runner image
   NIX_CONFIG: access-tokens = github.com=${{ secrets.EXT_GITHUB_TOKEN }}
 
 jobs:
   test:
     if: ${{ github.event_name == 'pull_request' }}
-    runs-on: ${{ vars.MANAGED_RUNNER_TAG || 'ubuntu-26.04' }}
+    runs-on: nix
     steps:
       - uses: https://data.forgejo.org/actions/checkout@v7
-      - uses: https://data.forgejo.org/actions/setup-go@v7
-        with:
-          go-version-file: pxe/go.mod
-          check-latest: true
-          cache: false
       - name: Test the server
         working-directory: pxe
         run: make test
@@ -61,7 +55,7 @@ jobs:
 
   deploy:
     if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
-    runs-on: ubuntu-26.04
+    runs-on: nix
     steps:
       - uses: https://data.forgejo.org/actions/checkout@v7
       - name: Set up SSH to the UniFi console and the signing key

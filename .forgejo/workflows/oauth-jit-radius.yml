@@ -14,33 +14,22 @@ on:
 
 jobs:
   oauth-jit-radius:
-    runs-on: ${{ vars.MANAGED_RUNNER_TAG || 'ubuntu-26.04' }}
+    runs-on: nix
     env:
-      # Nix and the Nix substituters come pre-configured in the runner image
       NIX_CONFIG: access-tokens = github.com=${{ secrets.EXT_GITHUB_TOKEN }}
     steps:
       - name: Check out the repo
         uses: https://data.forgejo.org/actions/checkout@v7
-      - uses: https://data.forgejo.org/actions/setup-go@v7
-        with:
-          go-version-file: oauth-jit-radius/go.mod
-          check-latest: true
-          cache: false
       - name: golangci-lint
-        uses: https://github.com/golangci/golangci-lint-action@v10.0.0
-        with:
-          # Pre-installed in the runner image
-          install-mode: none
-          # PRs can't read each other's caches, so it would only be written
-          skip-cache: true
-          working-directory: oauth-jit-radius
+        working-directory: oauth-jit-radius
+        run: golangci-lint run
       - name: Test
         working-directory: oauth-jit-radius
         # The credentials page's script (web/) is type-checked and bundled with the nix flake's tsc and esbuild, as the nix build does
         run: nix shell --inputs-from ../nix 'nixpkgs#typescript' 'nixpkgs#esbuild' -c make test
       - name: Type-check the autofill extension
         working-directory: oauth-jit-radius/autofill
-        run: nix shell --inputs-from ../../nix 'nixpkgs#nodejs' -c sh -c 'npm ci && npm run check'
+        run: npm ci && npm run check
       - name: Check the autofill extension's update manifest
         working-directory: oauth-jit-radius/autofill
         # updates.json and the manifest's update_url must match package.json's version (radius-autofill.yml publishes it)

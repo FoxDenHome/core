@@ -26,16 +26,9 @@ on:
 jobs:
   foxcast:
     if: github.event_name == 'pull_request'
-    runs-on: ${{ vars.MANAGED_RUNNER_TAG || 'ubuntu-26.04' }}
+    runs-on: nix
     env:
-      # Nix and its substituters come pre-configured in the runner image
-      # islandfox's binary cache too: its store has most of what these jobs would otherwise build
-      NIX_CONFIG: |
-        access-tokens = github.com=${{ secrets.EXT_GITHUB_TOKEN }}
-        extra-substituters = http://nix-cache.foxden.network
-        extra-trusted-public-keys = nix-cache.foxden.network-1:d9rS/tOXkE+v/mwq14ZgtGJ/SI4G5Nl51aM3OpeDHFI=
-        connect-timeout = 5
-        fallback = true
+      NIX_CONFIG: access-tokens = github.com=${{ secrets.EXT_GITHUB_TOKEN }}
     defaults:
       run:
         working-directory: foxcast
@@ -49,9 +42,9 @@ jobs:
       - uses: https://data.forgejo.org/actions/cache/restore@v6
         with:
           path: |
-            /home/runner/.cache/go-build
-            /home/runner/.cache/golangci-lint
-            /home/runner/go/pkg/mod
+            /root/.cache/go-build
+            /root/.cache/golangci-lint
+            /root/go/pkg/mod
           key: go-foxcast-v1-${{ steps.nixpkgs.outputs.rev }}-${{ hashFiles('foxcast/go.sum') }}
           restore-keys: |
             go-foxcast-v1-${{ steps.nixpkgs.outputs.rev }}-
@@ -67,15 +60,9 @@ jobs:
 
   package:
     if: github.event_name == 'pull_request'
-    runs-on: ${{ vars.MANAGED_RUNNER_TAG || 'ubuntu-26.04' }}
+    runs-on: nix
     env:
-      # islandfox's binary cache too: its store has most of what these jobs would otherwise build
-      NIX_CONFIG: |
-        access-tokens = github.com=${{ secrets.EXT_GITHUB_TOKEN }}
-        extra-substituters = http://nix-cache.foxden.network
-        extra-trusted-public-keys = nix-cache.foxden.network-1:d9rS/tOXkE+v/mwq14ZgtGJ/SI4G5Nl51aM3OpeDHFI=
-        connect-timeout = 5
-        fallback = true
+      NIX_CONFIG: access-tokens = github.com=${{ secrets.EXT_GITHUB_TOKEN }}
     defaults:
       run:
         working-directory: foxcast
@@ -92,18 +79,11 @@ jobs:
       fail-fast: false
       matrix:
         runner:
-          - ubuntu-26.04-manycore # bengalfox
-          - ubuntu-26.04-fastcore # islandfox
+          - nix-manycore # bengalfox
+          - nix-fastcore # islandfox
     runs-on: ${{ matrix.runner }}
     env:
-      # Nix and its substituters come pre-configured in the runner image
-      # islandfox's binary cache too: its store has most of what these jobs would otherwise build
-      NIX_CONFIG: |
-        access-tokens = github.com=${{ secrets.EXT_GITHUB_TOKEN }}
-        extra-substituters = http://nix-cache.foxden.network
-        extra-trusted-public-keys = nix-cache.foxden.network-1:d9rS/tOXkE+v/mwq14ZgtGJ/SI4G5Nl51aM3OpeDHFI=
-        connect-timeout = 5
-        fallback = true
+      NIX_CONFIG: access-tokens = github.com=${{ secrets.EXT_GITHUB_TOKEN }}
     defaults:
       run:
         working-directory: foxcast
@@ -118,18 +98,18 @@ jobs:
         uses: https://data.forgejo.org/actions/cache/restore@v6
         with:
           path: |
-            /home/runner/.cache/go-build
-            /home/runner/.cache/golangci-lint
-            /home/runner/go/pkg/mod
+            /root/.cache/go-build
+            /root/.cache/golangci-lint
+            /root/go/pkg/mod
           key: go-foxcast-v1-${{ steps.nixpkgs.outputs.rev }}-${{ hashFiles('foxcast/go.sum') }}
           lookup-only: true
       - uses: https://data.forgejo.org/actions/cache/restore@v6
         if: steps.cache.outputs.cache-hit != 'true'
         with:
           path: |
-            /home/runner/.cache/go-build
-            /home/runner/.cache/golangci-lint
-            /home/runner/go/pkg/mod
+            /root/.cache/go-build
+            /root/.cache/golangci-lint
+            /root/go/pkg/mod
           key: go-foxcast-v1-${{ steps.nixpkgs.outputs.rev }}-${{ hashFiles('foxcast/go.sum') }}
           restore-keys: go-foxcast-v1-${{ steps.nixpkgs.outputs.rev }}-
       - name: Build the dependencies
@@ -139,7 +119,7 @@ jobs:
         if: steps.cache.outputs.cache-hit != 'true'
         with:
           path: |
-            /home/runner/.cache/go-build
-            /home/runner/.cache/golangci-lint
-            /home/runner/go/pkg/mod
+            /root/.cache/go-build
+            /root/.cache/golangci-lint
+            /root/go/pkg/mod
           key: go-foxcast-v1-${{ steps.nixpkgs.outputs.rev }}-${{ hashFiles('foxcast/go.sum') }}

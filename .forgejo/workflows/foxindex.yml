@@ -16,16 +16,9 @@ on:
 
 jobs:
   foxindex:
-    runs-on: ${{ vars.MANAGED_RUNNER_TAG || 'ubuntu-26.04' }}
+    runs-on: nix
     env:
-      # Nix and its substituters come pre-configured in the runner image
-      # islandfox's binary cache too: its store has most of what these jobs would otherwise build
-      NIX_CONFIG: |
-        access-tokens = github.com=${{ secrets.EXT_GITHUB_TOKEN }}
-        extra-substituters = http://nix-cache.foxden.network
-        extra-trusted-public-keys = nix-cache.foxden.network-1:d9rS/tOXkE+v/mwq14ZgtGJ/SI4G5Nl51aM3OpeDHFI=
-        connect-timeout = 5
-        fallback = true
+      NIX_CONFIG: access-tokens = github.com=${{ secrets.EXT_GITHUB_TOKEN }}
       # Warnings fail build and test too, Cargo's own lints included
       CARGO_BUILD_WARNINGS: deny
     defaults:
@@ -39,6 +32,10 @@ jobs:
         run: nix develop ../nix#foxindex --command cargo fmt --all --check
       - name: Clippy
         run: nix develop ../nix#foxindex --command cargo clippy --workspace --all-targets -- -D warnings
+      - name: Add the default user of nginx, which the job image lacks
+        run: |
+          echo 'nobody:x:65534:65534:nobody:/var/empty:/bin/false' >> /etc/passwd
+          echo 'nogroup:x:65534:' >> /etc/group
       - name: Test (with nginx)
         run: nix develop ../nix#foxindex --command cargo test --workspace
       - name: Build nginx with it, and test that
