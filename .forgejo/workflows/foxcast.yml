@@ -41,6 +41,10 @@ jobs:
         working-directory: foxcast
     steps:
       - uses: https://data.forgejo.org/actions/checkout@v7
+      # All of flake.lock that the dev shell depends on, so other inputs' updates keep the cache
+      - id: nixpkgs
+        working-directory: .
+        run: echo "rev=$(jq -er '.nodes[.nodes.root.inputs.nixpkgs].locked.rev' nix/flake.lock)" >> "$GITHUB_OUTPUT"
       # Written by the cache job on main
       - uses: https://data.forgejo.org/actions/cache/restore@v6
         with:
@@ -48,9 +52,9 @@ jobs:
             /home/runner/.cache/go-build
             /home/runner/.cache/golangci-lint
             /home/runner/go/pkg/mod
-          key: go-foxcast-v1-${{ hashFiles('nix/flake.lock') }}-${{ hashFiles('foxcast/go.sum') }}
+          key: go-foxcast-v1-${{ steps.nixpkgs.outputs.rev }}-${{ hashFiles('foxcast/go.sum') }}
           restore-keys: |
-            go-foxcast-v1-${{ hashFiles('nix/flake.lock') }}-
+            go-foxcast-v1-${{ steps.nixpkgs.outputs.rev }}-
             go-foxcast-v1-
       - name: Build the dev shell
         run: nix develop ../nix#foxcast --command true
@@ -105,6 +109,11 @@ jobs:
         working-directory: foxcast
     steps:
       - uses: https://data.forgejo.org/actions/checkout@v7
+      # All of flake.lock that the dev shell depends on, so other inputs' updates keep the cache
+      - id: nixpkgs
+        working-directory: .
+        run: echo "rev=$(jq -er '.nodes[.nodes.root.inputs.nixpkgs].locked.rev' nix/flake.lock)" >> "$GITHUB_OUTPUT"
+      # Only looks whether there is anything to do, without downloading it
       - id: cache
         uses: https://data.forgejo.org/actions/cache/restore@v6
         with:
@@ -112,8 +121,17 @@ jobs:
             /home/runner/.cache/go-build
             /home/runner/.cache/golangci-lint
             /home/runner/go/pkg/mod
-          key: go-foxcast-v1-${{ hashFiles('nix/flake.lock') }}-${{ hashFiles('foxcast/go.sum') }}
-          restore-keys: go-foxcast-v1-${{ hashFiles('nix/flake.lock') }}-
+          key: go-foxcast-v1-${{ steps.nixpkgs.outputs.rev }}-${{ hashFiles('foxcast/go.sum') }}
+          lookup-only: true
+      - uses: https://data.forgejo.org/actions/cache/restore@v6
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            /home/runner/.cache/go-build
+            /home/runner/.cache/golangci-lint
+            /home/runner/go/pkg/mod
+          key: go-foxcast-v1-${{ steps.nixpkgs.outputs.rev }}-${{ hashFiles('foxcast/go.sum') }}
+          restore-keys: go-foxcast-v1-${{ steps.nixpkgs.outputs.rev }}-
       - name: Build the dependencies
         if: steps.cache.outputs.cache-hit != 'true'
         run: nix develop ../nix#foxcast --command sh -c 'golangci-lint run ./... && go build ./... && go test ./...'
@@ -124,4 +142,4 @@ jobs:
             /home/runner/.cache/go-build
             /home/runner/.cache/golangci-lint
             /home/runner/go/pkg/mod
-          key: go-foxcast-v1-${{ hashFiles('nix/flake.lock') }}-${{ hashFiles('foxcast/go.sum') }}
+          key: go-foxcast-v1-${{ steps.nixpkgs.outputs.rev }}-${{ hashFiles('foxcast/go.sum') }}

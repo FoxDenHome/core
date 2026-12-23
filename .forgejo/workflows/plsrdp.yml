@@ -47,6 +47,10 @@ jobs:
         working-directory: plsrdp
     steps:
       - uses: https://data.forgejo.org/actions/checkout@v7
+      # All of flake.lock that the dev shell depends on, so other inputs' updates keep the cache
+      - id: nixpkgs
+        working-directory: .
+        run: echo "rev=$(jq -er '.nodes[.nodes.root.inputs.nixpkgs].locked.rev' nix/flake.lock)" >> "$GITHUB_OUTPUT"
       # Written by the cache job on main
       - uses: https://data.forgejo.org/actions/cache/restore@v6
         with:
@@ -54,9 +58,9 @@ jobs:
             plsrdp/target
             /usr/local/cargo/registry/index
             /usr/local/cargo/registry/cache
-          key: cargo-plsrdp-v1-${{ hashFiles('nix/flake.lock') }}-${{ hashFiles('plsrdp/Cargo.lock') }}
+          key: cargo-plsrdp-v1-${{ steps.nixpkgs.outputs.rev }}-${{ hashFiles('plsrdp/Cargo.lock') }}
           restore-keys: |
-            cargo-plsrdp-v1-${{ hashFiles('nix/flake.lock') }}-
+            cargo-plsrdp-v1-${{ steps.nixpkgs.outputs.rev }}-
             cargo-plsrdp-v1-
       - name: Build the dev shell
         run: nix develop ../nix#plsrdp --command true
@@ -114,6 +118,11 @@ jobs:
         working-directory: plsrdp
     steps:
       - uses: https://data.forgejo.org/actions/checkout@v7
+      # All of flake.lock that the dev shell depends on, so other inputs' updates keep the cache
+      - id: nixpkgs
+        working-directory: .
+        run: echo "rev=$(jq -er '.nodes[.nodes.root.inputs.nixpkgs].locked.rev' nix/flake.lock)" >> "$GITHUB_OUTPUT"
+      # Only looks whether there is anything to do, without downloading it
       - id: cache
         uses: https://data.forgejo.org/actions/cache/restore@v6
         with:
@@ -121,8 +130,17 @@ jobs:
             plsrdp/target
             /usr/local/cargo/registry/index
             /usr/local/cargo/registry/cache
-          key: cargo-plsrdp-v1-${{ hashFiles('nix/flake.lock') }}-${{ hashFiles('plsrdp/Cargo.lock') }}
-          restore-keys: cargo-plsrdp-v1-${{ hashFiles('nix/flake.lock') }}-
+          key: cargo-plsrdp-v1-${{ steps.nixpkgs.outputs.rev }}-${{ hashFiles('plsrdp/Cargo.lock') }}
+          lookup-only: true
+      - uses: https://data.forgejo.org/actions/cache/restore@v6
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            plsrdp/target
+            /usr/local/cargo/registry/index
+            /usr/local/cargo/registry/cache
+          key: cargo-plsrdp-v1-${{ steps.nixpkgs.outputs.rev }}-${{ hashFiles('plsrdp/Cargo.lock') }}
+          restore-keys: cargo-plsrdp-v1-${{ steps.nixpkgs.outputs.rev }}-
       - name: Build the dependencies
         if: steps.cache.outputs.cache-hit != 'true'
         run: nix develop ../nix#plsrdp --command sh -c 'cargo clippy --workspace --all-targets -- -D warnings && cargo nextest run --workspace'
@@ -133,7 +151,7 @@ jobs:
             plsrdp/target
             /usr/local/cargo/registry/index
             /usr/local/cargo/registry/cache
-          key: cargo-plsrdp-v1-${{ hashFiles('nix/flake.lock') }}-${{ hashFiles('plsrdp/Cargo.lock') }}
+          key: cargo-plsrdp-v1-${{ steps.nixpkgs.outputs.rev }}-${{ hashFiles('plsrdp/Cargo.lock') }}
 
   audit:
     if: github.event_name == 'pull_request' || github.event_name == 'schedule'
