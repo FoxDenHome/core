@@ -8,8 +8,15 @@
 let
   svcConfig = config.foxDen.services.ups;
 
-  cmdScript = ''
-    echo "$@" >> /tmp/nut-cmdscript.log
+  # Run by upssched as nutmon, with the name of the event or timer.
+  # upsmon (its root half) runs SHUTDOWNCMD once told to force a shutdown.
+  cmdScript = pkgs.writeShellScript "ups-cmdscript.sh" ''
+    echo "UPS event: $1"
+    case "$1" in
+      shutdown)
+        exec ${config.power.ups.package}/bin/upsmon -c fsd
+        ;;
+    esac
   '';
 in
 {
@@ -18,13 +25,17 @@ in
     secondsOnBattery = lib.mkOption {
       type = lib.types.ints.unsigned;
       default = 0;
-      description = "Seconds of time on battery to trigger shutdown (0 to disable)";
+      description = ''
+        Seconds of time on battery to trigger shutdown (0 to disable). The host
+        shuts down when the UPS reports a low battery either way.
+      '';
     };
   };
 
   config = lib.mkIf svcConfig.enable {
     systemd.tmpfiles.rules = [
       "d /run/nut-secrets 0700 root root"
+      "d /run/nut-sched 0700 nutmon nutmon"
     ];
 
     systemd.services.upsd-generate-passwords = {
@@ -34,18 +45,19 @@ in
         "upsmon.service"
         "upsd.service"
       ];
+      # Both read the password when they start, so they restart along with this
+      requiredBy = [
+        "upsmon.service"
+        "upsd.service"
+      ];
       serviceConfig = {
         Type = "oneshot";
+        # Hex: NUT's protocol takes the "=" at the end of base64 as another
+        # argument and refuses the login
         ExecStart = pkgs.writeShellScript "ups-secrets.sh" ''
-          set -ex
-          adduser() {
-            local user="$1"
-            if [ ! -f "/run/nut-secrets/$user" ]; then
-              dd if=/dev/urandom bs=32 count=1 | base64 > "/run/nut-secrets/$user"
-            fi
-            chmod 600 "/run/nut-secrets/$user"
-          }
-          adduser upsmon
+          set -euo pipefail
+          umask 077
+          od -An -N32 -tx1 /dev/urandom | tr -d ' \n' > /run/nut-secrets/upsmon
         '';
         RemainAfterExit = true;
       };
@@ -96,6 +108,7 @@ in
       users = {
         upsmon = {
           passwordFile = "/run/nut-secrets/upsmon";
+          upsmon = "primary";
         };
       };
       upsmon = {
@@ -114,8 +127,13 @@ in
               "SYSLOG+EXEC"
             ]
           ];
-          SHUTDOWNCMD = null;
+          # SHUTDOWNCMD is nixpkgs' default, "shutdown now".
+          # Never have the UPS cut its output: the other hosts, the switches
+          # and the router hang off it too
           POWERDOWNFLAG = null;
+          # Losing sight of the UPS (e.g. the router restarting) while it
+          # reports an alarm is no reason to shut down
+          ALARMCRITICAL = 0;
         };
         monitor.ups-rack = {
           type = "primary";
@@ -124,7 +142,9 @@ in
         };
       };
       schedulerRules = "${pkgs.writeText "upssched.conf" ''
-        CMDSCRIPT ${pkgs.writeShellScript "cmdscript.sh" cmdScript}
+        CMDSCRIPT ${cmdScript}
+        PIPEFN /run/nut-sched/upssched.pipe
+        LOCKFN /run/nut-sched/upssched.lock
         AT ONBATT * EXECUTE onbatt
         AT ONLINE * EXECUTE onpower
         ${
@@ -134,7 +154,6 @@ in
             ""
         }
         AT ONLINE * CANCEL-TIMER shutdown
-        AT LOWBATT * EXECUTE shutdown
       ''}";
     };
   };
