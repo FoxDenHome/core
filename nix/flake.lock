@@ -213,6 +213,22 @@
         "type": "github"
       }
     },
+    "nixpkgs_2": {
+      "locked": {
+        "lastModified": 1797460341,
+        "narHash": "sha256-NxW4dvb9hbBje56jymYsBWiG0ychvcbDJknuLDnO7zE=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixos-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
     "pyproject-build-systems": {
       "inputs": {
         "nixpkgs": [
@@ -274,6 +290,7 @@
         "pyproject-build-systems": "pyproject-build-systems",
         "pyproject-nix": "pyproject-nix",
         "sops-nix": "sops-nix",
+        "superbrick": "superbrick",
         "systems": "systems",
         "uv2nix": "uv2nix"
       }
@@ -296,6 +313,24 @@
         "owner": "Mic92",
         "repo": "sops-nix",
         "type": "github"
+      }
+    },
+    "superbrick": {
+      "inputs": {
+        "nixpkgs": "nixpkgs_2"
+      },
+      "locked": {
+        "lastModified": 1797986747,
+        "narHash": "sha256-TjKUQipBG2GVmxn8jmNARvXknURLNzCj0ME/pc6M3h4=",
+        "ref": "refs/heads/main",
+        "rev": "f16aedc69946359738f235e79e10b1dd6aa47046",
+        "revCount": 286,
+        "type": "git",
+        "url": "https://git.foxden.network/FoxDen/SuperBrick"
+      },
+      "original": {
+        "type": "git",
+        "url": "https://git.foxden.network/FoxDen/SuperBrick"
       }
     },
     "systems": {

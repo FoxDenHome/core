@@ -84,6 +84,9 @@
         flake-utils.follows = "flake-utils";
       };
     };
+    # Keeps its own nixpkgs: the browser build needs the wasm-bindgen that its
+    # Cargo.lock names
+    superbrick.url = "git+https://git.foxden.network/FoxDen/SuperBrick";
   };
 
   outputs = inputs: import ./outputs.nix inputs;
