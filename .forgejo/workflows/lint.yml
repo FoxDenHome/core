@@ -31,9 +31,9 @@ concurrency:
 
 jobs:
   lint:
-    runs-on: ubuntu-26.04
+    # Uses the host's Nix store; uv is in its image (nix/packages/forgejo-runner-image)
+    runs-on: nix
     env:
-      # Nix, uv and the Nix substituters come pre-configured in the runner image
       NIX_CONFIG: access-tokens = github.com=${{ secrets.EXT_GITHUB_TOKEN }}
     steps:
       - uses: https://data.forgejo.org/actions/checkout@v7
@@ -44,9 +44,9 @@ jobs:
       - uses: https://data.forgejo.org/actions/cache@v6
         with:
           path: |
-            /home/runner/.cache/uv
-            /home/runner/.local/share/uv/python
-          key: uv-lint-v1-${{ hashFiles('lint.sh', 'gitbackup/uv.lock', 'nvfw-mirror/uv.lock') }}
+            /root/.cache/uv
+            /root/.local/share/uv/python
+          key: uv-lint-nix-v1-${{ hashFiles('lint.sh', 'gitbackup/uv.lock', 'nvfw-mirror/uv.lock') }}
       # ruff (functions annotated) and mypy --strict over all of our Python
       - name: Lint and type-check python
         run: ./lint.sh python
