@@ -49,16 +49,17 @@ The gateway, a UniFi Dream Machine Pro Max (`unifi`), is configured from nix by 
 
 ## Continuous deployment
 
-Merging to `main` deploys. Three workflows do it:
+Merging to `main` deploys. These workflows do it:
 
 - `deploy.yml`: NixOS hosts, on changes to `nix/` or the sources nix builds (`vpn/`, `foxingress/`, `foxmail/`, `foxrun/`, `netplay/`, `tapemgr/`, `backupmgr/`, `uds-proxy/`, `gitbackup/`, `mediashrink/`, `nvfw-mirror/`, `oauth-jit-radius/`, `superfan/`, `fadumper/`, `e621dumper/`, `plsrdp/`, `netcmdr/`, `foxcast/`, `sheetfox/`, `foxcaves/`). Each host pulls `main` and runs `nixos-rebuild switch`.
-- `apply.yml`: public DNS, the CDN and the UniFi gateway, on changes to `nix/`, `dns/`, `cdn/`, `unifi/` or the apps the console runs (`foxingress/`, `foxmail/`, `dashboard/`, `ntpd/`) (and by hand from the Actions tab). It runs these in order and stops at the first failure:
+- `apply.yml`: public DNS, the CDN and the UniFi gateway, on changes to `nix/`, `dns/`, `cdn/`, `unifi/` or the apps the console runs (`foxingress/`, `foxmail/`, `dashboard/`, `ntpd/`, `pxe/`) (and by hand from the Actions tab). It runs these in order and stops at the first failure:
   1. `dns/dns.py apply --yes`,
   2. `cdn/cdn.py apply --yes`,
   3. `unifi/unifi.py apply --yes`.
 
   Both reconcilers run on every push the workflow matches. They're idempotent, so this is a no-op where nothing changed. Runs are queued and never cancelled.
 - `tinytime.yml`: tinytime's firmware, on changes to `tinytime/`. It builds the image with `TT_OTA_PASSWORD` and flashes it over OTA.
+- `pxe.yml`: the network boot image, on changes to `nix/installer/`, the flake's inputs or `pxe/`. It builds and signs the image and copies it to the router, if it changed (`pxe/README.md`).
 
 ### Setup
 
@@ -72,7 +73,8 @@ Repository secrets (Settings → Actions → Secrets). Workflows on any branch p
 | `FASTLY_API_KEY` | cdn | a Fastly automation token, scope `global`. It must cover the whole account, since `cdn.py` searches services and manages domains and TLS subscriptions. |
 | `UNIFI_USERNAME`, `UNIFI_PASSWORD` | unifi | a local admin of the console (not a UI.com account) |
 | `SOPS_AGE_KEY` | unifi | age identity (`AGE-SECRET-KEY-…`) that decrypts `unifi/secrets/` (the `ci_foxden_core_apply` recipient in `.sops.yaml`) |
-| `UNIFI_SSH_KEY` | unifi | private SSH key for root on the console (the `apps` section) |
+| `UNIFI_SSH_KEY` | unifi, pxe | private SSH key for root on the console (the `apps` section, the network boot image) |
+| `FOXDEN_PXE_KEY` | pxe | the Secure Boot key the network boot image is signed with, PEM (`pxe/foxden_pxe.crt` is its certificate) |
 | `TT_OTA_PASSWORD` | tinytime | the password tinytime's firmware takes OTA updates with (`tinytime/README.md`). Compiled into the image `tinytime.yml` flashes on `main`, so changing it here changes the device's password at the next deploy. |
 
 `OVH_ENDPOINT` is a variable rather than a secret and defaults to `ovh-us`.

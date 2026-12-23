@@ -59,6 +59,23 @@ class TestDesired(unittest.TestCase):
         self.assertTrue(lan["dhcpd_ntp_enabled"])
         self.assertEqual((lan["dhcpd_ntp_1"], lan["dhcpd_ntp_2"]), ("10.2.0.1", ""))
 
+    def test_netboot(self) -> None:
+        self.assertIs(self.wanted["2"]["dhcpd_boot_enabled"], False)
+        plan = plans.plan()
+        lan = next(v for v in plan["vlans"] if v["vlanId"] == 2)
+        lan["netboot"] = {"server": "10.2.2.5", "filename": "ipxe.efi"}
+        wanted = networks.desired(plan, "zone")
+        self.assertEqual(
+            {k: v for k, v in wanted["2"].items() if k.startswith("dhcpd_boot")},
+            {
+                "dhcpd_boot_enabled": True,
+                "dhcpd_boot_server": "10.2.2.5",
+                "dhcpd_boot_filename": "ipxe.efi",
+            },
+        )
+        # Only there
+        self.assertIs(wanted["51"]["dhcpd_boot_enabled"], False)
+
     def test_untagged(self) -> None:
         mgmt = self.wanted["1"]
         self.assertFalse(mgmt["vlan_enabled"])

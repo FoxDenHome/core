@@ -1,7 +1,8 @@
 # Live installer as a single UKI: kernel, cmdline and an initrd that carries the
 # whole Nix store (squashfs), so it boots from any ESP without looking for disk
-# labels. Build and sign it with ../installer-uki.sh, then copy it to a FAT USB
-# stick as EFI/BOOT/BOOTX64.EFI.
+# labels. .forgejo/workflows/pxe.yml builds and signs it and puts it on the
+# router, which lan boots it from (../../pxe/). For a FAT USB stick, build and
+# sign it with ../installer-uki.sh and copy it there as EFI/BOOT/BOOTX64.EFI.
 {
   config,
   lib,
@@ -84,6 +85,57 @@ in
   # the plain initrd, so no root device has to be found
   boot.uki.settings.UKI.Initrd =
     "${config.system.build.netbootRamdisk}/${config.system.boot.loader.initrdFile}";
+
+  # Upstream's (installer/netboot/netboot.nix), except that it doesn't pass
+  # symlinks: callPackage then fills in the package pkgs.symlinks, which fails the
+  # build. Drop this once nixpkgs builds without it.
+  system.build.netbootRamdisk = lib.mkForce (
+    pkgs.makeInitrdNG {
+      inherit (config.boot.initrd) compressor compressorArgs;
+      prepend = [ "${config.system.build.initialRamdisk}/initrd" ];
+      symlinks = { };
+      contents = [
+        {
+          source = config.system.build.squashfsStore;
+          target = "/nix-store.squashfs";
+        }
+      ];
+    }
+  );
+
+  # What pxe/deploy.sh signs and puts on the router (pxe/README.md): iPXE, which
+  # the firmware gets over TFTP, and what it fetches over HTTP, far faster than the
+  # firmware's TFTP would.
+  system.build.pxe = pkgs.linkFarm "foxden-pxe" [
+    {
+      # snponly: uses the firmware's own network driver, on the NIC it booted from
+      name = "ipxe.efi";
+      path = "${
+        pkgs.ipxe.override {
+          embedScript = ../../pxe/embed.ipxe;
+          enableDefaultPlatformTargets = false;
+          additionalTargets."bin-x86_64-efi/snponly.efi" = null;
+          firmwareBinary = "snponly.efi";
+        }
+      }/snponly.efi";
+    }
+    {
+      name = "boot.ipxe";
+      # Without Secure Boot the UKI takes its command line from iPXE instead of its
+      # own, so it has to be given the same one
+      path = pkgs.writeText "boot.ipxe" ''
+        #!ipxe
+        echo FoxDen installer (${config.system.nixos.label})
+        # iPXE offers any other image it holds as an initrd, which the UKI brings itself
+        imgfree
+        chain --autofree installer.efi ${config.boot.uki.settings.UKI.Cmdline}
+      '';
+    }
+    {
+      name = "installer.efi";
+      path = "${config.system.build.uki}/${config.system.boot.loader.ukiFile}";
+    }
+  ];
 
   home-manager = {
     useGlobalPkgs = true;

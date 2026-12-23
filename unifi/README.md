@@ -13,7 +13,7 @@ python3 -m unittest                        # tests
 
 | Section        | From (flake output)               | To                                     | API         |
 | -------------- | --------------------------------- | -------------------------------------- | ----------- |
-| `networks`     | `routers.json`                    | networks (VLANs, DHCP scopes, IPv6)    | classic     |
+| `networks`     | `routers.json`                    | networks (VLANs, DHCP scopes, network boot, IPv6) | classic     |
 | `mdns`         | `routers.json` (`mdns`)           | the mDNS reflector (all services) on those VLANs | classic, v2 |
 | `vpn`          | `routers.json` + `vpn.py`         | WireGuard tunnels, s2s peers, route    | classic, v2 |
 | `reservations` | `dhcp.json.router`                | client records with a fixed IP         | classic     |
@@ -24,7 +24,7 @@ python3 -m unittest                        # tests
 | `ddns`         | `dns.json` (`dynDns` A), `dns.py dynamic-keys` | dynamic DNS: a ClouDNS DynamicURL per record | classic |
 | `snmp`         | `unifi/secrets/dashboard.yaml`    | site SNMP v1/v2c community, every device's contact and location | classic |
 | `ntp`          | `unifisync/ntp.py`                | the console's own NTP servers (tinytime by IPv4, pool.ntp.org) | classic |
-| `apps`         | `udmApps`                         | foxIngress, foxMail, dashboard on the console | SSH      |
+| `apps`         | `udmApps`                         | foxIngress, foxMail, dashboard, network boot, … on the console | SSH      |
 
 Sections run in that order, and each is planned again right before it's
 applied, so reservations and policies can land on networks created by the
@@ -72,7 +72,9 @@ console itself, as the routers did with containers. Nothing is installed on UniF
   VLAN's bridge (`br2`), at the address its host in
   `nix/landevices/udm-apps.nix` has: foxIngress
   10.2.2.1, foxMail 10.2.2.2 (`mailer`), the dashboard 10.2.2.3 (`status`),
-  the UPS shutdown 10.2.2.4 (`upsguard`, see `dashboard/README.md`).
+  the UPS shutdown 10.2.2.4 (`upsguard`, see `dashboard/README.md`), the
+  network boot server 10.2.2.5 (`pxe`, see `pxe/README.md`, whose image is
+  deployed by `pxe/deploy.sh` instead).
   So the other sections give them DNS, reservations, firewall policies and
   the port forwards (80/443 → foxIngress) like any host. The console's own
   addresses wouldn't do: UniFi OS listens on 443 there.

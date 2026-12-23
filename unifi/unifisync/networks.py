@@ -1,4 +1,4 @@
-"""Networks (VLANs, DHCP scopes, IPv6) from the addressing plan (flake output
+"""Networks (VLANs, DHCP scopes, network boot, IPv6) from the addressing plan (flake output
 routers.json, nix/modules/lib/routers.nix).
 
 The plan describes the two VRRP MikroTik routers. The UniFi gateway takes over
@@ -135,6 +135,7 @@ def desired_network(
         body["dhcpd_enabled"] = False
     else:
         ntp = _servers(ipv4.get("ntp"), gw4, routers)
+        netboot = vlan.get("netboot")
         body.update(
             {
                 "dhcpd_enabled": True,
@@ -148,8 +149,12 @@ def desired_network(
                 "dhcpd_ntp_enabled": bool(ntp),
                 **_slots("dhcpd_ntp", ntp, NTP_SLOTS),
                 "domain_name": ipv4.get("domain") or "",
+                "dhcpd_boot_enabled": netboot is not None,
             }
         )
+        if netboot is not None:
+            body["dhcpd_boot_server"] = netboot["server"]
+            body["dhcpd_boot_filename"] = netboot["filename"]
 
     ipv6 = vlan["ipv6"]
     gw6 = gateway(vlan, "ipv6")

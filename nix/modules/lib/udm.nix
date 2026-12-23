@@ -49,6 +49,10 @@ let
     inherit lib pkgs;
   };
 
+  pxedPkg = import ../../packages/foxden-pxed/package.nix {
+    inherit lib pkgs;
+  };
+
   foxIngressPkg = import ../../packages/foxingress/package.nix {
     inherit lib pkgs;
   };
@@ -152,6 +156,7 @@ let
     dashboard = 61003;
     ntpd = 61004;
     upsguard = 61005;
+    pxe = 61006;
   };
 
   netnsUnit = ''
@@ -375,6 +380,21 @@ let
           secrets = "upsguard.yaml";
           memoryMax = "64M";
         };
+        # Boots machines on lan into the installer. The image itself isn't part of
+        # the app: pxe/deploy.sh puts it into the app's data (pxe/README.md).
+        pxe = {
+          description = "Network boot server";
+          exe = "foxden-pxed";
+          bin = arm64 pxedPkg "foxden-pxed";
+          config = pkgs.writers.writeJSON "config.json" {
+            tftp = ":69";
+            http = ":80";
+            root = "${root}/data/pxe/current";
+          };
+          environment.CONFIG_FILE = "${root}/apps/pxe/config.json";
+          bindLow = true;
+          memoryMax = "64M";
+        };
         # systemd-timesyncd keeps the console's clock (from tinytime), this hands it out
         ntpd = {
           description = "NTP server";
@@ -404,6 +424,7 @@ let
         foxmail = 2;
         dashboard = 2;
         upsguard = 2;
+        pxe = 2;
       };
 
       manifest = {

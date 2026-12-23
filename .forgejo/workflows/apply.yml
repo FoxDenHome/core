@@ -47,6 +47,10 @@ on:
       - 'ntpd/go.mod'
       - 'ntpd/internal/**'
       - 'nix/**'
+      # And the network boot server (pxe.yml deploys the image it serves)
+      - 'pxe/cmd/**'
+      - 'pxe/go.mod'
+      - 'pxe/internal/**'
       - 'unifi/**'
       - '!**/*.md'
       - '!**/tests/**'

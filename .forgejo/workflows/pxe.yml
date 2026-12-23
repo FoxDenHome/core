@@ -1,0 +1,90 @@
+# The network boot image (pxe/, nix/installer): PRs test the server and build
+# the image, main builds it, signs it for Secure Boot and puts it on the
+# router, which serves it by itself. The server is deployed by apply.yml, as one
+# of the console's apps.
+#
+# Every flake.lock update starts this, but deploy.sh first evaluates the image
+# and stops there if the router has that one already.
+#
+# Setup (secrets): README.md, "Continuous deployment".
+name: Network boot
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.forgejo/workflows/pxe.yml'
+      - 'nix/flake.lock'
+      - 'nix/flake.nix'
+      - 'nix/installer/**'
+      - 'nix/outputs.nix'
+      - 'pxe/**'
+      - '!pxe/README.md'
+  push:
+    branches:
+      - main
+    paths:
+      - '.forgejo/workflows/pxe.yml'
+      - 'nix/flake.lock'
+      - 'nix/flake.nix'
+      - 'nix/installer/**'
+      - 'nix/outputs.nix'
+      - 'pxe/**'
+      - '!pxe/README.md'
+
+# Never cancel a deploy halfway through
+concurrency:
+  group: pxe-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # Nix and the Nix substituters come pre-configured in the runner image
+  NIX_CONFIG: access-tokens = github.com=${{ secrets.EXT_GITHUB_TOKEN }}
+
+jobs:
+  test:
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ${{ vars.MANAGED_RUNNER_TAG || 'ubuntu-26.04' }}
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@v7
+      - uses: https://data.forgejo.org/actions/setup-go@v7
+        with:
+          go-version-file: pxe/go.mod
+          check-latest: true
+          cache: false
+      - name: Test the server
+        working-directory: pxe
+        run: make test
+      # Unsigned: PRs don't need the key
+      - name: Build the image
+        run: nix build ./nix#installer.x86_64-linux.config.system.build.pxe --no-link
+
+  deploy:
+    if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@v7
+      - name: Set up SSH to the UniFi console and the signing key
+        env:
+          UNIFI_SSH_KEY: ${{ secrets.UNIFI_SSH_KEY }}
+          FOXDEN_PXE_KEY: ${{ secrets.FOXDEN_PXE_KEY }}
+        run: |
+          install -d -m 700 ~/.ssh
+          install -m 600 /dev/null ~/.ssh/foxden-ci
+          printf '%s\n' "$UNIFI_SSH_KEY" > ~/.ssh/foxden-ci
+          install -m 600 /dev/null ~/foxden_pxe.key
+          printf '%s\n' "$FOXDEN_PXE_KEY" > ~/foxden_pxe.key
+          # As in apply.yml: the key only works from the runners' IPv4 subnet
+          cat > ~/.ssh/config <<EOF
+          Host router.foxden.network
+            HostName 10.6.0.1
+            HostKeyAlias router.foxden.network
+            AddressFamily inet
+            User root
+            IdentityFile ~/.ssh/foxden-ci
+            IdentitiesOnly yes
+            UserKnownHostsFile $GITHUB_WORKSPACE/unifi/known_hosts
+            StrictHostKeyChecking yes
+          EOF
+      - name: Build, sign and deploy
+        run: FOXDEN_PXE_KEY=~/foxden_pxe.key pxe/deploy.sh

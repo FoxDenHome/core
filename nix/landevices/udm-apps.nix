@@ -101,6 +101,15 @@ in
     addresses = [ "${upsguard}/16" ];
   };
 
+  # Network boot for lan: DHCP points at this address (netboot in
+  # modules/lib/routers.nix). IPv4 only, as is the DHCP option. No firewall
+  # rules, so only lan reaches it.
+  config.foxDen.hosts.hosts.pxe = mkApp {
+    dns.fqdns = [ "pxe.foxden.network" ];
+    mac = "02:fd:00:02:02:05";
+    addresses = [ "10.2.2.5/16" ];
+  };
+
   config.foxDen.dns.records = [
     {
       fqdn = "_acme-challenge.${status}";

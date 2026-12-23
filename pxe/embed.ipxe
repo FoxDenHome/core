@@ -1,0 +1,12 @@
+#!ipxe
+# Built into the signed iPXE (nix/installer/default.nix). next-server is the
+# router's pxe app, as DHCP gave it out.
+echo FoxDen network boot
+dhcp || goto failed
+isset ${next-server} || goto failed
+chain --autofree http://${next-server}/boot.ipxe || goto failed
+
+:failed
+echo Network boot failed, returning to the firmware in 10 seconds
+sleep 10
+exit 1

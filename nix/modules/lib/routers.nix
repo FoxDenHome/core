@@ -45,6 +45,9 @@ let
       # The gateway reflects mDNS between all VLANs that set this (AirPlay,
       # HomeKit, printers, ... across lan and iot)
       mdns ? false,
+      # Network boot, as { server, filename }: the TFTP server and file DHCP
+      # points the firmware at
+      netboot ? null,
     }:
     let
       net = "10.${toString id}";
@@ -63,6 +66,7 @@ let
         leaseTime
         interfaceList
         mdns
+        netboot
         ;
       vlanId = id;
       ipv4 = {
@@ -121,6 +125,11 @@ let
       ntp = [ "10.2.0.123" ];
       ntp6 = [ "${ula}:2::7b" ];
       mdns = true;
+      # The router's own pxe app (landevices/udm-apps.nix, pxe/README.md)
+      netboot = {
+        server = "10.2.2.5";
+        filename = "ipxe.efi";
+      };
     })
     # Smart home devices and HomeAssistant, which controls them. lan reaches
     # into it, it doesn't reach back (landevices/iot-firewall.nix)
@@ -157,6 +166,7 @@ let
       leaseTime = "1h";
       interfaceList = "iface-cghmn";
       mdns = false;
+      netboot = null;
       ipv4 = {
         network = "100.68.41.0/24";
         gateway = "100.68.41.1";
