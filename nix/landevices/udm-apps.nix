@@ -12,6 +12,7 @@ let
 
   foxmail = "10.2.2.2";
   dashboard = "10.2.2.3";
+  upsguard = "10.2.2.4";
   status = "status.foxden.network";
 in
 {
@@ -92,6 +93,14 @@ in
       };
   };
 
+  # IPv4 only, as are the UPS and the NVR it talks to. Prometheus, on the same
+  # VLAN, reads its metrics on port 9641.
+  config.foxDen.hosts.hosts.upsguard = mkApp {
+    dns.fqdns = [ "upsguard.foxden.network" ];
+    mac = "02:fd:00:02:02:04";
+    addresses = [ "${upsguard}/16" ];
+  };
+
   config.foxDen.dns.records = [
     {
       fqdn = "_acme-challenge.${status}";
@@ -114,6 +123,26 @@ in
       protocol = "tcp";
       dstport = 1080;
       comment = "foxmail-relay";
+    }
+    {
+      table = "filter";
+      chain = "forward";
+      action = "accept";
+      source = upsguard;
+      destination.host = "ups-rack";
+      protocol = "udp";
+      dstport = 161;
+      comment = "upsguard-snmp";
+    }
+    {
+      table = "filter";
+      chain = "forward";
+      action = "accept";
+      source = upsguard;
+      destination.host = "nvr";
+      protocol = "tcp";
+      dstport = 443;
+      comment = "upsguard-nvr";
     }
   ]
   # SNMP, the UniFi APIs, node_exporter and smartctl_exporter of every device

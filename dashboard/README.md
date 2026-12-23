@@ -174,6 +174,31 @@ The UI (TypeScript, `web/src/app.ts`, bundled by esbuild into the embedded `inte
 
 It runs on the UniFi console (`status.foxden.network`, 10.2.2.3): nix builds it (`nix/packages/foxden-dashboard`, vendor hash in `vendor-hash.txt`) as a static arm64 binary, and `unifi/unifi.py apply --only apps` installs it with this `config.json` (`tls.cache_dir` pointed at its data directory) as a systemd unit. See `nix/modules/lib/udm.nix`. Its environment (`SNMP_COMMUNITY`, `UNIFI_USERNAME`, `UNIFI_PASSWORD`, `ACME_DNS_AUTH_ID`, `ACME_DNS_PASSWORD`) comes from `unifi/secrets/dashboard.yaml` (sops), and `ACME_DNS_ZONE` from nix. After changing Go dependencies, update `vendor-hash.txt`.
 
+### UPS shutdown
+
+`cmd/foxden-upsguard` powers the NVR and the router off when `ups-rack` (an Eaton, which UniFi can't use) runs low. It runs on the router as an app of its own (`upsguard.foxden.network`, 10.2.2.4), configured in `nix/modules/lib/udm.nix`:
+
+| Console | Shuts down |
+|---|---|
+| `nvr` | after 5 minutes on battery, or at 10 minutes of runtime left |
+| `router` | at 3 minutes of runtime left (the servers go at 5, through NUT) |
+
+Both also shut down when the UPS reports a depleted battery. Three readings in a row, 10 seconds apart, have to agree. While the UPS can't be read, nothing is shut down.
+
+It uses UniFi OS's own UPS shutdown (`/api/ups/peer/*`, undocumented, read from unifi-core 6.0.19), in the place of a console that has a UniFi UPS. Each console has to be paired once, with the login of its owner, which isn't stored. The console then keeps a token (`TOKEN_NVR`, `TOKEN_ROUTER` in `unifi/secrets/upsguard.yaml`) that allows pinging it, powering it off and unpairing. Until then nothing happens to it, and Grafana alerts ("UniFi UPS shutdown not working"). As root on the router:
+
+```sh
+set -a; . /data/foxden/secrets/upsguard.env; set +a
+export CONFIG_FILE=/data/foxden/apps/upsguard/config.json
+upsguard=/data/foxden/apps/upsguard/bin/foxden-upsguard
+$upsguard pair nvr      # asks for the owner's login
+$upsguard test nvr      # dry run: the console only logs it
+$upsguard pair router
+$upsguard test router
+```
+
+Pairing a console with a real UniFi UPS replaces this pairing, and the other way around. A console that powered off stays off until its power is cut and restored: if mains returns before the UPS is empty, turn it on by hand.
+
 ### HTTPS
 
 With a `tls` block the dashboard also serves HTTPS, plus a redirect from plain HTTP:

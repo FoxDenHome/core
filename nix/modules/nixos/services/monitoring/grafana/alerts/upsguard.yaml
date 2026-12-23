@@ -1,0 +1,40 @@
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: UniFi UPS shutdown not working
+    folder: General Alerting
+    interval: 1m
+    rules:
+      - uid: upsguard
+        title: UniFi UPS shutdown not working
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              editorMode: code
+              expr: "min(upsguard_console_paired or upsguard_ups_reachable)"
+              instant: true
+              legendFormat: "upsguard"
+              refId: A
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: lt
+                    params:
+                      - 1
+              refId: C
+        noDataState: Alerting
+        execErrState: Alerting
+        for: 15m
+        annotations:
+          summary: "The UniFi consoles won't shut down when ups-rack runs low"
+          description: "upsguard can't read ups-rack, a console doesn't accept its pairing (pair it again, see dashboard/README.md), or upsguard can't be scraped. Its log is in journalctl -u foxden-upsguard on the router."
+        isPaused: false

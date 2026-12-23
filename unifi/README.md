@@ -71,7 +71,8 @@ console itself, as the routers did with containers. Nothing is installed on UniF
 - Each runs in a network namespace of its own, on a veth bridged into its
   VLAN's bridge (`br2`), at the address its host in
   `nix/landevices/udm-apps.nix` has: foxIngress
-  10.2.2.1, foxMail 10.2.2.2 (`mailer`), the dashboard 10.2.2.3 (`status`).
+  10.2.2.1, foxMail 10.2.2.2 (`mailer`), the dashboard 10.2.2.3 (`status`),
+  the UPS shutdown 10.2.2.4 (`upsguard`, see `dashboard/README.md`).
   So the other sections give them DNS, reservations, firewall policies and
   the port forwards (80/443 → foxIngress) like any host. The console's own
   addresses wouldn't do: UniFi OS listens on 443 there.
@@ -110,7 +111,7 @@ console itself, as the routers did with containers. Nothing is installed on UniF
   certificate) and is kept when an app is removed.
 - Secrets: an app's sops file under `secrets/` (`dashboard.yaml`:
   `SNMP_COMMUNITY`, `UNIFI_USERNAME`, `UNIFI_PASSWORD`, `ACME_DNS_AUTH_ID`,
-  `ACME_DNS_PASSWORD`) becomes `/data/foxden/secrets/<app>.env` (0600).
+  `ACME_DNS_PASSWORD`; `upsguard.yaml`: `TOKEN_NVR`, `TOKEN_ROUTER`) becomes `/data/foxden/secrets/<app>.env` (0600).
 
 foxMail sends through the SOCKS5 relay on icefox (port 25 is blocked at
 home) and signs with the DKIM selector `mailer`, which `dns/dns.py` reads

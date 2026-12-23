@@ -10,7 +10,7 @@ web:
 	esbuild web/src/app.ts --bundle --format=iife --target=es2022 --minify --outfile=internal/web/static/app.js
 
 build: web
-	CGO_ENABLED=0 go build -ldflags="-s -w" -trimpath -o bin/foxden-dashboard ./cmd/foxden-dashboard
+	CGO_ENABLED=0 go build -ldflags="-s -w" -trimpath -o bin/ ./cmd/...
 
 test: web
 	go vet ./...

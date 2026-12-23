@@ -151,6 +151,7 @@ let
     foxmail = 61002;
     dashboard = 61003;
     ntpd = 61004;
+    upsguard = 61005;
   };
 
   netnsUnit = ''
@@ -243,10 +244,19 @@ let
   mkApps =
     {
       hosts,
+      snmpCommunity,
       foxIngressCfg,
       foxMailCfg,
     }:
     let
+      hostIPv4 =
+        name:
+        foxDenLib.util.removeIPCidr (
+          lib.findFirst (
+            a: !(lib.hasInfix ":" a)
+          ) (throw "${name} has no IPv4 address") hosts.${name}.interfaces.default.addresses
+        );
+
       # Network of an app: from its host in nix (landevices/udm-apps.nix)
       net =
         name:
@@ -313,6 +323,47 @@ let
           bindLow = true;
           memoryMax = "256M";
         };
+        # Powers the NVR and this console off when ups-rack runs low
+        # (dashboard/README.md, "UPS shutdown"). It names IP addresses, so
+        # that it works without DNS.
+        upsguard = {
+          description = "UPS shutdown for the UniFi consoles";
+          exe = "foxden-upsguard";
+          bin = arm64 dashboardPkg "foxden-upsguard";
+          config = pkgs.writers.writeJSON "config.json" {
+            listen = ":9641";
+            ups = {
+              address = hostIPv4 "ups-rack";
+              mac = hosts.ups-rack.interfaces.default.mac;
+              community = snmpCommunity;
+            };
+            # The console itself, which UniFi would have a UPS paired through
+            coordinator_mac = "74:fa:29:86:a1:0b";
+            consoles = [
+              {
+                name = "nvr";
+                url = "https://nvr.foxden.network";
+                address = "${hostIPv4 "nvr"}:443";
+                token_env = "TOKEN_NVR";
+                on_battery = "5m";
+                runtime = "10m";
+              }
+              # Last: the servers shut down when the UPS reports a low battery,
+              # at 5 minutes, and need the network until then
+              {
+                name = "router";
+                url = "https://router.foxden.network";
+                address = "10.${toString udmVlans.upsguard}.0.1:443";
+                token_env = "TOKEN_ROUTER";
+                runtime = "3m";
+              }
+            ];
+          };
+          environment.CONFIG_FILE = "${root}/apps/upsguard/config.json";
+          # TOKEN_NVR, TOKEN_ROUTER: what the consoles were paired with
+          secrets = "upsguard.yaml";
+          memoryMax = "64M";
+        };
         # systemd-timesyncd keeps the console's clock (from tinytime), this hands it out
         ntpd = {
           description = "NTP server";
@@ -341,6 +392,7 @@ let
         foxingress = 2;
         foxmail = 2;
         dashboard = 2;
+        upsguard = 2;
       };
 
       manifest = {
@@ -417,10 +469,16 @@ in
   make =
     {
       hosts,
+      snmpCommunity,
       foxIngressCfg,
       foxMailCfg,
     }:
     mkApps {
-      inherit hosts foxIngressCfg foxMailCfg;
+      inherit
+        hosts
+        snmpCommunity
+        foxIngressCfg
+        foxMailCfg
+        ;
     };
 }

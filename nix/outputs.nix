@@ -240,6 +240,7 @@ in
   # The apps on the UniFi console, deployed by unifi/unifi.py (modules/lib/udm.nix)
   udmApps = foxDenLib.udm.make {
     inherit (landevices.config.foxDen.hosts) hosts;
+    snmpCommunity = landevices.config.lib.foxDen.snmp.ro;
     foxIngressCfg = foxIngress.router;
     foxMailCfg = foxMail.router;
   };

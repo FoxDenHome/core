@@ -28,6 +28,11 @@ scrape_configs:
     static_configs:
       - targets: ['icefox-foxingress.foxden.network:9001', 'foxingress.foxden.network:9001']
 
+  # Shuts the UniFi consoles down when ups-rack runs low (dashboard/README.md)
+  - job_name: upsguard
+    static_configs:
+      - targets: ['upsguard.foxden.network:9641']
+
   - job_name: foxmail
     static_configs:
       - targets: ['icefox.foxden.network:9002', 'mailer.foxden.network:9002']
