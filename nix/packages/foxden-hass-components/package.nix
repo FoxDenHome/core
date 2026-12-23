@@ -116,7 +116,7 @@ let
       owner = "HA-Pulse";
       domain = "haghs";
       # renovate: datasource=github-tags depName=HA-Pulse/home-assistant-global-health-score versioning=pep440
-      version = "2.5.0";
+      version = "2.6.0";
       src = fetchFromGitHub {
         inherit owner;
         repo = "home-assistant-global-health-score";
