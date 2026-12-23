@@ -111,7 +111,7 @@ console itself, as the routers did with containers. Nothing is installed on UniF
   certificate) and is kept when an app is removed.
 - Secrets: an app's sops file under `secrets/` (`dashboard.yaml`:
   `SNMP_COMMUNITY`, `UNIFI_USERNAME`, `UNIFI_PASSWORD`, `ACME_DNS_AUTH_ID`,
-  `ACME_DNS_PASSWORD`; `upsguard.yaml`: `TOKEN_NVR`, `TOKEN_ROUTER`) becomes `/data/foxden/secrets/<app>.env` (0600).
+  `ACME_DNS_PASSWORD`; `upsguard.yaml`: `TOKEN_NVR`, `UNIFI_USERNAME`, `UNIFI_PASSWORD`) becomes `/data/foxden/secrets/<app>.env` (0600).
 
 foxMail sends through the SOCKS5 relay on icefox (port 25 is blocked at
 home) and signs with the DKIM selector `mailer`, which `dns/dns.py` reads

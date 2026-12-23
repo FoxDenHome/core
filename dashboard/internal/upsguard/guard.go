@@ -20,6 +20,7 @@ const (
 	oidBatteryStatus    = "1.3.6.1.2.1.33.1.2.1.0"
 	oidSecondsOnBattery = "1.3.6.1.2.1.33.1.2.2.0"
 	oidMinutesRemaining = "1.3.6.1.2.1.33.1.2.3.0"
+	oidChargeRemaining  = "1.3.6.1.2.1.33.1.2.4.0"
 	oidOutputSource     = "1.3.6.1.2.1.33.1.4.1.0"
 
 	batteryDepleted = 4
@@ -48,6 +49,9 @@ type Reading struct {
 	// Runtime is the estimated runtime left, if HasRuntime.
 	Runtime    time.Duration
 	HasRuntime bool
+	// Charge is the battery charge in percent, if HasCharge.
+	Charge    int
+	HasCharge bool
 }
 
 // ReadUPS polls the UPS over SNMP.
@@ -57,7 +61,7 @@ func ReadUPS(ctx context.Context, address, community string) (Reading, error) {
 		return Reading{}, err
 	}
 	defer c.Close()
-	v, err := c.Get(oidBatteryStatus, oidSecondsOnBattery, oidMinutesRemaining, oidOutputSource)
+	v, err := c.Get(oidBatteryStatus, oidSecondsOnBattery, oidMinutesRemaining, oidChargeRemaining, oidOutputSource)
 	if err != nil {
 		return Reading{}, err
 	}
@@ -68,12 +72,15 @@ func ReadUPS(ctx context.Context, address, community string) (Reading, error) {
 	status, _ := v.Int(oidBatteryStatus)
 	seconds, _ := v.Int(oidSecondsOnBattery)
 	minutes, hasRuntime := v.Int(oidMinutesRemaining)
+	charge, hasCharge := v.Int(oidChargeRemaining)
 	return Reading{
 		OnBattery:  source == sourceBattery,
 		Depleted:   status == batteryDepleted,
 		For:        time.Duration(seconds) * time.Second,
 		Runtime:    time.Duration(minutes) * time.Minute,
 		HasRuntime: hasRuntime,
+		Charge:     int(charge),
+		HasCharge:  hasCharge,
 	}, nil
 }
 
@@ -107,6 +114,8 @@ type Guard struct {
 	Ping     time.Duration
 	// Confirm is how many readings in a row must agree before a shutdown.
 	Confirm int
+	// Restorer turns consoles back on afterwards, if set.
+	Restorer *Restorer
 
 	// Per console: readings in a row it was due, and whether it was told.
 	// Only Step uses these.
@@ -116,6 +125,9 @@ type Guard struct {
 	mu        sync.Mutex
 	reachable bool
 	onBattery bool
+	last      Reading
+	// lineSince is since when it's on line power, zero if not or unknown.
+	lineSince time.Time
 	paired    map[string]bool
 }
 
@@ -134,6 +146,12 @@ func (g *Guard) Step(ctx context.Context) {
 	g.reachable = err == nil
 	if err == nil {
 		g.onBattery = r.OnBattery
+		g.last = r
+	}
+	if err != nil || r.OnBattery {
+		g.lineSince = time.Time{}
+	} else if g.lineSince.IsZero() {
+		g.lineSince = time.Now()
 	}
 	g.mu.Unlock()
 
@@ -176,6 +194,9 @@ func (g *Guard) Step(ctx context.Context) {
 			continue
 		}
 		g.told[con.Name] = true
+		if g.Restorer != nil {
+			g.Restorer.Down(con)
+		}
 	}
 }
 
@@ -206,8 +227,19 @@ func (g *Guard) Run(ctx context.Context) {
 	var wg sync.WaitGroup
 	// Apart, so that slow pings never delay a shutdown
 	wg.Go(func() { every(ctx, g.Ping, g.CheckPairings) })
+	if g.Restorer != nil {
+		wg.Go(func() { every(ctx, g.Ping, g.Restorer.CheckOutlets) })
+		wg.Go(func() { every(ctx, g.Poll, g.restore) })
+	}
 	every(ctx, g.Poll, g.Step)
 	wg.Wait()
+}
+
+func (g *Guard) restore(ctx context.Context) {
+	g.mu.Lock()
+	lineSince, last := g.lineSince, g.last
+	g.mu.Unlock()
+	g.Restorer.Step(ctx, time.Now(), lineSince, last)
 }
 
 func every(ctx context.Context, interval time.Duration, f func(context.Context)) {
@@ -239,6 +271,9 @@ func (g *Guard) WriteMetrics(w io.Writer) error {
 				return err
 			}
 		}
+	}
+	if g.Restorer != nil {
+		return g.Restorer.WriteMetrics(w)
 	}
 	return nil
 }

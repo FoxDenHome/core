@@ -323,11 +323,13 @@ let
           bindLow = true;
           memoryMax = "256M";
         };
-        # Powers the NVR and this console off when ups-rack runs low
+        # Powers the NVR off when ups-rack runs low, and back on afterwards. Not
+        # this console: it would stay off, with no way to reach it, if mains
+        # returned before the UPS is empty.
         # (dashboard/README.md, "UPS shutdown"). It names IP addresses, so
         # that it works without DNS.
         upsguard = {
-          description = "UPS shutdown for the UniFi consoles";
+          description = "UPS shutdown for the NVR";
           exe = "foxden-upsguard";
           bin = arm64 dashboardPkg "foxden-upsguard";
           config = pkgs.writers.writeJSON "config.json" {
@@ -347,20 +349,29 @@ let
                 token_env = "TOKEN_NVR";
                 on_battery = "5m";
                 runtime = "10m";
-              }
-              # Last: the servers shut down when the UPS reports a low battery,
-              # at 5 minutes, and need the network until then
-              {
-                name = "router";
-                url = "https://router.foxden.network";
-                address = "10.${toString udmVlans.upsguard}.0.1:443";
-                token_env = "TOKEN_ROUTER";
-                runtime = "3m";
+                # pdu-rack; off_watts is what it may draw while powered off
+                # (it takes about 37 W running)
+                outlet = {
+                  mac = hosts.pdu-rack.interfaces.default.mac;
+                  index = 12;
+                  off_watts = 10;
+                };
               }
             ];
+            # Turns the NVR back on after an outage the UPS lasted through
+            restore = {
+              controller = {
+                url = "https://router.foxden.network";
+                address = "10.${toString udmVlans.upsguard}.0.1:443";
+              };
+              after = "10m";
+              min_charge = 50;
+              state_file = "${root}/data/upsguard/state.json";
+            };
           };
           environment.CONFIG_FILE = "${root}/apps/upsguard/config.json";
-          # TOKEN_NVR, TOKEN_ROUTER: what the consoles were paired with
+          # TOKEN_NVR: what the NVR was paired with;
+          # UNIFI_USERNAME/UNIFI_PASSWORD: a local admin, to switch the outlet
           secrets = "upsguard.yaml";
           memoryMax = "64M";
         };

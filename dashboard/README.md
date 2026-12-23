@@ -176,16 +176,11 @@ It runs on the UniFi console (`status.foxden.network`, 10.2.2.3): nix builds it 
 
 ### UPS shutdown
 
-`cmd/foxden-upsguard` powers the NVR and the router off when `ups-rack` (an Eaton, which UniFi can't use) runs low. It runs on the router as an app of its own (`upsguard.foxden.network`, 10.2.2.4), configured in `nix/modules/lib/udm.nix`:
+`cmd/foxden-upsguard` powers the NVR off when `ups-rack` (an Eaton, which UniFi can't use) runs low. It runs on the router as an app of its own (`upsguard.foxden.network`, 10.2.2.4), configured in `nix/modules/lib/udm.nix`:
 
-| Console | Shuts down |
-|---|---|
-| `nvr` | after 5 minutes on battery, or at 10 minutes of runtime left |
-| `router` | at 3 minutes of runtime left (the servers go at 5, through NUT) |
+The NVR shuts down after 5 minutes on battery, at 10 minutes of runtime left, or when the UPS reports a depleted battery. Three readings in a row, 10 seconds apart, have to agree. While the UPS can't be read, nothing is shut down.
 
-Both also shut down when the UPS reports a depleted battery. Three readings in a row, 10 seconds apart, have to agree. While the UPS can't be read, nothing is shut down.
-
-It uses UniFi OS's own UPS shutdown (`/api/ups/peer/*`, undocumented, read from unifi-core 6.0.19), in the place of a console that has a UniFi UPS. Each console has to be paired once, with the login of its owner, which isn't stored. The console then keeps a token (`TOKEN_NVR`, `TOKEN_ROUTER` in `unifi/secrets/upsguard.yaml`) that allows pinging it, powering it off and unpairing. Until then nothing happens to it, and Grafana alerts ("UniFi UPS shutdown not working"). As root on the router:
+It uses UniFi OS's own UPS shutdown (`/api/ups/peer/*`, undocumented, read from unifi-core 6.0.19), in the place of a console that has a UniFi UPS. Each console has to be paired once, with the login of its owner, which isn't stored. The console then keeps a token (`TOKEN_NVR` in `unifi/secrets/upsguard.yaml`) that allows pinging it, powering it off and unpairing. Until then nothing happens to it, and Grafana alerts ("UniFi UPS shutdown not working"). As root on the router:
 
 ```sh
 set -a; . /data/foxden/secrets/upsguard.env; set +a
@@ -193,11 +188,22 @@ export CONFIG_FILE=/data/foxden/apps/upsguard/config.json
 upsguard=/data/foxden/apps/upsguard/bin/foxden-upsguard
 $upsguard pair nvr      # asks for the owner's login
 $upsguard test nvr      # dry run: the console only logs it
-$upsguard pair router
-$upsguard test router
 ```
 
-Pairing a console with a real UniFi UPS replaces this pairing, and the other way around. A console that powered off stays off until its power is cut and restored: if mains returns before the UPS is empty, turn it on by hand.
+Pairing a console with a real UniFi UPS replaces this pairing, and the other way around.
+
+A console that powered off stays off until its power is cut and restored. If mains returns before the UPS is empty, `foxden-upsguard` does that for the NVR, by cycling its outlet (12 on `pdu-rack`). It does so once per outage, and only if all of this holds:
+
+- it shut the NVR down itself (remembered in `/data/foxden/data/upsguard/state.json`, so also across restarts)
+- mains has been back, and the NVR not answering, for 10 minutes without a break
+- the battery is at 50% or more
+- the outlet is on and draws at most 10 W, so the NVR really is off
+
+The router is left running until the UPS is empty, on purpose. Shut down, it would stay off if mains returned before that, and nothing could turn it back on remotely. If it loses power instead, it starts by itself once mains is back.
+
+Switching outlets takes a local UniFi admin (`UNIFI_USERNAME`, `UNIFI_PASSWORD` in `unifi/secrets/upsguard.yaml`) with full access to Network; UniFi has no narrower role for it. Create it on the router, restricted to local access. `$upsguard outlet nvr` (as above) then shows the outlet without switching it. While that doesn't work, Grafana alerts ("NVR won't come back after an outage"), as it does when the NVR stays off.
+
+Don't use UniFi's Device Auto-Recovery for the NVR: it refuses consoles of their own ("not adopted"), and doesn't know about the UPS, so it could turn the NVR back on during an outage.
 
 ### HTTPS
 

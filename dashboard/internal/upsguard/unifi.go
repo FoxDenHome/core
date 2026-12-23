@@ -50,6 +50,8 @@ type Console struct {
 	OnBattery Duration `json:"on_battery"`
 	// Runtime is the estimated runtime left at which to shut down.
 	Runtime Duration `json:"runtime"`
+	// Outlet is what to cycle to turn it back on, if anything (Restorer).
+	Outlet *Outlet `json:"outlet"`
 
 	Token string `json:"-"`
 }

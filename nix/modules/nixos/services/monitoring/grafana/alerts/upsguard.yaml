@@ -35,6 +35,39 @@ groups:
         execErrState: Alerting
         for: 15m
         annotations:
-          summary: "The UniFi consoles won't shut down when ups-rack runs low"
-          description: "upsguard can't read ups-rack, a console doesn't accept its pairing (pair it again, see dashboard/README.md), or upsguard can't be scraped. Its log is in journalctl -u foxden-upsguard on the router."
+          summary: "The NVR won't shut down when ups-rack runs low"
+          description: "upsguard can't read ups-rack, the NVR doesn't accept its pairing (pair it again, see dashboard/README.md), or upsguard can't be scraped. Its log is in journalctl -u foxden-upsguard on the router."
+        isPaused: false
+      - uid: upsguard-restore
+        title: NVR won't come back after an outage
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              editorMode: code
+              expr: "min(upsguard_restore_ready * (1 - upsguard_console_off * on (instance) group_left () (1 - upsguard_on_battery)))"
+              instant: true
+              legendFormat: "upsguard-restore"
+              refId: A
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: lt
+                    params:
+                      - 1
+              refId: C
+        noDataState: OK
+        execErrState: Alerting
+        for: 45m
+        annotations:
+          summary: "upsguard can't turn the NVR back on after an outage, or didn't"
+          description: "Either upsguard can't reach the NVR's outlet through UniFi (check its login, see dashboard/README.md), or the NVR is still off with mains back: turn it on by hand if the battery isn't just charging. Its log is in journalctl -u foxden-upsguard on the router."
         isPaused: false

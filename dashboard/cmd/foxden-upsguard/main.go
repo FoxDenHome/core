@@ -1,9 +1,11 @@
-// foxden-upsguard powers the UniFi consoles (NVR, then the router it runs on)
-// off when ups-rack runs low, through UniFi OS's own UPS shutdown API. See
+// foxden-upsguard powers UniFi consoles (the NVR) off when ups-rack runs low, through UniFi OS's own UPS shutdown API. See
 // "UPS shutdown" in dashboard/README.md.
 //
-// Without a command it watches the UPS. The commands pair, test (a dry run)
-// and unpair take the name of a console.
+// Afterwards it turns the NVR back on through its PDU outlet.
+//
+// Without a command it watches the UPS. The commands pair, test (a dry run),
+// outlet (shows the PDU outlet, switches nothing) and unpair take the name of a
+// console.
 package main
 
 import (
@@ -39,6 +41,13 @@ type config struct {
 	Ping           upsguard.Duration   `json:"ping"`
 	Confirm        int                 `json:"confirm"`
 	Consoles       []*upsguard.Console `json:"consoles"`
+	// Restore is for the consoles that have an outlet.
+	Restore struct {
+		Controller *upsguard.Controller `json:"controller"`
+		After      upsguard.Duration    `json:"after"`
+		MinCharge  int                  `json:"min_charge"`
+		StateFile  string               `json:"state_file"`
+	} `json:"restore"`
 }
 
 func load(path string) (*config, *upsguard.Client, error) {
@@ -71,6 +80,23 @@ func load(path string) (*config, *upsguard.Client, error) {
 		if con.Token = os.Getenv(con.TokenEnv); con.Token == "" {
 			return nil, nil, fmt.Errorf("console %s: $%s is empty", con.Name, con.TokenEnv)
 		}
+	}
+	for _, con := range cfg.Consoles {
+		if con.Outlet == nil {
+			continue
+		}
+		r := &cfg.Restore
+		if con.Outlet.Index < 1 || con.Outlet.MAC == "" || con.Outlet.OffWatts <= 0 {
+			return nil, nil, fmt.Errorf("console %s: the outlet's mac, index and off_watts must be set", con.Name)
+		}
+		if r.Controller == nil || r.Controller.URL == "" || r.Controller.Address == "" || r.After <= 0 || r.StateFile == "" {
+			return nil, nil, errors.New("outlets need restore.controller, after and state_file")
+		}
+		if r.Controller.Site == "" {
+			r.Controller.Site = "default"
+		}
+		// Without these it still shuts down, which matters more
+		r.Controller.Username, r.Controller.Password = os.Getenv("UNIFI_USERNAME"), os.Getenv("UNIFI_PASSWORD")
 	}
 	return cfg, client, nil
 }
@@ -122,6 +148,16 @@ func command(ctx context.Context, cfg *config, client *upsguard.Client, verb, na
 		return client.Ping(ctx, con)
 	case "test":
 		return client.Shutdown(ctx, con, true)
+	case "outlet":
+		if con.Outlet == nil {
+			return fmt.Errorf("%s has no outlet in the config", name)
+		}
+		out, err := cfg.Restore.Controller.Outlet(ctx, con.Outlet)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("outlet %d (%s): on: %t, %.1f W (counts as off up to %.0f W)\n", con.Outlet.Index, out.Name, out.On, out.Watts, con.Outlet.OffWatts)
+		return nil
 	case "unpair":
 		return client.Unpair(ctx, con)
 	}
@@ -132,7 +168,7 @@ func main() {
 	path := flag.String("config", os.Getenv("CONFIG_FILE"), "path to the config")
 	check := flag.Bool("check", false, "validate the config and exit")
 	flag.Usage = func() {
-		fmt.Fprintf(os.Stderr, "Usage: %s [flags] [pair|test|unpair CONSOLE]\n", os.Args[0])
+		fmt.Fprintf(os.Stderr, "Usage: %s [flags] [pair|test|outlet|unpair CONSOLE]\n", os.Args[0])
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -170,6 +206,19 @@ func main() {
 		Poll:     time.Duration(cfg.Poll),
 		Ping:     time.Duration(cfg.Ping),
 		Confirm:  cfg.Confirm,
+	}
+	if cfg.Restore.Controller != nil {
+		guard.Restorer = &upsguard.Restorer{
+			Consoles:  cfg.Consoles,
+			Power:     cfg.Restore.Controller,
+			Answers:   upsguard.Answers,
+			Path:      cfg.Restore.StateFile,
+			After:     time.Duration(cfg.Restore.After),
+			MinCharge: cfg.Restore.MinCharge,
+		}
+		if err := guard.Restorer.Load(); err != nil {
+			log.Printf("can't tell which consoles were shut down: %v", err)
+		}
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /metrics", func(w http.ResponseWriter, _ *http.Request) {
