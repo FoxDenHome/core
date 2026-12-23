@@ -3,6 +3,13 @@ let
   ip = "${pkgs.iproute2}/bin/ip";
   sysctl = "${pkgs.procps}/bin/sysctl";
   ethtool = "${pkgs.ethtool}/bin/ethtool";
+
+  # The patch adds the effect Temperature Nebula, as OpenLinkHub's own are either animated or
+  # follow a temperature, never both. In it each QX fan follows its own sensor and the pump
+  # the CPU, between the MinTemps and MaxTemps of the hub's profile.
+  openlinkhub = pkgs.openlinkhub.overrideAttrs (old: {
+    patches = (old.patches or [ ]) ++ [ ./openlinkhub-temperature-nebula.patch ];
+  });
 in
 {
   # mlx5.nix already sets rx_cqe_compress, rxhash and the ring sizes on every mlx5 port
@@ -50,7 +57,7 @@ in
   '';
 
   # Corsair iCUE LINK hub; the web UI is on 127.0.0.1:27003
-  services.udev.packages = [ pkgs.openlinkhub ];
+  services.udev.packages = [ openlinkhub ];
   users.users.openlinkhub = {
     isSystemUser = true;
     group = "openlinkhub";
@@ -71,13 +78,13 @@ in
       # curves) then go over it on every start, so web UI changes to them last only until
       # the next restart.
       ExecStartPre = pkgs.writeShellScript "openlinkhub-assets" ''
-        src=${pkgs.openlinkhub}/opt/OpenLinkHub
+        src=${openlinkhub}/opt/OpenLinkHub
         ${pkgs.coreutils}/bin/rm -rf static web
         ${pkgs.coreutils}/bin/cp -r --no-preserve=mode "$src/static" "$src/web" .
         ${pkgs.coreutils}/bin/cp -rn --no-preserve=mode "$src/database" .
         ${pkgs.coreutils}/bin/cp -r --no-preserve=mode ${./openlinkhub}/. .
       '';
-      ExecStart = "${pkgs.openlinkhub}/bin/OpenLinkHub";
+      ExecStart = "${openlinkhub}/bin/OpenLinkHub";
       Restart = "on-failure";
       RestartSec = 5;
     };

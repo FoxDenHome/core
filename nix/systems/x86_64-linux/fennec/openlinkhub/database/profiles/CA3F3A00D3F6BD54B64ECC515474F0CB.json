@@ -22,17 +22,17 @@
         "7": "Back"
     },
     "RGBProfiles": {
-        "1": "static",
-        "13": "static",
-        "14": "static",
-        "15": "static",
-        "16": "static",
-        "2": "static",
-        "3": "static",
-        "4": "static",
-        "5": "static",
-        "6": "static",
-        "7": "static"
+        "1": "temperature-nebula",
+        "13": "temperature-nebula",
+        "14": "temperature-nebula",
+        "15": "temperature-nebula",
+        "16": "temperature-nebula",
+        "2": "temperature-nebula",
+        "3": "temperature-nebula",
+        "4": "temperature-nebula",
+        "5": "temperature-nebula",
+        "6": "temperature-nebula",
+        "7": "temperature-nebula"
     },
     "Labels": {
         "1": "Bottom middle",
@@ -61,30 +61,30 @@
         "7": 7
     },
     "MinTemps": {
-        "1": 0,
-        "13": 0,
-        "14": 0,
-        "15": 0,
-        "16": 0,
-        "2": 0,
-        "3": 0,
-        "4": 0,
-        "5": 0,
-        "6": 0,
-        "7": 0
+        "1": 22,
+        "13": 22,
+        "14": 22,
+        "15": 45,
+        "16": 22,
+        "2": 22,
+        "3": 22,
+        "4": 22,
+        "5": 22,
+        "6": 22,
+        "7": 22
     },
     "MaxTemps": {
-        "1": 60,
-        "13": 60,
-        "14": 60,
-        "15": 60,
-        "16": 60,
-        "2": 60,
-        "3": 60,
-        "4": 60,
-        "5": 60,
-        "6": 60,
-        "7": 60
+        "1": 40,
+        "13": 40,
+        "14": 40,
+        "15": 90,
+        "16": 40,
+        "2": 40,
+        "3": 40,
+        "4": 40,
+        "5": 40,
+        "6": 40,
+        "7": 40
     },
     "Positions": [
         "item_4",
@@ -116,7 +116,7 @@
         "15": 100
     },
     "CommanderDuoOverride": {},
-    "MultiRGB": "static",
+    "MultiRGB": "temperature-nebula",
     "MultiProfile": "CPU",
     "SubDeviceRGBProfiles": null,
     "RGBOverride": {

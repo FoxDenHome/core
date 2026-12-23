@@ -1367,6 +1367,46 @@
             "perLed": false,
             "version": 0
         },
+        "temperature-nebula": {
+            "speed": 4,
+            "brightness": 1,
+            "smoothness": 40,
+            "start": {
+                "red": 128,
+                "green": 0,
+                "blue": 255,
+                "brightness": 1,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "middle": {
+                "red": 64,
+                "green": 16,
+                "blue": 255,
+                "brightness": 1,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "end": {
+                "red": 240,
+                "green": 176,
+                "blue": 255,
+                "brightness": 1,
+                "position": 0,
+                "temperature": 0,
+                "Hex": ""
+            },
+            "gradients": null,
+            "minTemp": 20,
+            "maxTemp": 40,
+            "profileName": "Temperature Nebula",
+            "alternateColors": false,
+            "rgbDirection": 0,
+            "perLed": false,
+            "version": 0
+        },
         "watercolor": {
             "speed": 4,
             "brightness": 1,

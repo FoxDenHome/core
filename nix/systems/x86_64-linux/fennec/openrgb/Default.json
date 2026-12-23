@@ -2122,7 +2122,7 @@
       ]
     },
     {
-      "active_mode": 0,
+      "active_mode": 1,
       "colors": [
         2097168,
         2097168,
@@ -2841,6 +2841,25 @@
           "speed": 0,
           "speed_max": 0,
           "speed_min": 0
+        },
+        {
+          "brightness": 0,
+          "brightness_max": 0,
+          "brightness_min": 0,
+          "color_mode": 2,
+          "colors": [
+            2097168,
+            2097672,
+            2102814
+          ],
+          "colors_max": 3,
+          "colors_min": 3,
+          "direction": 0,
+          "flags": 321,
+          "name": "Warp Core",
+          "speed": 0,
+          "speed_max": 100,
+          "speed_min": 0
         }
       ],
       "name": "Lian Li Strimer Wireless 3x8-Pin",
@@ -2865,7 +2884,7 @@
       ]
     },
     {
-      "active_mode": 0,
+      "active_mode": 1,
       "colors": [
         2097168,
         2097168,
@@ -3415,6 +3434,25 @@
           "name": "Direct",
           "speed": 0,
           "speed_max": 0,
+          "speed_min": 0
+        },
+        {
+          "brightness": 0,
+          "brightness_max": 0,
+          "brightness_min": 0,
+          "color_mode": 2,
+          "colors": [
+            2097168,
+            2097672,
+            2102814
+          ],
+          "colors_max": 3,
+          "colors_min": 3,
+          "direction": 0,
+          "flags": 321,
+          "name": "Warp Core",
+          "speed": 0,
+          "speed_max": 100,
           "speed_min": 0
         }
       ],

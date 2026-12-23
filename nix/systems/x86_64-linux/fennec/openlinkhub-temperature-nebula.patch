@@ -1,0 +1,251 @@
+diff --git a/src/devices/lsh/lsh.go b/src/devices/lsh/lsh.go
+index e213b51..91fe697 100644
+--- a/src/devices/lsh/lsh.go
++++ b/src/devices/lsh/lsh.go
+@@ -214,6 +214,7 @@ type Device struct {
+ 	TemperatureProbes      *[]TemperatureProbe
+ 	activeRgb              *rgb.ActiveRGB
+ 	ledProfile             *led.Device
++	nebulaStates           map[int]*rgb.NebulaState // by channel
+ 	Template               string
+ 	HasLCD                 bool
+ 	VendorId               uint16
+@@ -347,6 +348,7 @@ var (
+ 		"pastelspiralrainbow",
+ 		"static",
+ 		"storm",
++		"temperature-nebula",
+ 		"watercolor",
+ 		"wave",
+ 	}
+@@ -5215,6 +5217,29 @@ func (d *Device) generateRgbEffect(k int, channels uint8, startTime *time.Time,
+ 			r.Nebula(startTime)
+ 			buff = r.Output
+ 		}
++	case "temperature-nebula":
++		{
++			// The temperature range is the device's, as with probe-temperature
++			r.MinTemp = d.Devices[k].MinTemp
++			r.MaxTemp = d.Devices[k].MaxTemp
++
++			// The pump shows the CPU's temperature, everything else its own
++			temperature := d.Devices[k].Temperature
++			if d.Devices[k].AIO {
++				temperature = d.CpuTemp
++			}
++
++			if d.nebulaStates == nil {
++				d.nebulaStates = map[int]*rgb.NebulaState{}
++			}
++			state, ok := d.nebulaStates[r.ChannelId]
++			if !ok {
++				state = &rgb.NebulaState{}
++				d.nebulaStates[r.ChannelId] = state
++			}
++			r.TemperatureNebula(state, time.Now(), float64(temperature), d.Devices[k].AIO)
++			buff = r.Output
++		}
+ 	case "marquee":
+ 		{
+ 			r.Marquee(startTime)
+diff --git a/src/rgb/temperaturenebula.go b/src/rgb/temperaturenebula.go
+new file mode 100644
+index 0000000..3d1df4a
+--- /dev/null
++++ b/src/rgb/temperaturenebula.go
+@@ -0,0 +1,110 @@
++package rgb
++
++import (
++	"math"
++	"time"
++)
++
++// NebulaState is where a device's TemperatureNebula is. It moves on by the time between frames, at a speed that
++// follows the temperature, so a change of temperature never makes it jump.
++type NebulaState struct {
++	last  time.Time
++	heat  float64 // 0 at the lowest temperature or below, 1 at the highest or above
++	drift float64 // turns of the nebula
++	pulse float64 // turns of the plasma pulse
++}
++
++const (
++	nebulaHeatSeconds = 4.0 // how slowly the heat follows the temperature
++	nebulaDriftCold   = 0.04
++	nebulaDriftHot    = 0.25
++	nebulaPulseCold   = 0.15
++	nebulaPulseHot    = 0.9
++)
++
++func (s *NebulaState) advance(now time.Time, target float64) {
++	if s.last.IsZero() {
++		s.heat = target
++		s.last = now
++		return
++	}
++	// The frames stop while the system sleeps
++	dt := clamp(now.Sub(s.last).Seconds(), 0, 1)
++	s.last = now
++	s.heat += (target - s.heat) * (1 - math.Exp(-dt/nebulaHeatSeconds))
++	s.drift = math.Mod(s.drift+dt*lerp(nebulaDriftCold, nebulaDriftHot, s.heat), 1)
++	s.pulse = math.Mod(s.pulse+dt*lerp(nebulaPulseCold, nebulaPulseHot, s.heat), 1)
++}
++
++func nebulaWave(turns float64) float64 {
++	return 0.5 + 0.5*math.Sin(turns*2*math.Pi)
++}
++
++// nebulaPulse is the brightness of a pulse by the time since its front passed: it flares up quickly and trails off
++func nebulaPulse(since float64) float64 {
++	phase := since - math.Floor(since)
++	rise := math.Max(0, (phase-0.85)/0.15)
++	return math.Max(math.Exp(-6*phase), rise*rise)
++}
++
++func nebulaMix(from, to Color, amount float64) Color {
++	return Color{
++		Red:   lerp(from.Red, to.Red, amount),
++		Green: lerp(from.Green, to.Green, amount),
++		Blue:  lerp(from.Blue, to.Blue, amount),
++	}
++}
++
++// TemperatureNebula is a nebula drifting between the start and the middle color, with a pulse of plasma, up to the
++// end color, going round in it (or lighting up all of it at once, with throb). From MinTemp to MaxTemp both get
++// faster, and the plasma brighter.
++func (r *ActiveRGB) TemperatureNebula(state *NebulaState, now time.Time, temperature float64, throb bool) {
++	target := 0.0
++	if r.MaxTemp > r.MinTemp {
++		target = clamp((temperature-r.MinTemp)/(r.MaxTemp-r.MinTemp), 0, 1)
++	}
++	state.advance(now, target)
++
++	buf := map[int][]byte{}
++	for j := 0; j < r.LightChannels; j++ {
++		pos := float64(j) / float64(r.LightChannels)
++		drift := 0.6*nebulaWave(pos+state.drift) + 0.4*nebulaWave(2*(pos-state.drift))
++		glow := 0.25 + 0.3*drift
++		color := nebulaMix(*r.RGBStartColor, *r.RGBMiddleColor, drift*lerp(0.35, 0.85, state.heat))
++		color = nebulaMix(Color{}, color, glow)
++
++		since := state.pulse
++		if !throb {
++			since -= pos
++		}
++		pulse := nebulaPulse(since)
++		strength := lerp(0.35, 1, state.heat)
++		color = nebulaMix(color, *r.RGBMiddleColor, 0.8*pulse*strength)
++		color = nebulaMix(color, *r.RGBEndColor, pulse*pulse*strength)
++
++		red := byte(math.Round(clamp(color.Red*r.RGBBrightness, 0, 255)))
++		green := byte(math.Round(clamp(color.Green*r.RGBBrightness, 0, 255)))
++		blue := byte(math.Round(clamp(color.Blue*r.RGBBrightness, 0, 255)))
++
++		if len(r.Buffer) > 0 {
++			r.Buffer[j] = red
++			r.Buffer[j+r.ColorOffset] = green
++			r.Buffer[j+(r.ColorOffset*2)] = blue
++		} else {
++			buf[j] = []byte{red, green, blue}
++			if r.IsAIO && r.HasLCD {
++				if j > 15 && j < 20 {
++					buf[j] = []byte{0, 0, 0}
++				}
++			}
++		}
++	}
++	// Raw colors
++	r.Raw = buf
++
++	if r.Inverted {
++		r.Output = SetColorInverted(buf)
++	} else {
++		r.Output = SetColor(buf)
++	}
++}
+diff --git a/src/rgb/temperaturenebula_test.go b/src/rgb/temperaturenebula_test.go
+new file mode 100644
+index 0000000..33b6869
+--- /dev/null
++++ b/src/rgb/temperaturenebula_test.go
+@@ -0,0 +1,79 @@
++package rgb
++
++import (
++	"math"
++	"testing"
++	"time"
++)
++
++func nebulaRGB(brightness float64) *ActiveRGB {
++	r := New(34, 4, &Color{Red: 128, Blue: 255}, &Color{Red: 255, Green: 224, Blue: 255}, brightness, 1, 0, true)
++	r.RGBMiddleColor = &Color{Red: 48, Green: 48, Blue: 255}
++	r.MinTemp = 20
++	r.MaxTemp = 40
++	return r
++}
++
++// run plays seconds of the effect at 50 frames a second, and returns the turns the pulse made and the last frame
++func run(state *NebulaState, start time.Time, seconds, temperature float64) (float64, []byte) {
++	r := nebulaRGB(1)
++	turns := 0.0
++	for i := 0; i <= int(seconds*50); i++ {
++		before := state.pulse
++		r.TemperatureNebula(state, start.Add(time.Duration(i)*20*time.Millisecond), temperature, false)
++		turns += math.Mod(state.pulse-before+1, 1)
++	}
++	return turns, r.Output
++}
++
++func TestTemperatureNebulaSpeedFollowsTemperature(t *testing.T) {
++	start := time.Unix(1000, 0)
++	cold, _ := run(&NebulaState{}, start, 20, 10)
++	warm, _ := run(&NebulaState{}, start, 20, 30)
++	hot, _ := run(&NebulaState{}, start, 20, 90)
++	if math.Abs(cold-20*nebulaPulseCold) > 0.01 || math.Abs(hot-20*nebulaPulseHot) > 0.01 || warm <= cold || warm >= hot {
++		t.Fatalf("pulse turns in 20 s: cold %v, warm %v, hot %v", cold, warm, hot)
++	}
++}
++
++func TestTemperatureNebulaIsContinuous(t *testing.T) {
++	start := time.Unix(1000, 0)
++	state := &NebulaState{}
++	run(state, start, 10, 20)
++	before := *state
++	r := nebulaRGB(1)
++	r.TemperatureNebula(state, before.last.Add(20*time.Millisecond), 40, false)
++	if d := state.heat - before.heat; d <= 0 || d > 0.01 {
++		t.Fatalf("heat jumped by %v", d)
++	}
++	// After a suspend it goes on where it was
++	before = *state
++	r.TemperatureNebula(state, before.last.Add(8*time.Hour), 20, false)
++	if d := math.Mod(state.pulse-before.pulse+1, 1); d > nebulaPulseHot {
++		t.Fatalf("pulse jumped by %v turns", d)
++	}
++}
++
++func TestTemperatureNebulaColors(t *testing.T) {
++	r := nebulaRGB(0.05)
++	state := &NebulaState{}
++	for i := 0; i < 1000; i++ {
++		r.TemperatureNebula(state, time.Unix(1000, int64(i)*20_000_000), 40, i%2 == 0)
++		if len(r.Output) != 34*3 {
++			t.Fatalf("%d bytes for 34 LEDs", len(r.Output))
++		}
++		for j := 0; j < len(r.Output); j += 3 {
++			red, green, blue := r.Output[j], r.Output[j+1], r.Output[j+2]
++			if blue == 0 || blue > 13 || red > blue || green > blue {
++				t.Fatalf("LED %d is %d,%d,%d", j/3, red, green, blue)
++			}
++		}
++	}
++	r.RGBBrightness = 0
++	r.TemperatureNebula(state, time.Unix(2000, 0), 40, false)
++	for _, value := range r.Output {
++		if value != 0 {
++			t.Fatal("lit at brightness 0")
++		}
++	}
++}

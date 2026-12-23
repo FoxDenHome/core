@@ -112,10 +112,10 @@ index 1fda0ed..8891bb6 100644
 +REGISTER_CUSTOM_UDEV_RULE(lianli_sl_wireless, "Lian Li SL Wireless", "SUBSYSTEMS==\"usb\", ATTRS{idVendor}==\"0416\", ATTRS{idProduct}==\"804[01]\", TAG+=\"uaccess\", TAG+=\"Lian_Li_SL_Wireless\"");
 diff --git a/Controllers/LianLiController/LianLiSLWirelessController/LianLiSLWirelessController.cpp b/Controllers/LianLiController/LianLiSLWirelessController/LianLiSLWirelessController.cpp
 new file mode 100644
-index 0000000..d0b82d4
+index 0000000..8675ab8
 --- /dev/null
 +++ b/Controllers/LianLiController/LianLiSLWirelessController/LianLiSLWirelessController.cpp
-@@ -0,0 +1,474 @@
+@@ -0,0 +1,518 @@
 +/*---------------------------------------------------------*\
 +| LianLiSLWirelessController.cpp                            |
 +|                                                           |
@@ -166,9 +166,25 @@ index 0000000..d0b82d4
 +#define DEV_RX_TYPE_OFFSET          13
 +#define DEV_TYPE_OFFSET             18
 +#define DEV_FAN_NUM_OFFSET          19
++#define DEV_EFFECT_INDEX_OFFSET     20
 +#define DEV_FAN_TYPES_OFFSET        24
 +#define DEV_VALIDATION_OFFSET       41
 +#define DEV_VALIDATION_VALUE        0x1C
++
++/*---------------------------------------------------------*\
++| What the devices have memory for: the window effects are  |
++| compressed with, and the size of a compressed effect      |
++\*---------------------------------------------------------*/
++#define EFFECT_DICT_SIZE            4096
++#define EFFECT_MAX_COMPRESSED       12288
++
++/*---------------------------------------------------------*\
++| Effects are sent again if the device doesn't report them  |
++| as playing soon after                                     |
++\*---------------------------------------------------------*/
++#define EFFECT_ATTEMPTS             3
++#define EFFECT_CONFIRM_POLLS        8
++#define EFFECT_CONFIRM_POLL_MS      150
 +
 +#define DEFAULT_CHANNEL             8
 +static const uint8_t valid_channels[] = { 1, 7, 11, 15, 17, 21, 25, 29, 31, 33, 35, 39 };
@@ -216,7 +232,7 @@ index 0000000..d0b82d4
 +    return hpatch_TRUE;
 +}
 +
-+static bool tuz_compress_mem(const std::vector<uint8_t>& in, std::vector<uint8_t>& out)
++bool LianLiSLWirelessController::CompressEffect(const std::vector<uint8_t>& in, std::vector<uint8_t>& out)
 +{
 +    tuz_mem_input input;
 +    input.data                      = &in;
@@ -234,9 +250,12 @@ index 0000000..d0b82d4
 +    output.stream.read_writed       = NULL;
 +    output.stream.write             = tuz_mem_write;
 +
++    tuz_TCompressProps props        = tuz_kDefaultCompressProps;
++    props.dictSize                  = EFFECT_DICT_SIZE;
++
 +    try
 +    {
-+        hpatch_StreamPos_t size = tuz_compress(&output.stream, &input.stream, &tuz_kDefaultCompressProps);
++        hpatch_StreamPos_t size = tuz_compress(&output.stream, &input.stream, &props);
 +        out.resize((size_t)size);
 +    }
 +    catch(const std::exception& e)
@@ -245,7 +264,7 @@ index 0000000..d0b82d4
 +        return false;
 +    }
 +
-+    return true;
++    return(out.size() <= EFFECT_MAX_COMPRESSED);
 +}
 +
 +LianLiSLWirelessController::LianLiSLWirelessController(libusb_device_handle* tx, libusb_device_handle* rx)
@@ -405,6 +424,11 @@ index 0000000..d0b82d4
 +        dev.channel     = entry[DEV_CHANNEL_OFFSET];
 +        dev.rx_type     = entry[DEV_RX_TYPE_OFFSET];
 +        dev.fan_num     = entry[DEV_FAN_NUM_OFFSET];
++        dev.effect_index = 0;
++        for(int i = 0; i < 4; i++)
++        {
++            dev.effect_index = (dev.effect_index << 8) | entry[DEV_EFFECT_INDEX_OFFSET + i];
++        }
 +        dev.dev_type    = (dev.fan_num > 0) ? dev.fan_types[0] : entry[DEV_TYPE_OFFSET];
 +        dev.bound_to_us = (memcmp(dev.master_mac, master_mac, 6) == 0);
 +
@@ -494,28 +518,52 @@ index 0000000..d0b82d4
 +    return true;
 +}
 +
-+bool LianLiSLWirelessController::SetLEDEffect(const LianLiSLWirelessDevice& dev, const std::vector<uint8_t>& rgb_data, uint16_t frame_count, uint16_t interval)
++bool LianLiSLWirelessController::SetLEDEffect(const LianLiSLWirelessDevice& dev, const std::vector<uint8_t>& compressed, uint16_t frame_count, uint16_t interval)
 +{
-+    std::vector<uint8_t> compressed;
-+
-+    if(!tuz_compress_mem(rgb_data, compressed))
-+    {
-+        return false;
-+    }
-+
-+    size_t  total_packets = (compressed.size() + LED_PAYLOAD_PER_PACKET - 1) / LED_PAYLOAD_PER_PACKET;
-+    uint8_t meta[RF_PACKET_SIZE];
-+
-+    if(total_packets + 1 > 0xFF)
++    if(compressed.size() > EFFECT_MAX_COMPRESSED)
 +    {
 +        LOG_ERROR("[Lian Li SL Wireless] LED effect too large (%zu bytes compressed)", compressed.size());
 +        return false;
 +    }
 +
 +    /*-----------------------------------------------------*\
-+    | The effect index tells effects apart: the time in ms  |
++    | The effect index tells effects apart: the time in ms. |
++    | The top bit keeps its first byte from being taken for |
++    | an RX type, which lian-li-linux found some devices do |
 +    \*-----------------------------------------------------*/
-+    uint32_t effect_index = (uint32_t)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
++    uint32_t effect_index = (uint32_t)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count() | 0x80000000;
++
++    for(int attempt = 0; attempt < EFFECT_ATTEMPTS; attempt++)
++    {
++        if(!SendLEDEffect(dev, compressed, frame_count, interval, effect_index))
++        {
++            return false;
++        }
++
++        for(int poll = 0; poll < EFFECT_CONFIRM_POLLS; poll++)
++        {
++            std::this_thread::sleep_for(std::chrono::milliseconds(EFFECT_CONFIRM_POLL_MS));
++
++            for(const LianLiSLWirelessDevice& current : QueryDevices())
++            {
++                if(memcmp(current.mac, dev.mac, 6) == 0 && current.effect_index == effect_index)
++                {
++                    LOG_DEBUG("[Lian Li SL Wireless] %s plays the new effect (%zu bytes, attempt %d, poll %d)", MACToString(dev.mac).c_str(), compressed.size(), attempt + 1, poll + 1);
++                    return true;
++                }
++            }
++        }
++    }
++
++    LOG_WARNING("[Lian Li SL Wireless] %s didn't take the new effect (%zu bytes)", MACToString(dev.mac).c_str(), compressed.size());
++    return false;
++}
++
++bool LianLiSLWirelessController::SendLEDEffect(const LianLiSLWirelessDevice& dev, const std::vector<uint8_t>& compressed, uint16_t frame_count, uint16_t interval, uint32_t effect_index)
++{
++    size_t  total_packets = (compressed.size() + LED_PAYLOAD_PER_PACKET - 1) / LED_PAYLOAD_PER_PACKET;
++    uint8_t meta[RF_PACKET_SIZE];
++
 +    uint32_t clen         = (uint32_t)compressed.size();
 +
 +    memset(meta, 0, sizeof(meta));
@@ -538,10 +586,6 @@ index 0000000..d0b82d4
 +    meta[27] = dev.led_count;
 +    meta[32] = (uint8_t)(interval >> 8);
 +    meta[33] = (uint8_t)(interval);
-+    meta[35] = (uint8_t)(interval >> 8);
-+    meta[36] = (uint8_t)(interval);
-+    meta[37] = 1;   /* isOuterMatchMax  */
-+    meta[39] = 1;   /* total_sub_frame  */
 +
 +    std::lock_guard<std::mutex> lock(dev_mutex);
 +
@@ -592,10 +636,10 @@ index 0000000..d0b82d4
 +}
 diff --git a/Controllers/LianLiController/LianLiSLWirelessController/LianLiSLWirelessController.h b/Controllers/LianLiController/LianLiSLWirelessController/LianLiSLWirelessController.h
 new file mode 100644
-index 0000000..202b49a
+index 0000000..4179222
 --- /dev/null
 +++ b/Controllers/LianLiController/LianLiSLWirelessController/LianLiSLWirelessController.h
-@@ -0,0 +1,89 @@
+@@ -0,0 +1,96 @@
 +/*---------------------------------------------------------*\
 +| LianLiSLWirelessController.h                              |
 +|                                                           |
@@ -641,6 +685,7 @@ index 0000000..202b49a
 +    uint8_t         fan_num;
 +    uint8_t         fan_types[4];
 +    uint8_t         led_count;
++    uint32_t        effect_index;
 +    bool            bound_to_us;
 +};
 +
@@ -659,10 +704,15 @@ index 0000000..202b49a
 +    std::vector<LianLiSLWirelessDevice> QueryDevices();
 +
 +    /*-----------------------------------------------------*\
-+    | rgb_data holds frame_count frames of led_count R,G,B  |
-+    | triplets                                              |
++    | An effect is frame_count frames of led_count R,G,B    |
++    | triplets, which the device stores and loops by        |
++    | itself. CompressEffect is false for one too large for |
++    | it, and SetLEDEffect waits until the device plays it  |
++    | (false if it never does). interval is the time per    |
++    | frame, in units of 0.625 ms                           |
 +    \*-----------------------------------------------------*/
-+    bool                                SetLEDEffect(const LianLiSLWirelessDevice& dev, const std::vector<uint8_t>& rgb_data, uint16_t frame_count, uint16_t interval);
++    static bool                         CompressEffect(const std::vector<uint8_t>& rgb_data, std::vector<uint8_t>& compressed);
++    bool                                SetLEDEffect(const LianLiSLWirelessDevice& dev, const std::vector<uint8_t>& compressed, uint16_t frame_count, uint16_t interval);
 +    bool                                SaveConfig(uint8_t channel);
 +
 +    std::string                         GetMasterMAC();
@@ -682,15 +732,173 @@ index 0000000..202b49a
 +    bool                                QueryMaster(uint8_t channel);
 +    bool                                QueryDevicesOnce(std::vector<LianLiSLWirelessDevice>& out);
 +
++    bool                                SendLEDEffect(const LianLiSLWirelessDevice& dev, const std::vector<uint8_t>& compressed, uint16_t frame_count, uint16_t interval, uint32_t effect_index);
 +    bool                                SendRFPacket(const uint8_t* data, uint8_t channel, uint8_t rx_type);
 +    bool                                SendRFPacketRepeat(const uint8_t* data, uint8_t channel, uint8_t rx_type, int repeats, unsigned int sleep_ms);
 +};
+diff --git a/Controllers/LianLiController/LianLiSLWirelessController/LianLiSLWirelessWarpCore.cpp b/Controllers/LianLiController/LianLiSLWirelessController/LianLiSLWirelessWarpCore.cpp
+new file mode 100644
+index 0000000..17624d5
+--- /dev/null
++++ b/Controllers/LianLiController/LianLiSLWirelessController/LianLiSLWirelessWarpCore.cpp
+@@ -0,0 +1,114 @@
++/*---------------------------------------------------------*\
++| LianLiSLWirelessWarpCore.cpp                              |
++|                                                           |
++|   The warp core animation the Lian Li Strimer Wireless    |
++|   cables store and loop by themselves                     |
++|                                                           |
++|   This file is part of the OpenRGB project                |
++|   SPDX-License-Identifier: GPL-2.0-or-later               |
++\*---------------------------------------------------------*/
++
++#include <algorithm>
++#include <cmath>
++#include "LianLiSLWirelessWarpCore.h"
++
++/*---------------------------------------------------------*\
++| Pulses under way in each half of the cable at a time      |
++\*---------------------------------------------------------*/
++#define PULSES_PER_HALF             1.5
++
++struct warp_color
++{
++    double r;
++    double g;
++    double b;
++};
++
++static warp_color ToWarpColor(RGBColor color)
++{
++    return { (double)RGBGetRValue(color), (double)RGBGetGValue(color), (double)RGBGetBValue(color) };
++}
++
++static warp_color Mix(warp_color from, warp_color to, double amount)
++{
++    return { from.r + (to.r - from.r) * amount, from.g + (to.g - from.g) * amount, from.b + (to.b - from.b) * amount };
++}
++
++static double Wave(double turns)
++{
++    return(0.5 + 0.5 * std::sin(turns * 2.0 * 3.14159265358979323846));
++}
++
++/*---------------------------------------------------------*\
++| A pulse at a point, by the time since its front passed    |
++| (in pulse periods): it flares up quickly and trails off   |
++\*---------------------------------------------------------*/
++static double Pulse(double since)
++{
++    double phase = since - std::floor(since);
++    double rise  = std::max(0.0, (phase - 0.85) / 0.15);
++
++    return(std::max(std::exp(-6.0 * phase), rise * rise));
++}
++
++static uint8_t Quantize(double value, unsigned int step)
++{
++    unsigned int rounded = (unsigned int)std::lround(value / step) * step;
++
++    return((uint8_t)std::min(rounded, 255u));
++}
++
++std::vector<uint8_t> RenderWarpCore(RGBColor nebula, RGBColor plasma, RGBColor core, unsigned int lanes, unsigned int lane_length, unsigned int first_frame, unsigned int step)
++{
++    const warp_color     nebula_color = ToWarpColor(nebula);
++    const warp_color     plasma_color = ToWarpColor(plasma);
++    const warp_color     core_color   = ToWarpColor(core);
++    std::vector<uint8_t> rgb_data;
++
++    rgb_data.reserve(WARP_CORE_FRAMES * lanes * lane_length * 3);
++
++    for(unsigned int frame = 0; frame < WARP_CORE_FRAMES; frame++)
++    {
++        const double loop = (double)((first_frame + frame) % WARP_CORE_FRAMES) / WARP_CORE_FRAMES;
++
++        for(unsigned int lane = 0; lane < lanes; lane++)
++        {
++            for(unsigned int led = 0; led < lane_length; led++)
++            {
++                /*-----------------------------------------*\
++                | 0 at the reaction chamber in the middle   |
++                | of the cable, 1 at its ends               |
++                \*-----------------------------------------*/
++                const double distance = std::fabs(2.0 * led - (lane_length - 1)) / (lane_length - 1);
++                const double chamber  = std::exp(-std::pow(distance / 0.22, 2));
++
++                /*-----------------------------------------*\
++                | The nebula drifts between the first two   |
++                | colors, and every whole number of turns   |
++                | in a loop makes it seamless               |
++                \*-----------------------------------------*/
++                const double drift    = 0.6 * Wave(loop + 0.6 * distance) + 0.4 * Wave(2.0 * loop - 0.9 * distance);
++                warp_color   color    = Mix(nebula_color, plasma_color, drift * 0.6);
++                const double glow     = 0.2 + 0.25 * drift;
++
++                color = { color.r * glow, color.g * glow, color.b * glow };
++
++                /*-----------------------------------------*\
++                | The pulses run from the ends into the     |
++                | chamber, which flares as they arrive      |
++                \*-----------------------------------------*/
++                const double pulse    = Pulse(loop * WARP_CORE_PULSES - (1.0 - distance) * PULSES_PER_HALF);
++                const double heat     = pulse * pulse * (0.45 + 0.55 * chamber);
++
++                color = Mix(color, plasma_color, std::max(pulse * 0.8, chamber * 0.5));
++                color = Mix(color, core_color, std::max(heat, chamber * 0.25));
++
++                rgb_data.push_back(Quantize(color.r, step));
++                rgb_data.push_back(Quantize(color.g, step));
++                rgb_data.push_back(Quantize(color.b, step));
++            }
++        }
++    }
++
++    return(rgb_data);
++}
+diff --git a/Controllers/LianLiController/LianLiSLWirelessController/LianLiSLWirelessWarpCore.h b/Controllers/LianLiController/LianLiSLWirelessController/LianLiSLWirelessWarpCore.h
+new file mode 100644
+index 0000000..a580eda
+--- /dev/null
++++ b/Controllers/LianLiController/LianLiSLWirelessController/LianLiSLWirelessWarpCore.h
+@@ -0,0 +1,31 @@
++/*---------------------------------------------------------*\
++| LianLiSLWirelessWarpCore.h                                |
++|                                                           |
++|   The warp core animation the Lian Li Strimer Wireless    |
++|   cables store and loop by themselves                     |
++|                                                           |
++|   This file is part of the OpenRGB project                |
++|   SPDX-License-Identifier: GPL-2.0-or-later               |
++\*---------------------------------------------------------*/
++
++#pragma once
++
++#include <cstdint>
++#include <vector>
++#include "RGBControllerInterface.h"
++
++/*---------------------------------------------------------*\
++| Frames from one plasma pulse to the next, and pulses in a |
++| loop (in which the nebula behind them goes round once)    |
++\*---------------------------------------------------------*/
++#define WARP_CORE_PULSE_FRAMES      72
++#define WARP_CORE_PULSES            4
++#define WARP_CORE_FRAMES            (WARP_CORE_PULSE_FRAMES * WARP_CORE_PULSES)
++
++/*---------------------------------------------------------*\
++| Renders the loop as R,G,B triplets, frame by frame and    |
++| lane by lane, beginning at first_frame. Channels are      |
++| rounded to multiples of step, which makes it compress     |
++| better.                                                   |
++\*---------------------------------------------------------*/
++std::vector<uint8_t> RenderWarpCore(RGBColor nebula, RGBColor plasma, RGBColor core, unsigned int lanes, unsigned int lane_length, unsigned int first_frame, unsigned int step);
 diff --git a/Controllers/LianLiController/LianLiSLWirelessController/RGBController_LianLiSLWireless.cpp b/Controllers/LianLiController/LianLiSLWirelessController/RGBController_LianLiSLWireless.cpp
 new file mode 100644
-index 0000000..1f23deb
+index 0000000..9105d51
 --- /dev/null
 +++ b/Controllers/LianLiController/LianLiSLWirelessController/RGBController_LianLiSLWireless.cpp
-@@ -0,0 +1,136 @@
+@@ -0,0 +1,252 @@
 +/*---------------------------------------------------------*\
 +| RGBController_LianLiSLWireless.cpp                        |
 +|                                                           |
@@ -701,7 +909,9 @@ index 0000000..1f23deb
 +|   SPDX-License-Identifier: GPL-2.0-or-later               |
 +\*---------------------------------------------------------*/
 +
++#include <cmath>
 +#include "RGBController_LianLiSLWireless.h"
++#include "LianLiSLWirelessWarpCore.h"
 +
 +/**------------------------------------------------------------------*\
 +    @name Lian Li SL Wireless
@@ -709,10 +919,12 @@ index 0000000..1f23deb
 +    @type USB
 +    @save :white_check_mark:
 +    @direct :rotating_light:
-+    @effects :x:
++    @effects :white_check_mark:
 +    @detectors DetectLianLiSLWireless
 +    @comment Every update sends the whole strip over RF as a compressed
-+        effect, which takes ~100ms. Only the Strimer Wireless cables
++        effect, which takes ~100ms. The Strimer Wireless cables' Warp
++        Core is an animation they store and loop by themselves, so only
++        changes to it are sent. Only the Strimer Wireless cables
 +        have been tested; fans use the LED counts of the reference
 +        implementation.
 +\*-------------------------------------------------------------------*/
@@ -725,10 +937,35 @@ index 0000000..1f23deb
 +#define LIANLI_SL_WIRELESS_FRAMES       2
 +#define LIANLI_SL_WIRELESS_INTERVAL     100
 +
++enum
++{
++    LIANLI_SL_WIRELESS_MODE_DIRECT      = 0,
++    LIANLI_SL_WIRELESS_MODE_WARP_CORE   = 1,
++};
++
++/*---------------------------------------------------------*\
++| Warp Core's time per frame at speed 0 and at full speed,  |
++| in units of 0.625 ms: a pulse every 3.2 s or every 0.9 s. |
++| Lian Li's own effects go down to 20                       |
++\*---------------------------------------------------------*/
++#define WARP_CORE_SPEED_MAX             100
++#define WARP_CORE_INTERVAL_SLOW         71.0
++#define WARP_CORE_INTERVAL_FAST         20.0
++
++#define STRIMER_LANES                   6
++
 +RGBController_LianLiSLWireless::RGBController_LianLiSLWireless(std::shared_ptr<LianLiSLWirelessController> controller_ptr, const LianLiSLWirelessDevice& device_info)
 +{
 +    controller          = controller_ptr;
 +    device              = device_info;
++    loop_frame          = 0;
++    loop_interval       = 0;
++
++    /*-----------------------------------------------------*\
++    | Uploads are slow: an update that comes in during one  |
++    | must not be lost                                      |
++    \*-----------------------------------------------------*/
++    flags              |= CONTROLLER_FLAG_RESET_BEFORE_UPDATE;
 +
 +    vendor              = "Lian Li";
 +    location            = "RF: " + controller->GetMasterMAC();
@@ -756,10 +993,30 @@ index 0000000..1f23deb
 +
 +    mode Direct;
 +    Direct.name         = "Direct";
-+    Direct.value        = 0;
++    Direct.value        = LIANLI_SL_WIRELESS_MODE_DIRECT;
 +    Direct.flags        = MODE_FLAG_HAS_PER_LED_COLOR | MODE_FLAG_MANUAL_SAVE;
 +    Direct.color_mode   = MODE_COLORS_PER_LED;
 +    modes.push_back(Direct);
++
++    if(device.dev_type == LIANLI_SL_WIRELESS_TYPE_STRIMER_ATX || device.dev_type == LIANLI_SL_WIRELESS_TYPE_STRIMER_3PCIE)
++    {
++        /*-------------------------------------------------*\
++        | Colors: the nebula, the plasma and its white-hot  |
++        | core                                              |
++        \*-------------------------------------------------*/
++        mode WarpCore;
++        WarpCore.name       = "Warp Core";
++        WarpCore.value      = LIANLI_SL_WIRELESS_MODE_WARP_CORE;
++        WarpCore.flags      = MODE_FLAG_HAS_SPEED | MODE_FLAG_HAS_MODE_SPECIFIC_COLOR | MODE_FLAG_MANUAL_SAVE;
++        WarpCore.color_mode = MODE_COLORS_MODE_SPECIFIC;
++        WarpCore.speed_min  = 0;
++        WarpCore.speed_max  = WARP_CORE_SPEED_MAX;
++        WarpCore.speed      = 0;
++        WarpCore.colors_min = 3;
++        WarpCore.colors_max = 3;
++        WarpCore.colors     = { ToRGBColor(128, 0, 255), ToRGBColor(48, 48, 255), ToRGBColor(255, 224, 255) };
++        modes.push_back(WarpCore);
++    }
 +
 +    SetupZones();
 +}
@@ -790,9 +1047,10 @@ index 0000000..1f23deb
 +    SetupColors();
 +}
 +
-+void RGBController_LianLiSLWireless::DeviceUpdateLEDs()
++void RGBController_LianLiSLWireless::UploadColors()
 +{
 +    std::vector<uint8_t> rgb_data;
++    std::vector<uint8_t> compressed;
 +    rgb_data.reserve(LIANLI_SL_WIRELESS_FRAMES * colors.size() * 3);
 +
 +    for(unsigned int frame = 0; frame < LIANLI_SL_WIRELESS_FRAMES; frame++)
@@ -805,7 +1063,66 @@ index 0000000..1f23deb
 +        }
 +    }
 +
-+    controller->SetLEDEffect(device, rgb_data, LIANLI_SL_WIRELESS_FRAMES, LIANLI_SL_WIRELESS_INTERVAL);
++    loop_interval = 0;
++
++    if(LianLiSLWirelessController::CompressEffect(rgb_data, compressed))
++    {
++        controller->SetLEDEffect(device, compressed, LIANLI_SL_WIRELESS_FRAMES, LIANLI_SL_WIRELESS_INTERVAL);
++    }
++}
++
++unsigned int RGBController_LianLiSLWireless::LoopFrame()
++{
++    if(loop_interval == 0)
++    {
++        return(0);
++    }
++
++    std::chrono::duration<double, std::milli> elapsed = std::chrono::steady_clock::now() - loop_start;
++
++    return((loop_frame + (unsigned int)std::fmod(elapsed.count() / (loop_interval * 0.625), WARP_CORE_FRAMES)) % WARP_CORE_FRAMES);
++}
++
++void RGBController_LianLiSLWireless::UploadWarpCore()
++{
++    const mode&          warp_core   = modes[active_mode];
++    const double         speed       = (double)warp_core.speed / WARP_CORE_SPEED_MAX;
++    const unsigned int   interval    = (unsigned int)std::lround(WARP_CORE_INTERVAL_SLOW * std::pow(WARP_CORE_INTERVAL_FAST / WARP_CORE_INTERVAL_SLOW, speed));
++    const unsigned int   first_frame = LoopFrame();
++    std::vector<uint8_t> compressed;
++
++    /*-----------------------------------------------------*\
++    | Bright colors have more shades, up to too many for    |
++    | the cable's memory: use fewer until they fit          |
++    \*-----------------------------------------------------*/
++    unsigned int step = 1;
++
++    while(!LianLiSLWirelessController::CompressEffect(RenderWarpCore(warp_core.colors[0], warp_core.colors[1], warp_core.colors[2], STRIMER_LANES, device.led_count / STRIMER_LANES, first_frame, step), compressed))
++    {
++        if(++step > 16)
++        {
++            return;
++        }
++    }
++
++    if(controller->SetLEDEffect(device, compressed, WARP_CORE_FRAMES, (uint16_t)interval))
++    {
++        loop_start    = std::chrono::steady_clock::now();
++        loop_frame    = first_frame;
++        loop_interval = interval;
++    }
++}
++
++/*---------------------------------------------------------*\
++| The LED colors only matter in Direct, but updates of them |
++| come in every mode (loading a profile sends both)         |
++\*---------------------------------------------------------*/
++void RGBController_LianLiSLWireless::DeviceUpdateLEDs()
++{
++    if(modes[active_mode].value == LIANLI_SL_WIRELESS_MODE_DIRECT)
++    {
++        UploadColors();
++    }
 +}
 +
 +void RGBController_LianLiSLWireless::DeviceUpdateZoneLEDs(int /*zone*/)
@@ -820,7 +1137,14 @@ index 0000000..1f23deb
 +
 +void RGBController_LianLiSLWireless::DeviceUpdateMode()
 +{
-+    DeviceUpdateLEDs();
++    if(modes[active_mode].value == LIANLI_SL_WIRELESS_MODE_WARP_CORE)
++    {
++        UploadWarpCore();
++    }
++    else
++    {
++        UploadColors();
++    }
 +}
 +
 +void RGBController_LianLiSLWireless::DeviceSaveMode()
@@ -829,10 +1153,10 @@ index 0000000..1f23deb
 +}
 diff --git a/Controllers/LianLiController/LianLiSLWirelessController/RGBController_LianLiSLWireless.h b/Controllers/LianLiController/LianLiSLWirelessController/RGBController_LianLiSLWireless.h
 new file mode 100644
-index 0000000..4c20ab5
+index 0000000..27f895f
 --- /dev/null
 +++ b/Controllers/LianLiController/LianLiSLWirelessController/RGBController_LianLiSLWireless.h
-@@ -0,0 +1,35 @@
+@@ -0,0 +1,48 @@
 +/*---------------------------------------------------------*\
 +| RGBController_LianLiSLWireless.h                          |
 +|                                                           |
@@ -845,6 +1169,7 @@ index 0000000..4c20ab5
 +
 +#pragma once
 +
++#include <chrono>
 +#include <memory>
 +#include "LianLiSLWirelessController.h"
 +#include "RGBController.h"
@@ -867,6 +1192,18 @@ index 0000000..4c20ab5
 +private:
 +    std::shared_ptr<LianLiSLWirelessController> controller;
 +    LianLiSLWirelessDevice                      device;
++
++    /*-----------------------------------------------------*\
++    | The warp core loop the cable plays, to carry on from  |
++    | where it is when it's replaced (interval 0: none)     |
++    \*-----------------------------------------------------*/
++    std::chrono::steady_clock::time_point       loop_start;
++    unsigned int                                loop_frame;
++    unsigned int                                loop_interval;
++
++    unsigned int LoopFrame();
++    void UploadColors();
++    void UploadWarpCore();
 +};
 diff --git a/OpenRGB.pro b/OpenRGB.pro
 index 4ab5a3c..b625535 100644

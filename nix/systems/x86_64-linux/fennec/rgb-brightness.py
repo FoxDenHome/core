@@ -1,4 +1,5 @@
-"""One brightness for all of fennec's RGB, shown by Plasma as the keyboard backlight.
+"""One brightness for all of fennec's RGB, shown by Plasma as the keyboard backlight, and
+the effects that follow the CPU's and GPU's heat in OpenRGB.
 
 It makes an LED class device through uleds (rgb::kbd_backlight). UPower takes any LED
 named *kbd_backlight* as a keyboard backlight, so Plasma gets a slider and the keyboard
@@ -19,19 +20,36 @@ channel reaches 255, where that colour stays. At 255 everything is at full inten
   checked again every few seconds.
 
 The last level is kept in the state file and set again at startup.
+
+The effects (purple, blue and white, in the brightness the base profile's colours give):
+
+- --openrgb-nebula ZONE=HEAT[:R,G,B]: a zone of the mainboard, which only shows what it's sent, so
+  a nebula with plasma pulses is drawn here, frame by frame. Heat makes it faster and the
+  plasma brighter. It's OpenLinkHub's Temperature Nebula (openlinkhub-temperature-nebula.patch)
+  for LEDs in a row. R,G,B are gains for LEDs whose channels aren't equally strong.
+- --openrgb-warp-core CONTROLLER=HEAT: a Strimer Wireless cable in its Warp Core mode, an
+  animation it stores and plays by itself (openrgb/lianli-sl-wireless.patch). Heat only
+  sets its speed, which means sending it all again over a slow radio link: it's done in
+  steps, and not often.
+
+HEAT is cpu, gpu or system (the higher of the two).
 """
 
 import argparse
 import copy
+import glob
 import json
+import math
 import os
 import select
 import socket
 import struct
 import sys
+import threading
 import time
 import urllib.request
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any, TypedDict, TypeVar
 
 T = TypeVar("T")
@@ -40,20 +58,50 @@ LED_MAX = 255
 APPLY_INTERVAL = 0.25  # at most this often while the slider moves
 CHECK_INTERVAL = 10.0
 
+ORGB_GET_CONTROLLER_COUNT = 0
+ORGB_GET_CONTROLLER_DATA = 1
+ORGB_UPDATE_LEDS = 1050
+ORGB_UPDATE_MODE = 1101
 ORGB_LOAD_PROFILE = 152
 ORGB_GET_ACTIVE_PROFILE = 156
 ORGB_SET_CLIENT_NAME = 50
 
+HEATS = ("cpu", "gpu", "system")
+SENSOR_INTERVAL = 1.0
+HEAT_SECONDS = 4.0  # how slowly the effects follow the sensors
+FRAME_INTERVAL = 1 / 25
+REFRESH_INTERVAL = 5.0  # an unchanged frame is sent again this often
+
+WARP_CORE = "Warp Core"
+WARP_CORE_STEP = 20  # the speed (0-100) changes by at least this much,
+WARP_CORE_INTERVAL = 15.0  # and at most this often
+
+# Full-intensity (red, green, blue), as in openlinkhub's temperature-nebula profile
+Rgb = tuple[float, float, float]
+BLACK: Rgb = (0, 0, 0)
+NEBULA: Rgb = (128, 0, 255)
+PLASMA: Rgb = (64, 16, 255)
+CORE: Rgb = (240, 176, 255)
+
 
 # The parts of an OpenRGB profile (JSON) this looks at; the rest is copied as it is
 class OrgbMode(TypedDict, total=False):
+    name: str
+    speed: int
     colors: list[int]
+
+
+class OrgbZone(TypedDict):
+    name: str
+    leds_count: int
 
 
 class OrgbController(TypedDict, total=False):
+    name: str
     colors: list[int]
     modes: list[OrgbMode]
     active_mode: int
+    zones: list[OrgbZone]
 
 
 class OrgbProfile(TypedDict, total=False):
@@ -71,6 +119,8 @@ class Args(argparse.Namespace):
     openrgb_port: int
     openlinkhub_url: str
     openlinkhub_device: list[tuple[str, int]]
+    openrgb_nebula: list[tuple[str, str, Rgb]]
+    openrgb_warp_core: list[tuple[str, str]]
 
 
 def log(msg: str) -> None:
@@ -114,12 +164,17 @@ def profile_peaks(profile: OrgbProfile) -> set[int]:
     return peaks
 
 
-def scale_profile(base: OrgbProfile, gain: float, name: str) -> OrgbProfile:
+def scale_profile(
+    base: OrgbProfile, gain: float, name: str, warp_core_speeds: dict[str, int]
+) -> OrgbProfile:
     profile = copy.deepcopy(base)
     profile["profile_name"] = name
     for ctrl in profile.get("controllers", []):
         ctrl["colors"] = [scale_color(c, gain) for c in ctrl.get("colors", [])]
+        speed = warp_core_speeds.get(ctrl.get("name", ""))
         for mode in ctrl.get("modes", []):
+            if speed is not None and mode.get("name") == WARP_CORE:
+                mode["speed"] = speed
             if "colors" in mode:
                 mode["colors"] = [scale_color(c, gain) for c in mode["colors"]]
     return profile
@@ -130,6 +185,70 @@ def olh_slider(calibrated_peak: int, gain: float) -> int:
     if not gain:
         return 0
     return max(1, min(100, round(calibrated_peak * gain * 100 / 255)))
+
+
+class Reader:
+    """Reads the SDK's binary structures."""
+
+    def __init__(self, data: bytes) -> None:
+        self.data = data
+        self.pos = 0
+
+    def ints(self, fmt: str) -> tuple[int, ...]:
+        values: tuple[int, ...] = struct.unpack_from("<" + fmt, self.data, self.pos)
+        self.pos += struct.calcsize("<" + fmt)
+        return values
+
+    def string(self) -> str:
+        (size,) = self.ints("H")
+        raw = self.data[self.pos : self.pos + size]
+        self.pos += size
+        return raw.rstrip(b"\0").decode(errors="replace")
+
+
+@dataclass
+class LiveMode:
+    """A mode of a controller of the running server, in protocol version 0."""
+
+    name: str
+    head: tuple[int, ...]  # value, flags, speed min/max, colours min/max
+    speed: int
+    tail: tuple[int, ...]  # direction, colour mode
+    colors: tuple[int, ...]
+
+    def pack(self) -> bytes:
+        name = self.name.encode() + b"\0"
+        return (
+            struct.pack("<H", len(name))
+            + name
+            + struct.pack("<9I", *self.head, self.speed, *self.tail)
+            + struct.pack(f"<H{len(self.colors)}I", len(self.colors), *self.colors)
+        )
+
+
+@dataclass
+class LiveController:
+    index: int
+    name: str
+    active_mode: int
+    modes: list[LiveMode]
+
+
+def parse_controller(index: int, data: bytes) -> LiveController:
+    r = Reader(data)
+    r.ints("Ii")  # size, device type
+    name = r.string()
+    for _ in ("description", "version", "serial", "location"):
+        r.string()
+    mode_count, active_mode = r.ints("Hi")
+    modes = []
+    for _ in range(mode_count):
+        mode_name = r.string()
+        values = r.ints("9I")
+        (color_count,) = r.ints("H")
+        colors = r.ints(f"{color_count}I")
+        modes.append(LiveMode(mode_name, values[:6], values[6], values[7:], colors))
+    return LiveController(index, name, active_mode, modes)
 
 
 class OpenRGB:
@@ -148,11 +267,13 @@ class OpenRGB:
     def _connect(self) -> None:
         if self.sock is None:
             self.sock = socket.create_connection(self.addr, timeout=5)
+            self.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             self._send(ORGB_SET_CLIENT_NAME, b"rgb-brightness\0")
 
-    def _send(self, pkt_id: int, data: bytes = b"") -> None:
+    def _send(self, pkt_id: int, data: bytes = b"", device: int = 0) -> None:
         assert self.sock is not None  # only called once _connect made it
-        self.sock.sendall(b"ORGB" + struct.pack("<III", 0, pkt_id, len(data)) + data)
+        header = b"ORGB" + struct.pack("<III", device, pkt_id, len(data))
+        self.sock.sendall(header + data)
 
     def _recv_exact(self, n: int) -> bytes:
         assert self.sock is not None  # only called once _connect made it
@@ -195,6 +316,29 @@ class OpenRGB:
 
         return self._call(get)
 
+    def controllers(self) -> list[LiveController]:
+        def get() -> list[LiveController]:
+            self._send(ORGB_GET_CONTROLLER_COUNT)
+            (count,) = struct.unpack("<I", self._recv(ORGB_GET_CONTROLLER_COUNT)[:4])
+            found = []
+            for index in range(count):
+                self._send(ORGB_GET_CONTROLLER_DATA, device=index)
+                data = self._recv(ORGB_GET_CONTROLLER_DATA)
+                found.append(parse_controller(index, data))
+            return found
+
+        return self._call(get)
+
+    def update_leds(self, index: int, colors: list[int]) -> None:
+        body = struct.pack(f"<H{len(colors)}I", len(colors), *colors)
+        data = struct.pack("<I", len(body) + 4) + body
+        self._call(lambda: self._send(ORGB_UPDATE_LEDS, data, index))
+
+    def update_mode(self, index: int, mode_index: int, mode: LiveMode) -> None:
+        body = struct.pack("<i", mode_index) + mode.pack()
+        data = struct.pack("<I", len(body) + 4) + body
+        self._call(lambda: self._send(ORGB_UPDATE_MODE, data, index))
+
 
 class OpenLinkHub:
     def __init__(self, url: str, devices: dict[str, int]) -> None:
@@ -224,6 +368,223 @@ class OpenLinkHub:
             raise RuntimeError(resp.get("message"))
 
 
+def lerp(a: float, b: float, amount: float) -> float:
+    return a + (b - a) * amount
+
+
+def mix(a: Rgb, b: Rgb, amount: float) -> Rgb:
+    return (
+        lerp(a[0], b[0], amount),
+        lerp(a[1], b[1], amount),
+        lerp(a[2], b[2], amount),
+    )
+
+
+def wave(turns: float) -> float:
+    return 0.5 + 0.5 * math.sin(turns * math.tau)
+
+
+def plasma_pulse(since: float) -> float:
+    """How bright a pulse is by the time since its front passed, in turns."""
+    phase = since % 1
+    rise = max(0.0, (phase - 0.85) / 0.15)
+    return max(math.exp(-6 * phase), rise * rise)
+
+
+class Heat:
+    """How hot something is (0-1), and the effects' motion, which follows it. The motion
+    adds up over time, so it never jumps when the heat changes."""
+
+    def __init__(self) -> None:
+        self.target = 0.0
+        self.level: float | None = None
+        self.drift = 0.0
+        self.pulse = 0.0
+
+    def advance(self, dt: float) -> float:
+        dt = min(dt, 1.0)  # the frames stop while the system sleeps
+        if self.level is None:
+            self.level = self.target
+        self.level += (self.target - self.level) * (1 - math.exp(-dt / HEAT_SECONDS))
+        self.drift = (self.drift + dt * lerp(0.04, 0.25, self.level)) % 1
+        self.pulse = (self.pulse + dt * lerp(0.15, 0.9, self.level)) % 1
+        return self.level
+
+
+def nebula_colors(
+    heat: Heat, count: int, peak_value: float, gains: Rgb = (1, 1, 1)
+) -> list[int]:
+    level = heat.level or 0.0
+    strength = lerp(0.35, 1, level)
+    colors = []
+    # Where the gains leave a channel only a few steps, rounding would change the hue: each
+    # LED makes up for the rounding of the one before
+    errors = [0.0, 0.0, 0.0]
+    for led in range(count):
+        pos = led / count
+        drift = 0.6 * wave(pos + heat.drift) + 0.4 * wave(2 * (pos - heat.drift))
+        color = mix(NEBULA, PLASMA, drift * lerp(0.35, 0.85, level))
+        color = mix(BLACK, color, 0.25 + 0.3 * drift)
+        pulse = plasma_pulse(heat.pulse - pos)
+        color = mix(color, PLASMA, 0.8 * pulse * strength)
+        color = mix(color, CORE, pulse * pulse * strength)
+        packed = 0
+        for i in range(3):
+            exact = color[i] * gains[i] * peak_value / 255 + errors[i]
+            value = max(0, min(255, round(exact)))
+            errors[i] = exact - value
+            packed |= value << (8 * i)
+        colors.append(packed)
+    return colors
+
+
+def read_int(path: str) -> int:
+    with open(path) as f:
+        return int(f.read())
+
+
+def hwmon(name: str) -> str:
+    for path in glob.glob("/sys/class/hwmon/hwmon*"):
+        with open(os.path.join(path, "name")) as f:
+            if f.read().strip() == name:
+                return path
+    raise FileNotFoundError(f"no hwmon device {name}")
+
+
+def between(value: float, low: float, high: float) -> float:
+    return max(0.0, min(1.0, (value - low) / (high - low)))
+
+
+def cpu_heat() -> float:
+    # Tctl, in the range OpenLinkHub's hub profile has for the pump
+    return between(read_int(hwmon("k10temp") + "/temp1_input") / 1000, 45, 90)
+
+
+def gpu_heat() -> float:
+    path = hwmon("amdgpu")
+    load = read_int(path + "/device/gpu_busy_percent") / 100
+    return max(load, between(read_int(path + "/temp1_input") / 1000, 55, 90))
+
+
+class Effects(threading.Thread):
+    """Draws the nebulas and sets the warp cores' speeds, over a connection of its own."""
+
+    def __init__(
+        self, args: Args, base: OrgbProfile, gain: Callable[[], float]
+    ) -> None:
+        super().__init__(name="effects", daemon=True)
+        self.gain = gain
+        self.openrgb = OpenRGB(args.openrgb_host, args.openrgb_port)
+        self.nebulas = {zone: (h, gains) for zone, h, gains in args.openrgb_nebula}
+        self.warp_cores = dict(args.openrgb_warp_core)
+        self.warp_core_speeds = dict.fromkeys(self.warp_cores, 0)
+        self.speed_changed = dict.fromkeys(self.warp_cores, -math.inf)
+        self.heats = {name: Heat() for name in HEATS}
+        self.boards = [
+            c
+            for c in base.get("controllers", [])
+            if any(z["name"] in self.nebulas for z in c.get("zones", []))
+        ]
+        self.indexes: dict[str, int] = {}
+        self.sent: dict[str, tuple[float, list[int]]] = {}
+        self.errors: dict[str, str] = {}
+
+    def report(self, what: str, error: str) -> None:
+        """Logs an error when it starts, not every time it's hit."""
+        if self.errors.get(what, "") != error:
+            self.errors[what] = error
+            log(f"{what}: {error or 'fine again'}")
+
+    def read_sensors(self) -> None:
+        for name, read in (("cpu", cpu_heat), ("gpu", gpu_heat)):
+            try:
+                self.heats[name].target = read()
+                self.report(f"{name} heat", "")
+            except (OSError, ValueError) as e:
+                self.heats[name].target = 0.0
+                self.report(f"{name} heat", str(e))
+        self.heats["system"].target = max(
+            self.heats["cpu"].target, self.heats["gpu"].target
+        )
+
+    def draw(self, board: OrgbController, now: float) -> None:
+        name = board.get("name", "")
+        if name not in self.indexes:
+            return
+        gain = self.gain()
+        base = board.get("colors", [])
+        colors: list[int] = []
+        for zone in board.get("zones", []):
+            zone_base = base[len(colors) : len(colors) + zone["leds_count"]]
+            nebula = self.nebulas.get(zone["name"])
+            if nebula is None:
+                colors += [scale_color(c, gain) for c in zone_base]
+            else:
+                heat, gains = nebula
+                peak_value = min(255.0, max(map(peak, zone_base), default=0) * gain)
+                colors += nebula_colors(
+                    self.heats[heat], len(zone_base), peak_value, gains
+                )
+        sent_at, sent = self.sent.get(name, (-math.inf, []))
+        if colors != sent or now >= sent_at + REFRESH_INTERVAL:
+            self.openrgb.update_leds(self.indexes[name], colors)
+            self.sent[name] = (now, colors)
+
+    def pick_speeds(self, now: float) -> bool:
+        """The speeds for the current heat; whether any changed."""
+        changed = False
+        for name, heat in self.warp_cores.items():
+            wanted = (self.heats[heat].level or 0.0) * 100
+            speed = round(wanted / WARP_CORE_STEP) * WARP_CORE_STEP
+            # Not back and forth at the edge between two steps
+            far = abs(wanted - self.warp_core_speeds[name]) >= WARP_CORE_STEP * 0.75
+            if far and now >= self.speed_changed[name] + WARP_CORE_INTERVAL:
+                self.warp_core_speeds[name] = speed
+                self.speed_changed[name] = now
+                changed = True
+        return changed
+
+    def sync(self) -> None:
+        """Finds the controllers, and sets the speeds that differ: those just changed, and
+        those a loaded profile or a restart of OpenRGB reset."""
+        controllers = self.openrgb.controllers()
+        self.indexes = {c.name: c.index for c in controllers}
+        for c in controllers:
+            speed = self.warp_core_speeds.get(c.name)
+            if speed is None or not 0 <= c.active_mode < len(c.modes):
+                continue
+            mode = c.modes[c.active_mode]
+            if mode.name == WARP_CORE and mode.speed != speed:
+                mode.speed = speed
+                self.openrgb.update_mode(c.index, c.active_mode, mode)
+                log(f"{c.name}: warp core speed {speed}")
+
+    def run(self) -> None:
+        last = time.monotonic()
+        next_sensors = next_sync = 0.0
+        while True:
+            now = time.monotonic()
+            if now >= next_sensors:
+                next_sensors = now + SENSOR_INTERVAL
+                self.read_sensors()
+            for heat in self.heats.values():
+                heat.advance(now - last)
+            last = now
+            try:
+                if self.pick_speeds(now) or now >= next_sync:
+                    next_sync = now + CHECK_INTERVAL
+                    self.sync()
+                for board in self.boards:
+                    self.draw(board, now)
+                self.report("effects", "")
+            except (OSError, struct.error) as e:
+                self.openrgb.close()
+                self.indexes.clear()
+                next_sync = now + CHECK_INTERVAL
+                self.report("effects", str(e))
+            time.sleep(max(0.0, now + FRAME_INTERVAL - time.monotonic()))
+
+
 class Daemon:
     def __init__(self, args: Args) -> None:
         self.args = args
@@ -237,6 +598,7 @@ class Daemon:
         self.failed: set[str] = set()  # retried after the next check, not on every tick
         self.last_apply = 0.0
         self.last_check = 0.0
+        self.effects = Effects(args, self.base, self.gain)
 
     def load_state(self) -> int:
         try:
@@ -256,7 +618,8 @@ class Daemon:
         path = os.path.join(self.args.openrgb_profiles, name + ".json")
         tmp = path + ".tmp"
         with open(tmp, "w") as f:
-            json.dump(scale_profile(self.base, self.gain(), name), f, indent=4)
+            speeds = self.effects.warp_core_speeds
+            json.dump(scale_profile(self.base, self.gain(), name, speeds), f, indent=4)
         os.replace(tmp, path)
         self.openrgb.load_profile(name)
 
@@ -315,6 +678,7 @@ class Daemon:
         with open(f"/sys/class/leds/{led}/brightness", "w") as f:
             f.write(str(self.brightness))
         notify("READY=1")
+        self.effects.start()
 
         while True:
             now = time.monotonic()
@@ -351,6 +715,22 @@ def olh_device(arg: str) -> tuple[str, int]:
     return device, calibrated
 
 
+def heat_target(arg: str) -> tuple[str, str]:
+    name, _, heat = arg.rpartition("=")
+    if not name or heat not in HEATS:
+        raise ValueError(arg)
+    return name, heat
+
+
+def nebula_target(arg: str) -> tuple[str, str, Rgb]:
+    target, _, gains = arg.partition(":")
+    zone, heat = heat_target(target)
+    if not gains:
+        return zone, heat, (1, 1, 1)
+    red, green, blue = map(float, gains.split(","))
+    return zone, heat, (red, green, blue)
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     p.add_argument("--led-name", default="rgb::kbd_backlight")
@@ -368,6 +748,22 @@ def main() -> None:
         type=olh_device,
         metavar="ID=PEAK",
         help="device and the peak (0-255) its full-intensity colour is calibrated to",
+    )
+    p.add_argument(
+        "--openrgb-nebula",
+        action="append",
+        default=[],
+        type=nebula_target,
+        metavar="ZONE=HEAT[:R,G,B]",
+        help="mainboard zone to draw a nebula on, the heat it follows, and channel gains",
+    )
+    p.add_argument(
+        "--openrgb-warp-core",
+        action="append",
+        default=[],
+        type=heat_target,
+        metavar="CONTROLLER=HEAT",
+        help="Strimer Wireless cable whose Warp Core speed follows a heat",
     )
     Daemon(p.parse_args(namespace=Args())).run()
 
