@@ -1,5 +1,250 @@
+diff --git a/mux/src/domain.rs b/mux/src/domain.rs
+index 1210966..b9dedf4 100644
+--- a/mux/src/domain.rs
++++ b/mux/src/domain.rs
+@@ -115,6 +115,14 @@ pub trait Domain: Downcast + Send + Sync {
+                     None => anyhow::bail!("Invalid tab id {}", src_tab),
+                 };
+ 
++                // Check before taking the pane out of its tab: if the split
++                // failed after that, the pane would be in no tab at all
++                if src_tab.tab_id() != tab.tab_id()
++                    && !tab.has_space_for_split(pane_index, split_request)
++                {
++                    anyhow::bail!("No space for split!");
++                }
++
+                 let pane = src_tab.remove_pane(src_pane_id).ok_or_else(|| {
+                     anyhow::anyhow!("pane {} not found in its containing tab!?", src_pane_id)
+                 })?;
+diff --git a/mux/src/tab.rs b/mux/src/tab.rs
+index e100bdb..16b4492 100644
+--- a/mux/src/tab.rs
++++ b/mux/src/tab.rs
+@@ -751,6 +751,12 @@ impl Tab {
+     pub fn get_zoomed_pane(&self) -> Option<Arc<dyn Pane>> {
+         self.inner.lock().get_zoomed_pane()
+     }
++
++    /// Whether `split_and_insert` has the space for this split.
++    /// Like `compute_split_size`, this un-zooms the tab.
++    pub fn has_space_for_split(&self, pane_index: usize, request: SplitRequest) -> bool {
++        self.inner.lock().has_space_for_split(pane_index, request)
++    }
+ }
+ 
+ impl TabInner {
+@@ -1957,6 +1963,19 @@ impl TabInner {
+         })
+     }
+ 
++    fn has_space_for_split(&mut self, pane_index: usize, request: SplitRequest) -> bool {
++        let tab_size = self.size;
++        self.compute_split_size(pane_index, request)
++            .map_or(false, |info| {
++                info.first.rows > 0
++                    && info.first.cols > 0
++                    && info.second.rows > 0
++                    && info.second.cols > 0
++                    && info.top_of_second() + info.second.rows <= tab_size.rows
++                    && info.left_of_second() + info.second.cols <= tab_size.cols
++            })
++    }
++
+     fn split_and_insert(
+         &mut self,
+         pane_index: usize,
+diff --git a/wezterm-client/src/domain.rs b/wezterm-client/src/domain.rs
+index 02fac8c..9139b5b 100644
+--- a/wezterm-client/src/domain.rs
++++ b/wezterm-client/src/domain.rs
+@@ -473,6 +473,80 @@ impl ClientDomain {
+         Ok(())
+     }
+ 
++    /// Moves the (local id of a) pane of this domain into a split of `target`,
++    /// a pane of `tab`: on the server, whose layout we then take over.
++    async fn move_pane_to_split(
++        &self,
++        inner: &Arc<ClientInner>,
++        src_pane_id: PaneId,
++        tab: &Arc<Tab>,
++        target: &ClientPane,
++        split_request: SplitRequest,
++    ) -> anyhow::Result<Arc<dyn Pane>> {
++        let mux = Mux::get();
++        let src_pane = mux
++            .get_pane(src_pane_id)
++            .ok_or_else(|| anyhow!("pane_id {} is invalid", src_pane_id))?;
++        anyhow::ensure!(
++            src_pane.domain_id() == self.local_domain_id,
++            "pane_id {} is of another domain",
++            src_pane_id
++        );
++        let src_client_pane = src_pane
++            .downcast_ref::<ClientPane>()
++            .ok_or_else(|| anyhow!("pane_id {} is not a ClientPane", src_pane_id))?;
++        let (_, _, src_tab_id) = mux
++            .resolve_pane_id(src_pane_id)
++            .ok_or_else(|| anyhow!("pane_id {} is in no tab", src_pane_id))?;
++
++        if src_tab_id != tab.tab_id() {
++            // The server might lose the pane if it finds out only after it
++            // took the pane out of its tab
++            let pane_index = tab
++                .iter_panes_ignoring_zoom()
++                .iter()
++                .find(|p| p.pane.pane_id() == target.pane_id())
++                .map(|p| p.index)
++                .ok_or_else(|| anyhow!("invalid pane id {}", target.pane_id()))?;
++            anyhow::ensure!(
++                tab.has_space_for_split(pane_index, split_request),
++                "No space for split!"
++            );
++        }
++
++        let result = inner
++            .client
++            .split_pane(SplitPane {
++                domain: SpawnTabDomain::CurrentPaneDomain,
++                pane_id: target.remote_pane_id,
++                split_request,
++                command: None,
++                command_dir: None,
++                move_pane_id: Some(src_client_pane.remote_pane_id),
++            })
++            .await?;
++
++        // Out of the tab it was in, or removing that tab, once it is empty,
++        // would kill the pane
++        src_client_pane.set_remote_tab_id(result.tab_id);
++        if src_tab_id != tab.tab_id() {
++            if let Some(src_tab) = mux.get_tab(src_tab_id) {
++                src_tab.remove_pane(src_pane_id);
++                if src_tab.is_dead() {
++                    mux.remove_tab(src_tab_id);
++                }
++            }
++        }
++        self.resync().await?;
++        // That resized our panes to match, which queued requests to resize the
++        // server's (to the sizes they already have). Another round trip has
++        // those sent before anything the caller does next, like moving another
++        // pane into this tab: arriving later, they would undo its sizes
++        self.resync().await?;
++
++        Ok(src_pane)
++    }
++
+     pub async fn resync(&self) -> anyhow::Result<()> {
+         if let Some(inner) = self.inner() {
+             let panes = inner.client.list_panes().await?;
+@@ -582,7 +656,13 @@ impl ClientDomain {
+                     remote_panes_to_forget.remove(&entry.pane_id);
+                     if let Some(pane_id) = inner.remote_to_local_pane_id(entry.pane_id) {
+                         match mux.get_pane(pane_id) {
+-                            Some(pane) => pane,
++                            Some(pane) => {
++                                // It may have moved to another tab
++                                if let Some(pane) = pane.downcast_ref::<ClientPane>() {
++                                    pane.set_remote_tab_id(entry.tab_id);
++                                }
++                                pane
++                            }
+                             None => {
+                                 // We likely decided that we hit EOF on the tab and
+                                 // removed it from the mux.  Let's add it back, but
+@@ -883,12 +963,16 @@ impl Domain for ClientDomain {
+             .downcast_ref::<ClientPane>()
+             .ok_or_else(|| anyhow!("pane_id {} is not a ClientPane", pane_id))?;
+ 
+-        let (command, command_dir, move_pane_id) = match source {
++        let (command, command_dir) = match source {
+             SplitSource::Spawn {
+                 command,
+                 command_dir,
+-            } => (command, command_dir, None),
+-            SplitSource::MovePane(move_pane_id) => (None, None, Some(move_pane_id)),
++            } => (command, command_dir),
++            SplitSource::MovePane(src_pane_id) => {
++                return self
++                    .move_pane_to_split(&inner, src_pane_id, &tab, pane, split_request)
++                    .await;
++            }
+         };
+ 
+         let result = inner
+@@ -899,7 +983,7 @@ impl Domain for ClientDomain {
+                 split_request,
+                 command,
+                 command_dir,
+-                move_pane_id,
++                move_pane_id: None,
+             })
+             .await?;
+ 
+diff --git a/wezterm-client/src/pane/clientpane.rs b/wezterm-client/src/pane/clientpane.rs
+index 063787c..0a3d934 100644
+--- a/wezterm-client/src/pane/clientpane.rs
++++ b/wezterm-client/src/pane/clientpane.rs
+@@ -20,6 +20,7 @@ use ratelim::RateLimiter;
+ use std::cell::RefCell;
+ use std::collections::{BTreeMap, HashMap};
+ use std::ops::Range;
++use std::sync::atomic::{AtomicUsize, Ordering};
+ use std::sync::Arc;
+ use termwiz::input::KeyEvent;
+ use termwiz::surface::SequenceNo;
+@@ -35,7 +36,8 @@ pub struct ClientPane {
+     client: Arc<ClientInner>,
+     local_pane_id: PaneId,
+     pub remote_pane_id: PaneId,
+-    pub remote_tab_id: TabId,
++    /// Changes when the pane is moved to another tab
++    remote_tab_id: AtomicUsize,
+     pub renderable: Mutex<RenderableState>,
+     configured_palette: Mutex<ColorPalette>,
+     palette: Mutex<ColorPalette>,
+@@ -119,7 +121,7 @@ impl ClientPane {
+             mouse,
+             remote_pane_id,
+             local_pane_id,
+-            remote_tab_id,
++            remote_tab_id: AtomicUsize::new(remote_tab_id),
+             application_palette: Mutex::new(false),
+             renderable: Mutex::new(render),
+             writer: Mutex::new(writer),
+@@ -239,6 +241,10 @@ impl ClientPane {
+         Ok(())
+     }
+ 
++    pub(crate) fn set_remote_tab_id(&self, remote_tab_id: TabId) {
++        self.remote_tab_id.store(remote_tab_id, Ordering::Relaxed);
++    }
++
+     pub fn remote_pane_id(&self) -> TabId {
+         self.remote_pane_id
+     }
+@@ -372,7 +378,7 @@ impl Pane for ClientPane {
+         let mut inner = render.inner.borrow_mut();
+         let client = Arc::clone(&self.client);
+         let remote_pane_id = self.remote_pane_id;
+-        let remote_tab_id = self.remote_tab_id;
++        let remote_tab_id = self.remote_tab_id.load(Ordering::Relaxed);
+         // Invalidate any cached rows on a resize
+         inner.make_all_stale();
+         promise::spawn::spawn(async move {
+@@ -411,7 +417,7 @@ impl Pane for ClientPane {
+ 
+             let client = Arc::clone(&self.client);
+             let remote_pane_id = self.remote_pane_id;
+-            let remote_tab_id = self.remote_tab_id;
++            let remote_tab_id = self.remote_tab_id.load(Ordering::Relaxed);
+             promise::spawn::spawn(async move {
+                 client
+                     .client
 diff --git a/wezterm-gui/src/termwindow/mod.rs b/wezterm-gui/src/termwindow/mod.rs
-index 5bf7e05f6..51b420660 100644
+index 8111e74..7719793 100644
 --- a/wezterm-gui/src/termwindow/mod.rs
 +++ b/wezterm-gui/src/termwindow/mod.rs
 @@ -83,6 +83,7 @@ pub mod render;
@@ -10,23 +255,25 @@ index 5bf7e05f6..51b420660 100644
  pub mod webgpu;
  use crate::spawn::SpawnWhere;
  use prevcursor::PrevCursorPos;
-@@ -444,6 +445,7 @@ pub struct TermWindow {
+@@ -444,6 +445,8 @@ pub struct TermWindow {
  
      ui_items: Vec<UIItem>,
      dragging: Option<(UIItem, MouseEvent)>,
 +    tab_drag: Option<tabdrag::TabDrag>,
++    tab_drop_split: Option<tabdrag::DropSplit>,
  
      modal: RefCell<Option<Rc<dyn Modal>>>,
  
-@@ -788,6 +790,7 @@ impl TermWindow {
+@@ -788,6 +791,8 @@ impl TermWindow {
              semantic_zones: HashMap::new(),
              ui_items: vec![],
              dragging: None,
 +            tab_drag: None,
++            tab_drop_split: None,
              last_ui_item: None,
              is_click_to_focus_window: false,
              key_table_state: KeyTableState::default(),
-@@ -888,6 +891,10 @@ impl TermWindow {
+@@ -888,6 +893,10 @@ impl TermWindow {
                  myself.created(RenderContext::WebGpu(Rc::clone(&webgpu)))?;
              }
              myself.load_os_parameters();
@@ -37,12 +284,16 @@ index 5bf7e05f6..51b420660 100644
              window.show();
              myself.subscribe_to_pane_updates();
              myself.emit_window_event("window-config-reloaded", None);
-@@ -1061,6 +1068,18 @@ impl TermWindow {
+@@ -1061,6 +1070,22 @@ impl TermWindow {
                  Ok(true)
              }
              WindowEvent::DraggedFile(_) => Ok(true),
 +            WindowEvent::TabDragMotion(coords) => {
 +                self.tab_drag_motion(coords);
++                Ok(true)
++            }
++            WindowEvent::TabDragLeave => {
++                self.set_tab_drop_split(None);
 +                Ok(true)
 +            }
 +            WindowEvent::TabDropped(coords) => {
@@ -57,7 +308,7 @@ index 5bf7e05f6..51b420660 100644
      }
  
 diff --git a/wezterm-gui/src/termwindow/mouseevent.rs b/wezterm-gui/src/termwindow/mouseevent.rs
-index f7fefd068..38ca652e7 100644
+index 4bf4ca1..83ec850 100644
 --- a/wezterm-gui/src/termwindow/mouseevent.rs
 +++ b/wezterm-gui/src/termwindow/mouseevent.rs
 @@ -119,6 +119,10 @@ impl super::TermWindow {
@@ -80,7 +331,7 @@ index f7fefd068..38ca652e7 100644
                  TabBarItem::NewTabButton { .. } => {
                      self.do_new_tab_button_click(MousePress::Left);
 diff --git a/wezterm-gui/src/termwindow/render/paint.rs b/wezterm-gui/src/termwindow/render/paint.rs
-index 3136f28e2..84310b71e 100644
+index 3136f28..e2873f7 100644
 --- a/wezterm-gui/src/termwindow/render/paint.rs
 +++ b/wezterm-gui/src/termwindow/render/paint.rs
 @@ -106,6 +106,7 @@ impl crate::TermWindow {
@@ -91,15 +342,30 @@ index 3136f28e2..84310b71e 100644
          self.last_frame_duration = start.elapsed();
          log::debug!(
              "paint_impl elapsed={:?}, fps={}",
+@@ -268,6 +269,9 @@ impl crate::TermWindow {
+             }
+         }
+ 
++        self.paint_tab_drop_split(&mut layers)
++            .context("paint_tab_drop_split")?;
++
+         if self.show_tab_bar {
+             self.paint_tab_bar(&mut layers).context("paint_tab_bar")?;
+         }
 diff --git a/wezterm-gui/src/termwindow/tabdrag.rs b/wezterm-gui/src/termwindow/tabdrag.rs
 new file mode 100644
-index 000000000..08857f00b
+index 0000000..dcf3972
 --- /dev/null
 +++ b/wezterm-gui/src/termwindow/tabdrag.rs
-@@ -0,0 +1,445 @@
+@@ -0,0 +1,863 @@
 +//! Dragging tabs the way browsers do: within the tab bar to reorder them,
 +//! onto another window to move them there, and out of every window to split
-+//! them out into a new window of their own.
++//! them out into a new window of their own. And the way VS Code does: onto
++//! the left, right, top or bottom part of a pane to split that pane, with the
++//! dragged tab's panes in that half of it, which is highlighted meanwhile.
++//!
++//! Over its own window, the dragged tab can't be split with itself: that
++//! window shows the tab that was active before it instead.
 +//!
 +//! Where the window backend has a native drag (`WindowOps::start_tab_drag`,
 +//! on Wayland), the drag goes through it, so that every window of this
@@ -108,19 +374,27 @@ index 000000000..08857f00b
 +//! preview along, a scaled down picture of the window as it was when the drag
 +//! started, except over the tab bar the tab is in, where the tab itself moves.
 +//! Elsewhere a tab can still be reordered within its own tab bar.
++use crate::quad::TripleLayerQuadAllocator;
 +use crate::tabbar::TabBarItem;
-+use crate::termwindow::{RenderFrame, UIItem, UIItemType};
++use crate::termwindow::{RenderFrame, TermWindowNotif, UIItem, UIItemType};
++use crate::utilsprites::RenderMetrics;
 +use ::window::glium::framebuffer::SimpleFrameBuffer;
 +use ::window::glium::texture::{MipmapsOption, RawImage2d, Texture2d, UncompressedFloatFormat};
 +use ::window::glium::uniforms::MagnifySamplerFilter;
 +use ::window::glium::Surface;
 +use ::window::{
-+    Image, MouseButtons, MouseEvent, MouseEventKind as WMEK, MousePress, Point, TabDragPreview,
-+    WindowOps,
++    Image, MouseButtons, MouseEvent, MouseEventKind as WMEK, MousePress, Point, PointF, RectF,
++    TabDragPreview, WindowOps,
 +};
-+use mux::tab::TabId;
++use config::keyassignment::SpawnTabDomain;
++use mux::domain::{DomainId, SplitSource};
++use mux::pane::PaneId;
++use mux::tab::{PaneNode, PositionedPane, SplitDirection, SplitRequest, SplitSize, Tab, TabId};
++use mux::tmux::TmuxDomain;
 +use mux::Mux;
 +use std::cell::Cell;
++use std::sync::Arc;
++use wezterm_client::pane::ClientPane;
 +
 +/// How far, in pixels, the mouse has to move with the button held on a tab
 +/// before that becomes a drag rather than a click.
@@ -130,6 +404,13 @@ index 000000000..08857f00b
 +/// the window it is dragged out of, scaled down to fit.
 +const PREVIEW_MAX_WIDTH: f64 = 320.;
 +const PREVIEW_MAX_HEIGHT: f64 = 240.;
++
++/// How close to an edge of a pane, as a part of its size, a tab has to be
++/// dropped to split it. In the middle, it doesn't.
++const SPLIT_ZONE: f32 = 0.3;
++
++/// How opaque the highlight of the half a dropped tab would take is
++const HIGHLIGHT_ALPHA: f32 = 0.25;
 +
 +thread_local! {
 +    /// The tab being dragged natively, until a window takes the drop or the
@@ -148,6 +429,19 @@ index 000000000..08857f00b
 +    Native,
 +    /// The backend has no native drag: reorder the tab within the tab bar.
 +    Local { tab_id: TabId },
++}
++
++/// The half of a pane that a dragged tab would take if it were dropped now
++#[derive(Debug, Clone, Copy, PartialEq)]
++pub struct DropSplit {
++    /// The tab the pane is in
++    tab_id: TabId,
++    pane_id: PaneId,
++    direction: SplitDirection,
++    /// Whether it is the right or bottom half
++    second: bool,
++    /// That half, in window pixels
++    rect: RectF,
 +}
 +
 +impl super::TermWindow {
@@ -199,8 +493,14 @@ index 000000000..08857f00b
 +            }
 +            (TabDrag::Local { tab_id }, WMEK::Move) => {
 +                let tab_id = *tab_id;
-+                self.tab_drag_over(tab_id, event.coords);
++                self.tab_drag_to(tab_id, event.coords);
 +                true
++            }
++            (TabDrag::Local { tab_id }, WMEK::Release(MousePress::Left)) => {
++                let tab_id = *tab_id;
++                self.tab_drag = None;
++                self.tab_drop_at(tab_id, event.coords);
++                false
 +            }
 +            (TabDrag::Native, WMEK::Move) if event.mouse_buttons.contains(MouseButtons::LEFT) => {
 +                // Until the compositor takes the pointer over
@@ -252,7 +552,7 @@ index 000000000..08857f00b
 +        } else {
 +            self.tab_drag = Some(TabDrag::Local { tab_id });
 +            let (x, y) = self.last_mouse_coords;
-+            self.tab_drag_over(tab_id, Point::new(x as isize, y as isize));
++            self.tab_drag_to(tab_id, Point::new(x as isize, y as isize));
 +        }
 +    }
 +
@@ -315,16 +615,199 @@ index 000000000..08857f00b
 +        let Some(tab_id) = DRAGGED_TAB.with(|dragged| dragged.get()) else {
 +            return;
 +        };
-+        self.tab_drag_over(tab_id, coords);
++        self.tab_drag_to(tab_id, coords);
 +        // Within the tab bar the tab is in, the tab itself moves with the
-+        // pointer: the preview would only be in the way
-+        let in_own_tab_bar = self.over_tab_bar(coords)
-+            && Mux::get()
-+                .get_window(self.mux_window_id)
-+                .map_or(false, |window| window.get_tab_idx_for_id(tab_id).is_some());
++        // pointer, and over a pane it would split, the highlight shows where
++        // it goes: the preview would only be in the way
++        let in_own_tab_bar = self.over_tab_bar(coords) && self.has_tab(tab_id);
++        let visible = !in_own_tab_bar && self.tab_drop_split.is_none();
 +        if let Some(window) = self.window.as_ref() {
-+            window.set_tab_drag_preview_visible(!in_own_tab_bar);
++            window.set_tab_drag_preview_visible(visible);
 +        }
++    }
++
++    /// The tab with `tab_id` is dragged to `coords` of this window: reorders
++    /// it if that is over its tab bar, and highlights where it would split a
++    /// pane if it is over one.
++    fn tab_drag_to(&mut self, tab_id: TabId, coords: Point) {
++        if self.over_tab_bar(coords) {
++            self.set_tab_drop_split(None);
++            self.show_dragged_tab(tab_id);
++            self.tab_drag_over(tab_id, coords);
++            return;
++        }
++        let split = self.drop_split_at(tab_id, coords);
++        if let Some(split) = &split {
++            self.show_tab(split.tab_id);
++        }
++        self.set_tab_drop_split(split);
++    }
++
++    pub(super) fn set_tab_drop_split(&mut self, split: Option<DropSplit>) {
++        if self.tab_drop_split != split {
++            self.tab_drop_split = split;
++            if let Some(window) = self.window.as_ref() {
++                window.invalidate();
++            }
++        }
++    }
++
++    /// Whether the tab with `tab_id` is one of this window's
++    fn has_tab(&self, tab_id: TabId) -> bool {
++        Mux::get()
++            .get_window(self.mux_window_id)
++            .map_or(false, |window| window.get_tab_idx_for_id(tab_id).is_some())
++    }
++
++    /// Shows a tab of this window, without making it the last active one.
++    /// Returns whether another one was shown.
++    fn show_tab(&mut self, tab_id: TabId) -> bool {
++        {
++            let mux = Mux::get();
++            let Some(mut window) = mux.get_window_mut(self.mux_window_id) else {
++                return false;
++            };
++            match window.get_tab_idx_for_id(tab_id) {
++                Some(idx) if idx != window.get_active_tab_idx() => {
++                    window.set_active_tab_idx_without_saving(idx);
++                }
++                _ => return false,
++            }
++        }
++        self.update_title();
++        self.update_scrollbar();
++        if let Some(window) = self.window.as_ref() {
++            window.invalidate();
++        }
++        true
++    }
++
++    /// Shows the dragged tab again, if it is this window's and made way for
++    /// the tab it could be dropped onto.
++    fn show_dragged_tab(&mut self, tab_id: TabId) {
++        if self.show_tab(tab_id) {
++            if let Some(pane) = self.get_active_pane_or_overlay() {
++                pane.focus_changed(true);
++            }
++        }
++    }
++
++    /// The tab of this window whose panes the tab with `tab_id` can be
++    /// dropped onto: the active one, or if that is the dragged one, the one
++    /// that was active before, or else one next to it.
++    fn drop_target_tab(&self, tab_id: TabId) -> Option<Arc<Tab>> {
++        let mux = Mux::get();
++        let window = mux.get_window(self.mux_window_id)?;
++        let active_idx = window.get_active_tab_idx();
++        let not_dragged = |idx: usize| {
++            window
++                .get_tab_at_idx(idx)
++                .filter(|tab| tab.tab_id() != tab_id)
++                .map(Arc::clone)
++        };
++        not_dragged(active_idx)
++            .or_else(|| window.get_last_active_tab_idx().and_then(not_dragged))
++            .or_else(|| active_idx.checked_sub(1).and_then(not_dragged))
++            .or_else(|| not_dragged(active_idx + 1))
++    }
++
++    /// Which half of which pane of this window the tab with `tab_id` would
++    /// take if it were dropped at `coords`, if any.
++    fn drop_split_at(&self, tab_id: TabId, coords: Point) -> Option<DropSplit> {
++        let target = self.drop_target_tab(tab_id)?;
++        if self.tab_state(target.tab_id()).overlay.is_some() {
++            return None;
++        }
++        let dragged = Mux::get().get_tab(tab_id)?;
++        if movable_domain(&dragged)? != movable_domain(&target)? {
++            return None;
++        }
++
++        let point = euclid::point2(coords.x as f32, coords.y as f32);
++        let (pos, rect) = target.iter_panes().into_iter().find_map(|pos| {
++            let rect = self.pane_rect(&pos, &target)?;
++            rect.contains(point).then_some((pos, rect))
++        })?;
++        let (direction, second) = split_zone(rect, point)?;
++
++        // The half has to fit the panes of the dragged tab
++        let (min_cols, min_rows) = min_size(&dragged.codec_pane_tree());
++        let fits = match direction {
++            SplitDirection::Horizontal => {
++                pos.width.saturating_sub(1) / 2 >= min_cols && pos.height >= min_rows
++            }
++            SplitDirection::Vertical => {
++                pos.height.saturating_sub(1) / 2 >= min_rows && pos.width >= min_cols
++            }
++        };
++        fits.then(|| DropSplit {
++            tab_id: target.tab_id(),
++            pane_id: pos.pane.pane_id(),
++            direction,
++            second,
++            rect: half(rect, direction, second),
++        })
++    }
++
++    /// Where a pane of `tab` is in this window, in pixels, with the padding
++    /// around it.
++    fn pane_rect(&self, pos: &PositionedPane, tab: &Tab) -> Option<RectF> {
++        let RenderMetrics { cell_size, .. } = self.render_metrics;
++        let (cell_width, cell_height) = (cell_size.width as f32, cell_size.height as f32);
++        let tab_bar = if self.show_tab_bar {
++            self.tab_bar_pixel_height().ok()?
++        } else {
++            0.
++        };
++        let (top_bar, bottom_bar) = if self.config.tab_bar_at_bottom {
++            (0., tab_bar)
++        } else {
++            (tab_bar, 0.)
++        };
++        let border = self.get_os_border();
++        let left = border.left.get() as f32;
++        let top = border.top.get() as f32 + top_bar;
++        let right = self.dimensions.pixel_width as f32 - border.right.get() as f32;
++        let bottom = self.dimensions.pixel_height as f32 - border.bottom.get() as f32 - bottom_bar;
++
++        // The line between two panes is in the middle of a cell
++        let (padding_left, padding_top) = self.padding_left_top();
++        let x = |col: usize| left + padding_left + (col as f32 - 0.5) * cell_width;
++        let y = |row: usize| top + padding_top + (row as f32 - 0.5) * cell_height;
++        let size = tab.get_size();
++        let (end_col, end_row) = (pos.left + pos.width, pos.top + pos.height);
++        let x0 = if pos.left == 0 { left } else { x(pos.left) };
++        let y0 = if pos.top == 0 { top } else { y(pos.top) };
++        let x1 = if end_col >= size.cols {
++            right
++        } else {
++            x(end_col + 1)
++        };
++        let y1 = if end_row >= size.rows {
++            bottom
++        } else {
++            y(end_row + 1)
++        };
++        Some(euclid::rect(x0, y0, x1 - x0, y1 - y0))
++    }
++
++    /// Highlights the half of a pane that the dragged tab would take.
++    pub(super) fn paint_tab_drop_split(
++        &mut self,
++        layers: &mut TripleLayerQuadAllocator,
++    ) -> anyhow::Result<()> {
++        if let Some(split) = self.tab_drop_split {
++            let color = self
++                .get_active_pane_or_overlay()
++                .map_or_else(
++                    || self.palette().foreground,
++                    |pane| pane.palette().foreground,
++                )
++                .to_linear()
++                .mul_alpha(HIGHLIGHT_ALPHA);
++            self.filled_rectangle(layers, 2, split.rect, color)?;
++        }
++        Ok(())
 +    }
 +
 +    /// Whether `coords` are over this window's tab bar.
@@ -334,17 +817,32 @@ index 000000000..08857f00b
 +        })
 +    }
 +
-+    /// A tab drag was dropped onto this window at `coords`: move the tab
-+    /// here, unless it already is (it was reordered on the way).
++    /// A tab drag was dropped onto this window at `coords`.
 +    pub(super) fn tab_dropped(&mut self, coords: Point) {
 +        let Some(tab_id) = DRAGGED_TAB.with(|dragged| dragged.take()) else {
 +            return;
 +        };
++        self.tab_drop_at(tab_id, coords);
++    }
++
++    /// Drops the tab with `tab_id` at `coords` of this window: near an edge
++    /// of a pane, that splits it. Elsewhere, move the tab here, unless it
++    /// already is (it was reordered on the way).
++    fn tab_drop_at(&mut self, tab_id: TabId, coords: Point) {
++        self.set_tab_drop_split(None);
++        if !self.over_tab_bar(coords) {
++            if let Some(split) = self.drop_split_at(tab_id, coords) {
++                self.split_with_tab(tab_id, split);
++                return;
++            }
++        }
++
 +        let mux = Mux::get();
 +        let Some(src_window_id) = mux.window_containing_tab(tab_id) else {
 +            return;
 +        };
 +        if src_window_id == self.mux_window_id {
++            self.show_dragged_tab(tab_id);
 +            return;
 +        }
 +        let Some(tab) = mux.get_tab(tab_id) else {
@@ -393,15 +891,88 @@ index 000000000..08857f00b
 +        }
 +    }
 +
++    /// Splits a pane of this window with the panes of the tab with `tab_id`,
++    /// which goes away.
++    fn split_with_tab(&mut self, tab_id: TabId, split: DropSplit) {
++        let mux = Mux::get();
++        let (Some(dragged), Some(target)) = (mux.get_tab(tab_id), mux.get_tab(split.tab_id)) else {
++            return;
++        };
++        let active = dragged.get_active_pane();
++        dragged.set_zoomed(false);
++        let tree = dragged.codec_pane_tree();
++        let Some(first) = first_pane(&tree) else {
++            return;
++        };
++        self.show_tab(split.tab_id);
++
++        // One pane at a time, as that is what a mux server can do too: the
++        // first one gets the whole half, which the others then split up
++        let mut moves = vec![(
++            split.pane_id,
++            SplitRequest {
++                direction: split.direction,
++                target_is_second: split.second,
++                top_level: false,
++                size: SplitSize::Percent(50),
++            },
++            first,
++        )];
++        plan_moves(&tree, &mut moves);
++
++        let window = self.window.clone();
++        promise::spawn::spawn(async move {
++            let mux = Mux::get();
++            if let Some(pane) = target.get_active_pane() {
++                pane.focus_changed(false);
++            }
++            for (onto, request, pane_id) in moves {
++                if let Err(err) = mux
++                    .split_pane(
++                        onto,
++                        request,
++                        SplitSource::MovePane(pane_id),
++                        SpawnTabDomain::CurrentPaneDomain,
++                    )
++                    .await
++                {
++                    // What didn't move is still in the dragged tab
++                    log::error!("moving pane {pane_id} into a split of pane {onto}: {err:#}");
++                    break;
++                }
++            }
++            if let Some(pane) = active.filter(|pane| target.contains_pane(pane.pane_id())) {
++                target.set_active_pane(&pane);
++            }
++            if let Some(pane) = target.get_active_pane() {
++                pane.focus_changed(true);
++            }
++            // Closes the window it came from if that was its last tab
++            mux.prune_dead_windows();
++            if let Some(window) = window {
++                window
++                    .clone()
++                    .notify(TermWindowNotif::Apply(Box::new(move |tw| {
++                        tw.update_title();
++                        tw.update_scrollbar();
++                        window.invalidate();
++                    })));
++            }
++        })
++        .detach();
++    }
++
 +    /// The native tab drag this window started is over. If it ended outside
 +    /// of every window (`detach`) and no window took the tab, split it out
 +    /// into a new window.
 +    pub(super) fn tab_drag_ended(&mut self, detach: bool) {
 +        self.tab_drag = None;
++        self.set_tab_drop_split(None);
 +        let Some(tab_id) = DRAGGED_TAB.with(|dragged| dragged.take()) else {
 +            return;
 +        };
 +        if !detach {
++            self.show_dragged_tab(tab_id);
 +            return;
 +        }
 +
@@ -503,6 +1074,114 @@ index 000000000..08857f00b
 +    }
 +}
 +
++/// Which panes can be moved into the same tab: those of a mux server only
++/// into tabs of that server (`Some(Some(domain))`), all others into each
++/// other's (`Some(None)`). None for a tab whose panes can't be moved: tmux's,
++/// or if it mixes them.
++fn movable_domain(tab: &Tab) -> Option<Option<DomainId>> {
++    let mux = Mux::get();
++    let mut domains = tab.iter_panes_ignoring_zoom().into_iter().map(|pos| {
++        let domain_id = pos.pane.domain_id();
++        if pos.pane.downcast_ref::<ClientPane>().is_some() {
++            return Some(Some(domain_id));
++        }
++        let is_tmux = mux.get_domain(domain_id).map_or(false, |domain| {
++            domain.downcast_ref::<TmuxDomain>().is_some()
++        });
++        (!is_tmux).then_some(None)
++    });
++    let first = domains.next()??;
++    domains.all(|domain| domain == Some(first)).then_some(first)
++}
++
++/// The half of a pane in `rect` that a tab dropped at `point` takes, or None
++/// in the middle: the direction to split it in, and whether it is the second.
++fn split_zone(rect: RectF, point: PointF) -> Option<(SplitDirection, bool)> {
++    let x = (point.x - rect.min_x()) / rect.width();
++    let y = (point.y - rect.min_y()) / rect.height();
++    [
++        (x, SplitDirection::Horizontal, false),
++        (1. - x, SplitDirection::Horizontal, true),
++        (y, SplitDirection::Vertical, false),
++        (1. - y, SplitDirection::Vertical, true),
++    ]
++    .iter()
++    .copied()
++    .min_by(|a, b| a.0.total_cmp(&b.0))
++    .filter(|(distance, _, _)| *distance < SPLIT_ZONE)
++    .map(|(_, direction, second)| (direction, second))
++}
++
++fn half(rect: RectF, direction: SplitDirection, second: bool) -> RectF {
++    let (mut origin, mut size) = (rect.origin, rect.size);
++    match direction {
++        SplitDirection::Horizontal => {
++            size.width /= 2.;
++            if second {
++                origin.x += size.width;
++            }
++        }
++        SplitDirection::Vertical => {
++            size.height /= 2.;
++            if second {
++                origin.y += size.height;
++            }
++        }
++    }
++    RectF::new(origin, size)
++}
++
++/// The fewest columns and rows the panes in `node` fit into
++fn min_size(node: &PaneNode) -> (usize, usize) {
++    match node {
++        PaneNode::Empty | PaneNode::Leaf(_) => (1, 1),
++        PaneNode::Split { left, right, node } => {
++            let (left, right) = (min_size(left), min_size(right));
++            match node.direction {
++                SplitDirection::Horizontal => (left.0 + right.0 + 1, left.1.max(right.1)),
++                SplitDirection::Vertical => (left.0.max(right.0), left.1 + right.1 + 1),
++            }
++        }
++    }
++}
++
++/// The top left pane in `node`
++fn first_pane(node: &PaneNode) -> Option<PaneId> {
++    match node {
++        PaneNode::Empty => None,
++        PaneNode::Leaf(entry) => Some(entry.pane_id),
++        PaneNode::Split { left, .. } => first_pane(left),
++    }
++}
++
++/// The splits, in order, that lay the panes in `node` out as they are in it,
++/// once its first pane has all of the space: which pane to split, how, and
++/// the pane that goes into its second half.
++fn plan_moves(node: &PaneNode, moves: &mut Vec<(PaneId, SplitRequest, PaneId)>) {
++    let PaneNode::Split { left, right, node } = node else {
++        return;
++    };
++    if let (Some(onto), Some(pane_id)) = (first_pane(left), first_pane(right)) {
++        let (first, second) = match node.direction {
++            SplitDirection::Horizontal => (node.first.cols, node.second.cols),
++            SplitDirection::Vertical => (node.first.rows, node.second.rows),
++        };
++        let percent = (second * 100 + (first + second) / 2) / (first + second).max(1);
++        moves.push((
++            onto,
++            SplitRequest {
++                direction: node.direction,
++                target_is_second: true,
++                top_level: false,
++                size: SplitSize::Percent(percent.clamp(1, 99) as u8),
++            },
++            pane_id,
++        ));
++    }
++    plan_moves(left, moves);
++    plan_moves(right, moves);
++}
++
 +/// Scales the bottom-up RGBA `src` (as OpenGL reads it back) down to a
 +/// top-down `width` x `height` image by averaging the pixels each of its
 +/// pixels covers, opaque, inside a frame `border` pixels wide.
@@ -543,24 +1222,25 @@ index 000000000..08857f00b
 +    Image::from_raw(width, height, data)
 +}
 diff --git a/window/examples/async.rs b/window/examples/async.rs
-index 67f19a56c..3982096e5 100644
+index 67f19a5..ff39bd2 100644
 --- a/window/examples/async.rs
 +++ b/window/examples/async.rs
-@@ -89,6 +89,9 @@ impl MyWindow {
+@@ -89,6 +89,10 @@ impl MyWindow {
              | WindowEvent::DroppedString(_)
              | WindowEvent::PerformKeyAssignment(_)
              | WindowEvent::MouseLeave
 +            | WindowEvent::TabDragMotion(_)
++            | WindowEvent::TabDragLeave
 +            | WindowEvent::TabDropped(_)
 +            | WindowEvent::TabDragEnded { .. }
              | WindowEvent::SetInnerSizeCompleted => {}
          }
      }
 diff --git a/window/src/lib.rs b/window/src/lib.rs
-index 22de40ad1..1b918bf8c 100644
+index 8e187eb..d2b37a5 100644
 --- a/window/src/lib.rs
 +++ b/window/src/lib.rs
-@@ -208,6 +208,31 @@ pub enum WindowEvent {
+@@ -209,6 +209,34 @@ pub enum WindowEvent {
      PerformKeyAssignment(config::keyassignment::KeyAssignment),
  
      AdviseModifiersLedStatus(Modifiers, KeyboardLedStatus),
@@ -568,6 +1248,9 @@ index 22de40ad1..1b918bf8c 100644
 +    /// A tab drag that a window of this process started with
 +    /// `WindowOps::start_tab_drag` is over this window, at these coordinates
 +    TabDragMotion(Point),
++
++    /// That tab drag left this window without being dropped onto it
++    TabDragLeave,
 +
 +    /// That tab drag was dropped onto this window, at these coordinates
 +    TabDropped(Point),
@@ -592,14 +1275,14 @@ index 22de40ad1..1b918bf8c 100644
  }
  
  pub struct WindowEventSender {
-@@ -284,6 +309,21 @@ pub trait WindowOps {
+@@ -285,6 +313,21 @@ pub trait WindowOps {
      /// window movement on the server side (Wayland).
      fn request_drag_move(&self) {}
  
 +    /// Starts a native drag-and-drop of a tab out of this window.
 +    /// Call it while the left mouse button is held down.
 +    /// Returns false if this backend can't; otherwise the windows of this
-+    /// process get `TabDragMotion` and `TabDropped` while it goes on, and
++    /// process get `TabDragMotion`, `TabDragLeave` and `TabDropped` while it goes on, and
 +    /// this one gets `TabDragEnded` when it is over.
 +    /// `preview`, if any, is what the pointer drags along.
 +    fn start_tab_drag(&self, _preview: Option<TabDragPreview>) -> bool {
@@ -615,7 +1298,7 @@ index 22de40ad1..1b918bf8c 100644
      /// a window dragging area.
      ///
 diff --git a/window/src/os/wayland/data_device.rs b/window/src/os/wayland/data_device.rs
-index b4520a209..1d6c2ddf1 100644
+index b4520a2..95d584a 100644
 --- a/window/src/os/wayland/data_device.rs
 +++ b/window/src/os/wayland/data_device.rs
 @@ -11,7 +11,7 @@ use crate::wayland::pointer::PointerUserData;
@@ -682,7 +1365,7 @@ index b4520a209..1d6c2ddf1 100644
          });
          log::trace!("DnD: session started for window_id={}", window_id);
      }
-@@ -85,9 +100,15 @@ impl DataDeviceHandler for WaylandState {
+@@ -85,9 +100,16 @@ impl DataDeviceHandler for WaylandState {
              .state
              .lock()
              .unwrap();
@@ -697,11 +1380,12 @@ index b4520a209..1d6c2ddf1 100644
 +        if session.is_tab {
 +            // Wherever it goes now, it isn't over a tab bar of ours
 +            drop(pstate);
++            DragAndDropSession::dispatch_tab_drag_leave(session.window_id);
 +            self.set_tab_drag_preview_visible(true);
          }
      }
  
-@@ -96,9 +117,25 @@ impl DataDeviceHandler for WaylandState {
+@@ -96,9 +118,25 @@ impl DataDeviceHandler for WaylandState {
          _conn: &wayland_client::Connection,
          _qh: &wayland_client::QueueHandle<Self>,
          _data_device: &WlDataDevice,
@@ -729,7 +1413,7 @@ index b4520a209..1d6c2ddf1 100644
      }
  
      fn selection(
-@@ -144,6 +181,22 @@ impl DataDeviceHandler for WaylandState {
+@@ -144,6 +182,22 @@ impl DataDeviceHandler for WaylandState {
              log::warn!("DnD: in drop_performed but no session active");
              return;
          };
@@ -752,7 +1436,7 @@ index b4520a209..1d6c2ddf1 100644
          if let Some(WindowAndPipe { window_id, read }) = dnd_session.create_pipe_for_drop() {
              std::thread::spawn(move || {
                  if let Some(paths) = DragAndDropSession::read_paths_from_pipe(read) {
-@@ -212,6 +265,10 @@ impl DataSourceHandler for WaylandState {
+@@ -212,6 +266,10 @@ impl DataSourceHandler for WaylandState {
          _qh: &wayland_client::QueueHandle<Self>,
          source: &wayland_client::protocol::wl_data_source::WlDataSource,
      ) {
@@ -763,7 +1447,7 @@ index b4520a209..1d6c2ddf1 100644
          self.copy_paste_source.take();
          source.destroy();
      }
-@@ -220,16 +277,24 @@ impl DataSourceHandler for WaylandState {
+@@ -220,16 +278,24 @@ impl DataSourceHandler for WaylandState {
          &mut self,
          _conn: &wayland_client::Connection,
          _qh: &wayland_client::QueueHandle<Self>,
@@ -791,7 +1475,7 @@ index b4520a209..1d6c2ddf1 100644
  
      fn action(
 diff --git a/window/src/os/wayland/drag_and_drop.rs b/window/src/os/wayland/drag_and_drop.rs
-index a788ca1df..36093161e 100644
+index a788ca1..ebab2bb 100644
 --- a/window/src/os/wayland/drag_and_drop.rs
 +++ b/window/src/os/wayland/drag_and_drop.rs
 @@ -6,7 +6,21 @@ use toolkit::data_device_manager::ReadPipe;
@@ -835,7 +1519,7 @@ index a788ca1df..36093161e 100644
  }
  
  /// A window ID paired with a read pipe for receiving drag-and-drop'ed content data.
-@@ -67,6 +93,15 @@ impl DragAndDropSession {
+@@ -67,6 +93,23 @@ impl DragAndDropSession {
              .into()
      }
  
@@ -848,10 +1532,18 @@ index a788ca1df..36093161e 100644
 +        });
 +    }
 +
++    /// Tells the window a tab drag left it.
++    pub fn dispatch_tab_drag_leave(window_id: usize) {
++        WaylandConnection::with_window_inner(window_id, move |inner| {
++            inner.dispatch_tab_drag_leave();
++            Ok(())
++        });
++    }
++
      pub fn dispatch_dropped_files(window_id: usize, paths: Vec<PathBuf>) {
          WaylandConnection::with_window_inner(window_id, move |inner| {
              inner.dispatch_dropped_files(paths);
-@@ -74,3 +109,253 @@ impl DragAndDropSession {
+@@ -74,3 +117,253 @@ impl DragAndDropSession {
          });
      }
  }
@@ -1106,10 +1798,10 @@ index a788ca1df..36093161e 100644
 +    }
 +}
 diff --git a/window/src/os/wayland/pointer.rs b/window/src/os/wayland/pointer.rs
-index 136f5f18b..e16a769a5 100644
+index 226d66e..72d05c8 100644
 --- a/window/src/os/wayland/pointer.rs
 +++ b/window/src/os/wayland/pointer.rs
-@@ -84,6 +84,13 @@ pub struct PointerState {
+@@ -86,6 +86,13 @@ pub struct PointerState {
      pub drag_and_drop_session: Option<DragAndDropSession>,
  }
  
@@ -1123,7 +1815,7 @@ index 136f5f18b..e16a769a5 100644
  impl PointerDataExt for PointerUserData {
      fn pointer_data(&self) -> &PointerData {
          &self.pdata
-@@ -113,8 +120,12 @@ impl PendingMouse {
+@@ -119,8 +126,12 @@ impl PendingMouse {
      pub(super) fn queue(&mut self, evt: &PointerEvent) -> bool {
          match evt.kind {
              PointerEventKind::Enter { .. } => {
@@ -1138,7 +1830,7 @@ index 136f5f18b..e16a769a5 100644
              PointerEventKind::Leave { .. } => {
                  let changed = self.in_window;
 diff --git a/window/src/os/wayland/state.rs b/window/src/os/wayland/state.rs
-index 6178c6a65..6585ff828 100644
+index 6178c6a..6585ff8 100644
 --- a/window/src/os/wayland/state.rs
 +++ b/window/src/os/wayland/state.rs
 @@ -3,6 +3,7 @@ use std::collections::HashMap;
@@ -1212,7 +1904,7 @@ index 6178c6a65..6585ff828 100644
  
  delegate_shm!(WaylandState);
 diff --git a/window/src/os/wayland/window.rs b/window/src/os/wayland/window.rs
-index d7ffc62b1..5576bcd44 100644
+index af2e1f7..85bf332 100644
 --- a/window/src/os/wayland/window.rs
 +++ b/window/src/os/wayland/window.rs
 @@ -56,8 +56,8 @@ use crate::wayland::WaylandConnection;
@@ -1236,9 +1928,9 @@ index d7ffc62b1..5576bcd44 100644
 +            .borrow_mut()
 +            .activate_split_out_window(&surface);
  
-         let pending_mouse = PendingMouse::create(window_id);
+         let pending_mouse = PendingMouse::create(window_id, config.clone());
  
-@@ -488,6 +493,37 @@ impl WindowOps for WaylandWindow {
+@@ -486,6 +491,37 @@ impl WindowOps for WaylandWindow {
          future
      }
  
@@ -1276,7 +1968,7 @@ index d7ffc62b1..5576bcd44 100644
      fn set_clipboard(&self, clipboard: Clipboard, text: String) {
          promise::spawn::spawn_into_main_thread(async move {
              let conn = crate::Connection::get().unwrap().wayland();
-@@ -719,6 +755,29 @@ impl WaylandWindowInner {
+@@ -711,6 +747,33 @@ impl WaylandWindowInner {
          self.dimensions.pixels_to_surface(pixels)
      }
  
@@ -1290,6 +1982,10 @@ index d7ffc62b1..5576bcd44 100644
 +        } else {
 +            WindowEvent::TabDragMotion(coords)
 +        });
++    }
++
++    pub(super) fn dispatch_tab_drag_leave(&mut self) {
++        self.events.dispatch(WindowEvent::TabDragLeave);
 +    }
 +
 +    /// The buffer scale of the window's surface
@@ -1306,7 +2002,7 @@ index d7ffc62b1..5576bcd44 100644
      pub(super) fn dispatch_dropped_files(&mut self, paths: Vec<PathBuf>) {
          self.events.dispatch(WindowEvent::DroppedFile(paths));
      }
-@@ -1132,7 +1191,7 @@ impl WaylandWindowInner {
+@@ -1109,7 +1172,7 @@ impl WaylandWindowInner {
          Ok(())
      }
  
@@ -1316,7 +2012,7 @@ index d7ffc62b1..5576bcd44 100644
              .as_ref()
              .expect("Window should exist")
 diff --git a/window/src/os/x_and_wayland.rs b/window/src/os/x_and_wayland.rs
-index e91566f8a..d9a742f33 100644
+index e91566f..d9a742f 100644
 --- a/window/src/os/x_and_wayland.rs
 +++ b/window/src/os/x_and_wayland.rs
 @@ -10,7 +10,7 @@ use crate::os::x11::window::XWindow;

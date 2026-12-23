@@ -248,6 +248,18 @@ in
     noto-fonts-cjk-sans
     noto-fonts-color-emoji
   ];
+  # nanum's Eco fonts have holes in every glyph, to save ink. As a fallback (which
+  # wezterm's tab bar took them as, for symbols like ◐) they look like noise
+  fonts.fontconfig.localConf = ''
+    <?xml version="1.0"?>
+    <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+    <fontconfig>
+      <selectfont>
+        <rejectfont><glob>*/NanumGothicEco*</glob></rejectfont>
+        <rejectfont><glob>*/NanumMyeongjoEco*</glob></rejectfont>
+      </selectfont>
+    </fontconfig>
+  '';
 
   environment.systemPackages = with pkgs; [
     efibootmgr
