@@ -26,6 +26,10 @@ let
       "--behind-proxy"
     ]
     ++ lib.optional (!svcConfig.registration) "--no-registration"
+    ++ lib.concatMap (server: [
+      "--own-server"
+      server
+    ]) svcConfig.ownServers
   );
 
   inviteCli = pkgs.writeShellScriptBin "superbrick-invite" ''
@@ -35,6 +39,14 @@ in
 {
   options.foxDen.services.superbrick-master = {
     registration = lib.mkEnableOption "making an account without an invite (superbrick-invite prints one)";
+    ownServers = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      description = ''
+        Game servers (host:port) to list even though their names lead to
+        private addresses from here. Others with such are refused.
+      '';
+    };
   }
   // services.http.mkOptions {
     name = "SuperBrick's master server, and the game in the browser";

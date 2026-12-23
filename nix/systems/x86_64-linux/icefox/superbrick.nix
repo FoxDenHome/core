@@ -9,6 +9,8 @@ in
     enable = true;
     host = "bricks";
     registration = false;
+    # On bengalfox
+    ownServers = [ "bricks1.doridian.net:4433" ];
     tls = {
       enable = true;
       hsts = "preload";
