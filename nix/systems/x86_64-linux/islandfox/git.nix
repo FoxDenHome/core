@@ -26,6 +26,7 @@ in
         "fastcore"
       ];
       containerHost = "forgejo-runner-container";
+      nix.enable = true;
     };
   };
 

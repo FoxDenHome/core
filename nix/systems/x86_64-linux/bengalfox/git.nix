@@ -10,6 +10,7 @@ in
       containerHost = "forgejo-runner-container";
       capacity = 20;
       labels = [ "manycore" ];
+      nix.enable = true;
     };
   };
 

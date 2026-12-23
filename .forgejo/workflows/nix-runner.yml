@@ -1,0 +1,56 @@
+# Tries out the runners' `nix` label (nix/modules/nixos/services/forgejo/runner.nix):
+# job containers without a store of their own, on the host's. Started by hand
+# until other workflows move to it.
+name: Nix runner
+
+on:
+  workflow_dispatch:
+
+jobs:
+  try:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner:
+          - nix-manycore # bengalfox
+          - nix-fastcore # islandfox
+    runs-on: ${{ matrix.runner }}
+    env:
+      NIX_CONFIG: access-tokens = github.com=${{ secrets.EXT_GITHUB_TOKEN }}
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@v7
+      - name: The store is the host's, and read-only
+        run: |
+          nix store info
+          if touch /nix/store/ci-was-here 2>/dev/null; then
+            echo 'The store is writable'
+            exit 1
+          fi
+      # A fixed-output build has the network of the daemon that runs it: here the
+      # runners' own daemon, so its address has to be one of theirs
+      - name: Downloads stay in the runners' VLAN
+        run: |
+          ip="$(nix build --no-link --print-out-paths --impure --expr '
+            with (builtins.getFlake "path:${toString ./nix}").inputs.nixpkgs.legacyPackages.x86_64-linux;
+            runCommand "source-address-${toString builtins.currentTime}" {
+              outputHashMode = "flat";
+              outputHashAlgo = "sha256";
+              outputHash = lib.fakeHash;
+              nativeBuildInputs = [ iproute2 ];
+            } "ip -4 route get 1.1.1.1 >&2; exit 1"
+          ' 2>&1 | grep -oE 'src [0-9.]+' | head -n1 || true)"
+          echo "A build's source address: $ip"
+          case "$ip" in
+          'src 10.6.11.'*) ;;
+          *) exit 1 ;;
+          esac
+      - name: Lint nix
+        run: git ls-files -z '*.nix' | xargs -0 nix run --inputs-from ./nix 'nixpkgs#nixfmt' -- --check
+      - name: Lint typescript
+        run: ./lint.sh typescript
+      - name: Lint and type-check python
+        run: ./lint.sh python
+      - name: Dev shell
+        run: nix develop ./nix#plsrdp --command cargo --version
+      - name: Package
+        run: nix build ./nix#sheetfox --no-link
