@@ -71,21 +71,15 @@ let
       }).overrideAttrs
         (old: rec {
           # renovate: datasource=github-tags depName=mbillow/localthings versioning=pep440
-          version = "0.42.0";
-          # Upstream main past v0.42.0, for the microwave's hood controls on a
-          # max_fragment_length board (#433, merged as 81dc8b7f). Once Renovate
-          # bumps version past 0.42.0 this falls back to the tag by itself;
-          # drop it then.
-          src =
-            let
-              unreleased."0.42.0" = "e779b7cf2e2866eecb429fc8e69b780ddcd53d12";
-            in
-            fetchFromGitHub {
-              owner = "mbillow";
-              repo = "localthings";
-              rev = unreleased.${version} or "v${version}";
-              hash = hashOf "mbillow-localthings";
-            };
+          version = "0.43.0";
+          src = fetchFromGitHub {
+            owner = "mbillow";
+            repo = "localthings";
+            tag = "v${version}";
+            hash = hashOf "mbillow-localthings";
+          };
+          # nixpkgs' only patch fixes 0.41.0's tests, and no longer applies
+          patches = [ ];
           # Its tests trip HA 2026.12's DeviceInfo deprecation check, which only
           # warns at runtime
           doInstallCheck = false;
