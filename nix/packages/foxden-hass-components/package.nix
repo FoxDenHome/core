@@ -19,7 +19,7 @@ let
   libdyson-rest = py.buildPythonPackage rec {
     pname = "libdyson-rest";
     # renovate: datasource=pypi depName=libdyson-rest
-    version = "0.17.2";
+    version = "0.18.0";
     pyproject = true;
     src = py.fetchPypi {
       pname = "libdyson_rest";
