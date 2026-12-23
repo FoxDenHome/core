@@ -70,7 +70,7 @@ console itself, as the routers did with containers. Nothing is installed on UniF
   `dashboard/config.json`) and a hardened systemd unit.
 - Each runs in a network namespace of its own, on a veth bridged into its
   VLAN's bridge (`br2`), at the address its host in
-  `nix/systems/x86_64-linux/landevices/udm-apps.nix` has: foxIngress
+  `nix/landevices/udm-apps.nix` has: foxIngress
   10.2.2.1, foxMail 10.2.2.2 (`mailer`), the dashboard 10.2.2.3 (`status`).
   So the other sections give them DNS, reservations, firewall policies and
   the port forwards (80/443 → foxIngress) like any host. The console's own

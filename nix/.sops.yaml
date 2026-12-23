@@ -51,7 +51,3 @@ creation_rules:
       - age:
         - *admin_doridian_keepassxc
         - *device_capefox
-  - path_regex: '^secrets/testvm\.'
-    key_groups:
-      - age:
-        - *admin_doridian_keepassxc

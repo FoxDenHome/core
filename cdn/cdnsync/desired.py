@@ -12,7 +12,7 @@ NIX_DIR = CDN_DIR.parent / "nix"
 
 SERVICE_NAME = "FoxDen CDN"
 # The DNS records pointing at them are in nix
-# (nix/systems/x86_64-linux/landevices/fastly-cdn.nix)
+# (nix/landevices/fastly-cdn.nix)
 DOMAINS = ["cdn.foxden.network", "foxden.network", "www.foxden.network"]
 DOMAIN_DESCRIPTION = "FoxDen CDN domain"
 CERTIFICATE_AUTHORITY = "certainly"

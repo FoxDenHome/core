@@ -51,7 +51,7 @@ The gateway, a UniFi Dream Machine Pro Max (`unifi`), is configured from nix by 
 
 Merging to `main` deploys. Three workflows do it:
 
-- `deploy.yml`: NixOS hosts, on changes to `nix/` or the sources nix builds (`vpn/`, `packetfox/`, `foxingress/`, `foxmail/`, `foxrun/`, `netplay/`, `tapemgr/`, `backupmgr/`, `uds-proxy/`, `gitbackup/`, `mediashrink/`, `nvfw-mirror/`, `oauth-jit-radius/`, `superfan/`, `fadumper/`, `e621dumper/`, `plsrdp/`, `netcmdr/`, `foxcast/`, `sheetfox/`, `foxcaves/`). Each host pulls `main` and runs `nixos-rebuild switch`.
+- `deploy.yml`: NixOS hosts, on changes to `nix/` or the sources nix builds (`vpn/`, `foxingress/`, `foxmail/`, `foxrun/`, `netplay/`, `tapemgr/`, `backupmgr/`, `uds-proxy/`, `gitbackup/`, `mediashrink/`, `nvfw-mirror/`, `oauth-jit-radius/`, `superfan/`, `fadumper/`, `e621dumper/`, `plsrdp/`, `netcmdr/`, `foxcast/`, `sheetfox/`, `foxcaves/`). Each host pulls `main` and runs `nixos-rebuild switch`.
 - `apply.yml`: public DNS, the CDN and the UniFi gateway, on changes to `nix/`, `dns/`, `cdn/`, `unifi/` or the apps the console runs (`foxingress/`, `foxmail/`, `dashboard/`, `ntpd/`) (and by hand from the Actions tab). It runs these in order and stops at the first failure:
   1. `dns/dns.py apply --yes`,
   2. `cdn/cdn.py apply --yes`,
@@ -81,7 +81,7 @@ The sops key: `age-keygen -o foxden-ci.age` prints its public key. Make it the `
 
 The SSH key: `ssh-keygen -t ed25519 -N '' -C foxden-ci-apply -f foxden-ci`, store `foxden-ci` as `UNIFI_SSH_KEY`, and add the public half to `sshKeys` in `nix/modules/lib/udm.nix` as `from="10.6.11.0/24",restrict ssh-ed25519 AAAA… foxden-ci-apply`. `unifi.py apply --only apps` installs it; run that by hand the first time, since CI needs the key to do it. CI connects over IPv4 to the console's VLAN 6 address (10.6.0.1), since over IPv6 the runners pick a SLAAC source address outside that range. The console puts the keys back at every boot (`unifi/README.md`, apps). The console's SSH host key is pinned in `unifi/known_hosts`: update it if the console is replaced or reset.
 
-The runners reach foxMail's DKIM keys (for `dns.py`) through the forward rules in `nix/systems/x86_64-linux/landevices/ci-firewall.nix`.
+The runners reach foxMail's DKIM keys (for `dns.py`) through the forward rules in `nix/landevices/ci-firewall.nix`.
 
 ## TODO: Not-yet automated update cycles
 

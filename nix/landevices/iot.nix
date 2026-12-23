@@ -18,7 +18,7 @@
     preferShortUsername = true;
     originUrl = "https://bambu-x1.foxden.network/api/auth/oidc/callback";
     originLanding = "https://bambu-x1.foxden.network";
-    imageFile = ../../../files/icons/bambu-x1.svg;
+    imageFile = ../files/icons/bambu-x1.svg;
     scopeMaps.login-users = [
       "email"
       "groups"

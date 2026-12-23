@@ -9,7 +9,7 @@
     preferShortUsername = true;
     originUrl = "https://tinyden.foxden.network/oauth/callback";
     originLanding = "https://tinyden.foxden.network/";
-    imageFile = ../../../files/icons/nas.svg;
+    imageFile = ../files/icons/nas.svg;
     scopeMaps.login-users = [
       "openid"
       "profile"

@@ -186,7 +186,7 @@ def check_dns(fastly: dict[str, set[str]], nix: dict[str, set[str]]) -> list[str
             warnings.append(
                 f"{fqdn} points at {', '.join(sorted(nix[fqdn])) or 'nothing'} in nix "
                 f"but Fastly wants {', '.join(sorted(want))}; update "
-                "nix/systems/x86_64-linux/landevices/fastly-cdn.nix"
+                "nix/landevices/fastly-cdn.nix"
             )
     return warnings
 

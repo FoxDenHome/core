@@ -2,7 +2,7 @@
 # by unifi/unifi.py (section apps). Each is a static arm64 binary run by the
 # console's own systemd, in a network namespace of its own: a veth bridged
 # into its VLAN gives it the address nix declares for it
-# (systems/x86_64-linux/landevices/udm-apps.nix), so DNS, firewall policies and
+# (landevices/udm-apps.nix), so DNS, firewall policies and
 # port forwards reach it like any other host on the LAN. The console's own
 # addresses can't be used, UniFi OS listens on 80/443 there.
 #
@@ -247,7 +247,7 @@ let
       foxMailCfg,
     }:
     let
-      # Network of an app: from its host in nix (systems/x86_64-linux/landevices/udm-apps.nix)
+      # Network of an app: from its host in nix (landevices/udm-apps.nix)
       net =
         name:
         let
@@ -416,12 +416,11 @@ in
   inherit root;
   make =
     {
-      nixosConfigurations,
+      hosts,
       foxIngressCfg,
       foxMailCfg,
     }:
     mkApps {
-      hosts = nixosConfigurations.landevices.config.foxDen.hosts.hosts;
-      inherit foxIngressCfg foxMailCfg;
+      inherit hosts foxIngressCfg foxMailCfg;
     };
 }

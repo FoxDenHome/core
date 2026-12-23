@@ -3,7 +3,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 
-result="$(nix build "../../../..#sshHostDnsNames.json" --no-link --print-out-paths)"
+result="$(nix build "../..#sshHostDnsNames.json" --no-link --print-out-paths)"
 HOSTS="$(jq -r '.[]' "$result")"
 
 for host in $HOSTS; do

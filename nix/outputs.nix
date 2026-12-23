@@ -92,53 +92,68 @@ let
     ) systemModules;
   }) systemInfos;
 
-  ipReverses = foxDenLib.global.hosts.getIPReverses nixosConfigurations;
-  dns = foxDenLib.global.dns.mkConfig nixosConfigurations;
-  foxIngress = foxDenLib.global.foxingress.make nixosConfigurations;
-  foxMail = foxDenLib.global.foxmail.make nixosConfigurations;
-  dhcp = foxDenLib.global.dhcp.make nixosConfigurations;
-  firewall = foxDenLib.global.firewall.make nixosConfigurations;
-  kanidm = foxDenLib.global.kanidm.mkConfig nixosConfigurations;
-  kerberos = foxDenLib.global.kerberos.mkConfig nixosConfigurations;
-  launcher = foxDenLib.global.launcher.mkConfig nixosConfigurations;
-  packetfox = foxDenLib.global.packetfox.mkConfig nixosConfigurations;
-  sshHostDnsNames = foxDenLib.global.ssh.sshHostDnsNames nixosConfigurations;
+  ipReverses = foxDenLib.global.hosts.getIPReverses globalConfigurations;
+  dns = foxDenLib.global.dns.mkConfig globalConfigurations;
+  foxIngress = foxDenLib.global.foxingress.make globalConfigurations;
+  foxMail = foxDenLib.global.foxmail.make globalConfigurations;
+  dhcp = foxDenLib.global.dhcp.make globalConfigurations;
+  firewall = foxDenLib.global.firewall.make globalConfigurations;
+  kanidm = foxDenLib.global.kanidm.mkConfig globalConfigurations;
+  kerberos = foxDenLib.global.kerberos.mkConfig globalConfigurations;
+  launcher = foxDenLib.global.launcher.mkConfig globalConfigurations;
+  sshHostDnsNames = foxDenLib.global.ssh.sshHostDnsNames globalConfigurations;
   routers = foxDenLib.routers.mkConfig;
+
+  mkSystemArgs = system: {
+    specialArgs = allLibs // {
+      systemArch = system.system;
+      hostName = system.name;
+      inherit
+        dhcp
+        firewall
+        kanidm
+        kerberos
+        launcher
+        dns
+        ipReverses
+        foxIngress
+        foxMail
+        ;
+    };
+    modules = [
+      (
+        { ... }:
+        {
+          config.networking.hostName = system.name;
+          config.sops.defaultSopsFile = ./secrets/${system.name}.yaml;
+        }
+      )
+    ]
+    ++ system.modules
+    ++ modules;
+  };
 
   mkSystemConfig = system: {
     name = system.name;
-    value = nixpkgs.lib.nixosSystem {
-      specialArgs = allLibs // {
-        systemArch = system.system;
-        hostName = system.name;
-        inherit
-          dhcp
-          firewall
-          kanidm
-          kerberos
-          launcher
-          packetfox
-          dns
-          ipReverses
-          foxIngress
-          foxMail
-          ;
-      };
-      modules = [
-        (
-          { ... }:
-          {
-            config.networking.hostName = system.name;
-            config.sops.defaultSopsFile = ./secrets/${system.name}.yaml;
-          }
-        )
-      ]
-      ++ system.modules
-      ++ modules;
-    };
+    value = nixpkgs.lib.nixosSystem (mkSystemArgs system);
   };
 
   nixosConfigurations = nixpkgs.lib.attrsets.listToAttrs (map mkSystemConfig systems);
+
+  # The devices on the network that don't run NixOS, and the DNS, firewall rules, ...
+  # that belong to no host. Evaluated like a host, so it can use every foxDen option,
+  # but only for the global config: there is no system to build, so it's not in the
+  # flake's nixosConfigurations.
+  landevices = nixpkgs.lib.nixosSystem (mkSystemArgs {
+    name = "landevices";
+    system = "x86_64-linux";
+    modules = mkModuleList ./landevices;
+  });
+
+  # What the global config (DNS, DHCP, firewall, ...) is made from
+  globalConfigurations = nixosConfigurations // {
+    inherit landevices;
+  };
 
   projectPackages =
     let
@@ -163,7 +178,7 @@ let
         }
       );
 
-  # Kept out of nixosConfigurations so the global config and deploys don't see it
+  # Kept out of nixosConfigurations so deploys don't see it
   mkInstaller =
     system:
     nixpkgs.lib.nixosSystem {
@@ -188,10 +203,6 @@ in
   launcher = {
     attrset = launcher;
     json = builtins.toFile "launcher.json" (builtins.toJSON launcher);
-  };
-  packetfox = {
-    attrset = packetfox;
-    json = builtins.toFile "packetfox.json" (builtins.toJSON packetfox);
   };
   sshHostDnsNames = {
     attrset = sshHostDnsNames;
@@ -228,7 +239,7 @@ in
 
   # The apps on the UniFi console, deployed by unifi/unifi.py (modules/lib/udm.nix)
   udmApps = foxDenLib.udm.make {
-    inherit nixosConfigurations;
+    inherit (landevices.config.foxDen.hosts) hosts;
     foxIngressCfg = foxIngress.router;
     foxMailCfg = foxMail.router;
   };

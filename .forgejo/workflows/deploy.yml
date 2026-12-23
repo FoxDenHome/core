@@ -5,7 +5,7 @@ on:
     paths:
       - '.forgejo/workflows/deploy.yml'
       - 'nix/**'
-      # The sources nix/packages/{backupmgr,doridian-website,e621dumper,fadumper,foxcast,foxcaves,foxden-netplay,foxden-vpn,foxindex,foxingress,foxmail,foxrun-relay,gitbackup,mediashrink,netcmdr,nixieclock,nvfw-mirror,oauth-jit-radius,packetfox,plscam360,plsrdp,sheetfox,superfan,tapemgr,uds-proxy} build from
+      # The sources nix/packages/{backupmgr,doridian-website,e621dumper,fadumper,foxcast,foxcaves,foxden-netplay,foxden-vpn,foxindex,foxingress,foxmail,foxrun-relay,gitbackup,mediashrink,netcmdr,nixieclock,nvfw-mirror,oauth-jit-radius,plscam360,plsrdp,sheetfox,superfan,tapemgr,uds-proxy} build from
       - 'backupmgr/cmd/**'
       - 'backupmgr/go.mod'
       - 'backupmgr/restic/**'
@@ -76,12 +76,6 @@ on:
       - 'oauth-jit-radius/pkg/**'
       - 'oauth-jit-radius/vendor-hash.txt'
       - 'oauth-jit-radius/web/**'
-      - 'packetfox/cmd/**'
-      - 'packetfox/go.mod'
-      - 'packetfox/go.sum'
-      - 'packetfox/internal/**'
-      - 'packetfox/vendor-hash.txt'
-      - 'packetfox/web/**'
       - 'plscam360/cmd/**'
       - 'plscam360/contrib/**'
       - 'plscam360/go.mod'

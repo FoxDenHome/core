@@ -98,7 +98,7 @@ It's on the LAN only, never through foxIngress. It serves the same files as
 SFTP, through densftp, so a user sees `/<user>` in it, as over SFTP.
 
 - **Login.** Kanidm's OAuth2 client `tinyden` (a public client with PKCE,
-  declared in `nix/systems/x86_64-linux/landevices/devices.nix`). The ID
+  declared in `nix/landevices/devices.nix`). The ID
   token's `preferred_username` is the user, who also needs to pass the SFTP
   group check. Sessions are kept in RAM for `CONFIG_TD_WEB_SESSION_H` hours,
   so a restart logs everyone out.

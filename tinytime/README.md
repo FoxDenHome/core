@@ -122,7 +122,7 @@ can show a stale version until `.pio/build` is removed.
 CI (`.forgejo/workflows/tinytime.yml` in core) builds `p4` on every PR and push that
 touches `tinytime/`. On `main` it rebuilds `p4` with the `TT_OTA_PASSWORD` secret and
 flashes it over OTA. The firewall rule that lets the runners reach the device is
-`ci-deploy-tinytime` (`nix/systems/x86_64-linux/landevices/ci-firewall.nix`).
+`ci-deploy-tinytime` (`nix/landevices/ci-firewall.nix`).
 
 ## Monitoring
 
