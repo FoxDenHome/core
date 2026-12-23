@@ -11,7 +11,10 @@ in
     registration = false;
     cdn = "https://cdn.foxden.network";
     # On bengalfox
-    ownServers = [ "bricks1.doridian.net:4433" ];
+    ownServers = [
+      "bricks1.doridian.net:4433"
+      "redzone.doridian.net:4434"
+    ];
     tls = {
       enable = true;
       hsts = "preload";
