@@ -130,7 +130,7 @@ func (h *Hub) granted(c Claim) Granted {
 	}
 	g.KnownHosts = c.ID + " " + login.HostKey
 	g.SSH = fmt.Sprintf("ssh -p %d -o HostKeyAlias=%s foxcompute-%d@%s", n.Report.Meta.LoginPort+c.Slot, c.ID, c.Slot, n.Report.Meta.SSH)
-	g.Next = fmt.Sprintf("Add the known_hosts line, log in, and work in the home, which is empty and only yours. It holds you to %d threads and %g GB. At %s, or when you release it, everything still running is killed and the home and /tmp are deleted: copy your results out before. renew_claim if it takes longer; release_claim as soon as you're done.%s",
+	g.Next = fmt.Sprintf("Add the known_hosts line, log in, and work in the home, which is empty and only yours. You have %d threads and %g GB; tell your tools (-j), as nproc shows the whole machine. Going well beyond the memory gets processes killed. At %s, or when you release it, everything still running is killed and the home and /tmp are deleted: copy your results out before. renew_claim if it takes longer; release_claim as soon as you're done.%s",
 		c.Want.Threads, c.Want.MemoryGB, end, quiet)
 	return g
 }

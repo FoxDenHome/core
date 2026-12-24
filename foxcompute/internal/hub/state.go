@@ -41,8 +41,8 @@ const (
 // Want is what a claim asks for.
 type Want struct {
 	Node      string   `json:"node,omitempty" jsonschema:"only this machine; leave out to let the hub pick the best one"`
-	Threads   int      `json:"threads" jsonschema:"CPU threads you will keep busy"`
-	MemoryGB  float64  `json:"memory_gb" jsonschema:"peak memory of your work in GB"`
+	Threads   int      `json:"threads" jsonschema:"CPU threads you will keep busy; the claim is held to about that"`
+	MemoryGB  float64  `json:"memory_gb" jsonschema:"peak memory of your work in GB, such as 0.5 for 512 MB; processes that go well beyond it are killed"`
 	DiskGB    float64  `json:"disk_gb,omitempty" jsonschema:"free disk space needed on one filesystem"`
 	GPU       bool     `json:"gpu,omitempty" jsonschema:"you need a GPU; a GPU goes to one claim at a time"`
 	VRAMGB    float64  `json:"vram_gb,omitempty" jsonschema:"least VRAM of the GPU"`

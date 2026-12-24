@@ -4,6 +4,8 @@
 # work there, it also installs Nix, and what nix/modules/nixos/services/foxcompute-logins.nix
 # sets up on our NixOS hosts, so that claims get logins of their own:
 #   curl -fsSL HUB/agent/install.sh | sudo bash
+# Run again, it updates everything, and asks nothing: the answers from before still count.
+#   curl -fsSL HUB/agent/install.sh | sudo bash -s -- --reconfigure    (asks again)
 #   curl -fsSL HUB/agent/install.sh | sudo bash -s -- --uninstall
 # Without questions, for scripts that run at the first boot; agents may work there. The
 # token is in $FOXCOMPUTE_TOKEN, or already in /etc/foxcompute/token:
@@ -46,6 +48,26 @@ confirm() { # PROMPT
 	local answer
 	ask answer "$1 [y/N] "
 	[[ $answer =~ ^([yY]|[yY][eE][sS])$ ]]
+}
+
+# A setting in the meta.json that this wrote, and people may have edited
+setting() { # NAME
+	sed -nE 's/^[[:space:]]*"'"$1"'"[[:space:]]*:[[:space:]]*"?([^",]*[^",[:space:]])"?[[:space:]]*,?[[:space:]]*$/\1/p' /etc/foxcompute/meta.json
+}
+
+change_setting() { # NAME VALUE
+	sed -i -E 's#^([[:space:]]*"'"$1"'"[[:space:]]*:[[:space:]]*)("[^"]*"|[^",[:space:]]+)#\1'"$2"'#' /etc/foxcompute/meta.json
+}
+
+# Sets ssh, claimable and token to what was answered before. Only if it was for this hub:
+# no other may get the token
+previous_answers() {
+	[ -s /etc/foxcompute/token ] && [ -e /etc/foxcompute/meta.json ] || return 1
+	grep -qsF -- " -hub $hub " "$units/foxcompute-agent.service" || return 1
+	ssh=$(setting ssh)
+	claimable=$(setting claimable)
+	token=$(cat /etc/foxcompute/token)
+	[ -n "$ssh" ] && [[ $claimable =~ ^(true|false)$ ]] && [[ $(setting logins) =~ ^[0-9]+$ ]]
 }
 
 has() { command -v "$1" >/dev/null; }
@@ -273,15 +295,20 @@ main() {
 	[ -d /run/systemd/system ] || die "this needs systemd"
 	export HOME=/root USER=root # cloud-init sets neither, and Nix wants them
 	name=$(uname -n)            # what the agent reports as
-	local ssh=""
+	local ssh="" claimable=false token="" update=false address=""
 
+	if [ "${1-}" != --reconfigure ] && [ "${1-}" != --uninstall ] && previous_answers; then
+		update=true
+	else
+		ssh="" claimable=false token=""
+	fi
 	case "${1-}" in
 	--unattended)
 		unattended=true
-		ssh=${2-}
+		address=${2-}
 		;;
-	"" | --uninstall)
-		{ exec 3<>/dev/tty; } 2>/dev/null || die "this asks before it does anything, so it needs a terminal (or --unattended)"
+	"" | --reconfigure | --uninstall)
+		$update || { exec 3<>/dev/tty; } 2>/dev/null || die "this asks before it does anything, so it needs a terminal (or --unattended)"
 		;;
 	*) die "unknown argument: $1" ;;
 	esac
@@ -302,11 +329,22 @@ main() {
 		has "$cmd" || die "this needs $cmd"
 	done
 
-	local claimable=false default token=""
+	local default
 	default=$(hostname -f 2>/dev/null || echo "$name")
-	if $unattended; then
+	if $update; then
+		ssh=${address:-$ssh}
+		token=${FOXCOMPUTE_TOKEN:-$token}
+		echo "Updating the foxcompute agent on $name, with the settings it has:"
+		echo "  Address: $ssh"
+		if [ "$claimable" = true ]; then
+			echo "  AI agents may run work here"
+		else
+			echo "  AI agents may not run work here, it is only listed"
+		fi
+		echo "To be asked again, run this with --reconfigure."
+	elif $unattended; then
 		claimable=true
-		ssh=${ssh:-$default}
+		ssh=${address:-$default}
 		token=${FOXCOMPUTE_TOKEN-}
 		if [ -z "$token" ] && [ -e /etc/foxcompute/token ]; then
 			token=$(cat /etc/foxcompute/token)
@@ -372,7 +410,7 @@ TEXT
 				die "change the hostname first; nothing was changed"
 		fi
 		;;
-	401) die "the hub doesn't take that token; nothing was changed" ;;
+	401) die "the hub doesn't take that token; nothing was changed$($update && echo " (--reconfigure asks for a new one)")" ;;
 	*) die "the hub answered $status; nothing was changed" ;;
 	esac
 
@@ -409,7 +447,13 @@ TEXT
 	install -d -m 700 /etc/foxcompute
 	(umask 077 && printf '%s\n' "$token" >/etc/foxcompute/token)
 	chmod 600 /etc/foxcompute/token
-	cat >/etc/foxcompute/meta.json <<JSON
+	if $update; then
+		# The rest may have been edited
+		change_setting ssh "\"$ssh\""
+		change_setting logins "$logins"
+		change_setting login_port "$port"
+	else
+		cat >/etc/foxcompute/meta.json <<JSON
 {
   "description": "",
   "ssh": "$ssh",
@@ -422,6 +466,7 @@ TEXT
   "reserve_memory_gb": $memory
 }
 JSON
+	fi
 
 	local args="" ids nvidia
 	if [ "$logins" -gt 0 ]; then

@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -46,6 +47,26 @@ func (s systemd) stop(slot int) error {
 	return command("systemctl", "stop", name)
 }
 
+// limits are what a claim gets, and how far it can go beyond what it reserved.
+func limits(o report.Order) []string {
+	return []string{
+		// Half more than reserved while the CPU has nothing else to do. When claims
+		// compete, each gets a share by what it reserved.
+		fmt.Sprintf("CPUQuota=%d%%", o.Threads*150),
+		fmt.Sprintf("CPUWeight=%d", min(o.Threads*10, 10000)),
+		// The hub says how much there is to spare. No MemoryHigh, which makes what goes
+		// beyond it crawl instead of fail, and no swap, which would get around the limit
+		// (and keep systemd busy when the limit is lowered).
+		fmt.Sprintf("MemoryMax=%dM", max(o.MemoryMB, o.MemoryMaxMB)),
+		"MemorySwapMax=0",
+	}
+}
+
+// limit's settings go away with the unit, as that is a transient one.
+func (s systemd) limit(slot int, o report.Order) error {
+	return command("systemctl", append([]string{"set-property", "--runtime", unit(slot) + ".service"}, limits(o)...)...)
+}
+
 func (s systemd) start(slot int, o report.Order) error {
 	name := fmt.Sprint(s.cfg.User, slot)
 	dir := filepath.Join(s.cfg.Dir, fmt.Sprint(slot))
@@ -55,9 +76,7 @@ func (s systemd) start(slot int, o report.Order) error {
 		"--description=Claim " + o.Claim + " of an agent",
 		"--working-directory=" + dir + "/home",
 	}
-	for _, p := range append([]string{
-		fmt.Sprintf("CPUQuota=%d%%", o.Threads*100),
-		fmt.Sprintf("MemoryMax=%dM", o.MemoryMB),
+	for _, p := range slices.Concat(limits(o), []string{
 		"TasksMax=32768",
 		"LimitNOFILE=524288",
 		// Behind everything else, along with the slice's weights
@@ -81,7 +100,7 @@ func (s systemd) start(slot int, o report.Order) error {
 		"RuntimeDirectory=" + unit(slot),
 		"RuntimeDirectoryMode=0700",
 		"ProtectHome=yes",
-	}, s.groups(o)...) {
+	}, s.groups(o)) {
 		args = append(args, "--property="+p)
 	}
 	args = append(args, "--", s.cfg.SSHD, "-D", "-e", "-f", filepath.Join(s.cfg.RunDir, fmt.Sprint(slot), "sshd_config"))

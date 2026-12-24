@@ -21,7 +21,8 @@ let
   meta = pkgs.writers.writeJSON "meta.json" {
     claimable = true;
     ssh = "127.0.0.1";
-    logins = 2;
+    logins = 3;
+    reserve_memory_gb = 1.3;
     login_port = 2300;
     priority = 1;
   };
@@ -39,9 +40,9 @@ pkgs.testers.runNixOSTest {
       imports = [ ../../modules/nixos/services/foxcompute-logins.nix ];
       options.foxDen.services.foxcompute-agent.enable = lib.mkOption { default = true; };
       config = {
-        foxDen.services.foxcompute-agent.logins.count = 2;
+        foxDen.services.foxcompute-agent.logins.count = 3;
         virtualisation.cores = 4;
-        virtualisation.memorySize = 2048;
+        virtualisation.memorySize = 3072;
         boot.kernel.sysctl."vm.panic_on_oom" = lib.mkForce 0;
         services.openssh.enable = true;
         networking.nftables.enable = true;
@@ -129,6 +130,28 @@ pkgs.testers.runNixOSTest {
         m.fail(sh(two, "head -c 1G /dev/zero | tail"))
         m.succeed(sh(two, "true"))  # only that was killed
 
+    with subtest("limits, with some leeway"):
+        def limits(slot):
+            d = f"/sys/fs/cgroup/foxcompute.slice/foxcompute-claim-{slot}.service"
+            return m.succeed(f"cd {d}; cat cpu.max cpu.weight memory.max memory.swap.max").split()
+        mb = 1024 * 1024
+        assert limits(1) == ["300000", "100000", "20", str(640 * mb), "0"], limits(1)
+        assert limits(2) == ["150000", "100000", "10", str(640 * mb), "0"], limits(2)
+        m.succeed(sh(two, "head -c 540M /dev/zero | tail -c 540M | wc -c"))
+        # A claim that takes the memory that was left takes the leeway back, from what runs
+        m.succeed(sh(two, "nohup sh -c 'head -c 580M /dev/zero | tail -c 580M | (sleep 7776; cat)' >/dev/null 2>&1 &"))
+        m.sleep(5)
+        m.succeed("pgrep -U 60802 -x tail")
+        extra = claim(memory=0.4)
+        m.sleep(3)
+        assert 512 * mb <= int(limits(2)[3]) < 575 * mb, limits(2)
+        # The kernel looks at the limit when something is allocated, and kills the biggest
+        m.execute(sh(two, "head -c 100M /dev/zero | tail -c 100M | wc -c"))
+        m.wait_until_fails("pgrep -U 60802 -x tail", timeout=30)
+        m.succeed(sh(two, "true"))
+        mcp("release_claim", claim_id=extra["claim"]["id"])
+        m.wait_until_succeeds(f"grep -x {640 * mb} /sys/fs/cgroup/foxcompute.slice/foxcompute-claim-2.service/memory.max", timeout=30)
+
     with subtest("rootless containers"):
         print("RESULT podman", m.succeed(sh(two, "PATH=/run/wrappers/bin:$PATH; podman load -q -i ${image} && podman run --rm --network=none localhost/test:latest /bin/sh -c 'id -u; echo from a container' 2>&1")))
         m.succeed(sh(two, "PATH=/run/wrappers/bin:$PATH; podman run -d --network=none localhost/test:latest /bin/sleep 7777"))
@@ -169,6 +192,7 @@ pkgs.testers.runNixOSTest {
         m.succeed(sh(two, "true"))
         three = claim()
         assert three["claim"]["slot"] == 1
+        assert limits(1)[0] == "150000", limits(1)  # not those of the last claim there
         m.fail(sh(three, "test -e file"))
 
     with subtest("disabling the machine ends them"):

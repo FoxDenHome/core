@@ -19,8 +19,10 @@ const instructions = `foxcompute lists the machines you can run work on over SSH
 
 Before heavy work (big builds, test suites, fuzzing, benchmarks, training) anywhere, also on the machine you are on:
 1. list_compute shows the machines, how busy they are, and what other agents have claimed, wait for, and noted.
-2. claim_compute reserves threads and memory. Let the hub pick the machine unless you need a certain one. If it is queued, wait_for_claim.
-3. The answer has a login made for this claim: a user with an empty home, on the machine's own SSH port for it. What you run there gets only what the machine's own services leave, and at most what you claimed. Bring what you need (git clone, rsync), as the user you run as has no login there and its files can't be read. That goes for the machine you are on, too.
+2. claim_compute reserves a part of a machine: threads and memory. Ask for what your work needs at its peak, not for more, as others wait for it. Let the hub pick the machine unless you need a certain one. If it is queued, wait_for_claim.
+3. The answer has a login made for this claim: a user with an empty home, on the machine's own SSH port for it. What you run there gets only what the machine's own services leave. Bring what you need (git clone, rsync), as the user you run as has no login there and its files can't be read. That goes for the machine you are on, too.
+   The claim is a limit, too. There is some leeway for peaks, but don't plan with it: up to half more CPU time while the machine has it to spare, and up to a quarter more memory while no other claim has it. The leeway for memory shrinks when others claim it, and a claim that is over its limit has processes killed. There is no swap.
+   nproc and free show the whole machine, so tell your tools what you claimed (make -j, cargo -j, --max-old-space-size), and make a bigger claim if it isn't enough.
    Use only that login for work on these machines, not your user's own account, which has none of the limits.
    When the claim ends, whatever the reason, all its processes are killed and its files are deleted, so copy results out as you go. Push from where you were started: there are no credentials there, and don't put any there.
    Builds with nix run in the machine's Nix daemon, limited to your threads but not to your memory.

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,6 +17,7 @@ type fake struct {
 	up      map[int]string
 	starts  int
 	failing bool
+	limits  []int // MemoryMaxMB of each change
 }
 
 func (f *fake) start(slot int, o report.Order) error {
@@ -23,6 +26,10 @@ func (f *fake) start(slot int, o report.Order) error {
 	}
 	f.starts++
 	f.up[slot] = o.Claim
+	return nil
+}
+func (f *fake) limit(_ int, o report.Order) error {
+	f.limits = append(f.limits, o.MemoryMaxMB)
 	return nil
 }
 func (f *fake) stop(slot int) error               { delete(f.up, slot); return nil }
@@ -160,6 +167,33 @@ func TestRenewed(t *testing.T) {
 	}
 }
 
+func TestLimitsChange(t *testing.T) {
+	e := newEnv(t)
+	o := e.claim("c-a", 1)
+	o.MemoryMaxMB = 125
+	e.order(o)
+	e.step()
+	e.put("1")
+	o.MemoryMaxMB = 110
+	e.order(o)
+	e.step()
+	e.step()
+	if e.sys.starts != 1 || !exists(e.file("1")) || !slices.Equal(e.sys.limits, []int{110}) {
+		t.Errorf("starts %d, limits %v", e.sys.starts, e.sys.limits)
+	}
+}
+
+func TestLimits(t *testing.T) {
+	for want, o := range map[string]report.Order{
+		"CPUQuota=300% CPUWeight=20 MemoryMax=125M MemorySwapMax=0":       {Threads: 2, MemoryMB: 100, MemoryMaxMB: 125},
+		"CPUQuota=300000% CPUWeight=10000 MemoryMax=100M MemorySwapMax=0": {Threads: 2000, MemoryMB: 100}, // from an older hub
+	} {
+		if got := strings.Join(limits(o), " "); got != want {
+			t.Errorf("%s, not %s", got, want)
+		}
+	}
+}
+
 func TestFailedStart(t *testing.T) {
 	e := newEnv(t)
 	e.sys.failing = true
@@ -180,6 +214,7 @@ func TestBadOrders(t *testing.T) {
 		"ID": func(o *report.Order) { o.Claim = "c-a/../b" }, "newline": func(o *report.Order) { o.Claim = "c-a\nPermitRootLogin yes" },
 		"slot": func(o *report.Order) { o.Slot = 3 }, "no slot": func(o *report.Order) { o.Slot = 0 },
 		"threads": func(o *report.Order) { o.Threads = 0 }, "memory": func(o *report.Order) { o.MemoryMB = 0 },
+		"burst below": func(o *report.Order) { o.MemoryMaxMB = 99 }, "burst": func(o *report.Order) { o.MemoryMaxMB = 201 },
 		"key": func(o *report.Order) { o.Keys = []string{"ssh-ed25519 AAAA\nssh-ed25519 BBBB"} }, "too long": func(o *report.Order) { o.Expires = e.at.Add(48 * time.Hour) },
 	} {
 		o := e.claim("c-a", 1)

@@ -2,10 +2,12 @@ package hub
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -398,6 +400,58 @@ func TestInstallScript(t *testing.T) {
 		cmd.Stdin = strings.NewReader(script)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Errorf("%s: %v: %s", name, err, out)
+		}
+	}
+}
+
+func TestInstallAgain(t *testing.T) {
+	const unit = "ExecStart=/usr/local/bin/foxcompute-agent -hub https://hub.example -token-file x\n"
+	const meta = "{\n  \"description\": \"Mine, \\\"ssh\\\": no\",\n  \"ssh\": \"box.example\",\n  \"tags\": [],\n  \"claimable\": false,\n" +
+		"  \"logins\": 0,\n  \"login_port\" : 1,\n  \"reserve_threads\": 7\n}\n"
+	e := newEnv(t)
+	w := httptest.NewRecorder()
+	e.MachineHandler(t.TempDir()).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/agent/install.sh", nil))
+	functions, ok := strings.CutSuffix(w.Body.String(), "\nmain \"$@\"\n")
+	if !ok {
+		t.Fatal("main isn't called at the end")
+	}
+	for name, c := range map[string]struct {
+		unit, meta string
+		again      bool
+	}{
+		"installed":        {unit, meta, true},
+		"another hub":      {strings.Replace(unit, "hub.example", "other.example", 1), meta, false},
+		"half installed":   {"", meta, false},
+		"unreadable meta":  {unit, "{}", false},
+		"another hub like": {strings.Replace(unit, "hub.example", "hub.example.org", 1), meta, false},
+	} {
+		dir := t.TempDir()
+		for file, content := range map[string]string{"foxcompute-agent.service": c.unit, "meta.json": c.meta, "token": "tok\n"} {
+			if err := os.WriteFile(filepath.Join(dir, file), []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		script := strings.NewReplacer("/etc/foxcompute", dir, "units=/etc/systemd/system", "units="+dir).Replace(functions) + `
+previous_answers || exit 3
+echo "$ssh $claimable $token"
+change_setting ssh '"new.example"'
+change_setting logins 16
+change_setting login_port 2300
+`
+		out, err := exec.Command("bash", "-c", script).CombinedOutput()
+		if !c.again {
+			if err == nil {
+				t.Errorf("%s: took the answers: %s", name, out)
+			}
+			continue
+		}
+		if err != nil || string(out) != "box.example false tok\n" {
+			t.Errorf("%s: %v: %s", name, err, out)
+		}
+		got, _ := os.ReadFile(filepath.Join(dir, "meta.json"))
+		want := strings.NewReplacer("box.example", "new.example", `"logins": 0`, `"logins": 16`, `"login_port" : 1`, `"login_port" : 2300`).Replace(meta)
+		if string(got) != want || !json.Valid(got) {
+			t.Errorf("%s: %s", name, got)
 		}
 	}
 }

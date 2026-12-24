@@ -67,6 +67,23 @@ func (h *Hub) freeSlot(n *Node) int {
 	return 0
 }
 
+// memoryBurst is how much more memory than claimed a claim may use, as a share of it.
+const memoryBurst = 0.25
+
+// memoryMax is what a claim may use in MB: a bit more than it reserved, but only
+// of what no claim has. So all of them together never go beyond what the machine
+// offers, and what one of them reserved is there for it, whatever the others do.
+func (h *Hub) memoryMax(n *Node, c *Claim) int {
+	offered, claimed := n.Report.Memory.TotalGB-n.Report.Meta.ReserveMemoryGB, 0.0
+	for _, other := range h.claimsOn(n.Report.Hostname) {
+		claimed += other.Want.MemoryGB
+	}
+	share := min(memoryBurst, max(0, offered/claimed-1))
+	return max(memoryMB(c), int(c.Want.MemoryGB*(1+share)*1024))
+}
+
+func memoryMB(c *Claim) int { return int(math.Ceil(c.Want.MemoryGB * 1024)) }
+
 // login is what the machine says about a claim's login.
 func (h *Hub) login(c *Claim) report.Login {
 	if n := h.st.Nodes[c.Node]; n != nil {
@@ -108,7 +125,7 @@ func (h *Hub) Orders(ctx context.Context, secret, node, hash string) (report.Ord
 				keys = append(keys, c.SSHKey)
 			}
 			o.Claims = append(o.Claims, report.Order{
-				Claim: c.ID, Slot: c.Slot, Threads: c.Want.Threads, MemoryMB: int(math.Ceil(c.Want.MemoryGB * 1024)),
+				Claim: c.ID, Slot: c.Slot, Threads: c.Want.Threads, MemoryMB: memoryMB(c), MemoryMaxMB: h.memoryMax(n, c),
 				GPU: c.Want.GPU, Expires: c.Expires, Keys: keys,
 			})
 		}

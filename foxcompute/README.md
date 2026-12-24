@@ -29,10 +29,14 @@ Our NixOS hosts have the agent already. On any other Linux with systemd (247 or 
 curl -fsSL https://compute.foxden.network/agent/install.sh | sudo bash
 ```
 
-It says what it is going to do, and does nothing until that is confirmed at the terminal.
+The first time, it says what it is going to do, and does nothing until that is confirmed at the terminal.
 It asks for the agent token (`sops -d nix/secrets/foxcompute-agent.yaml`) and whether
-agents may run work there; if not, the machine is only listed. Running it again updates
-everything, and `... | sudo bash -s -- --uninstall` removes it (but not Nix).
+agents may run work there; if not, the machine is only listed.
+
+To update everything, run the same command again. It uses the answers from before without
+asking anything, keeps what was edited in `/etc/foxcompute/meta.json`, and leaves running
+claims alone. `... | sudo bash -s -- --reconfigure` asks again (and writes a new
+`meta.json`), `--uninstall` removes it (but not Nix).
 
 If agents may work there, it installs Nix (the version our hosts have, with the same
 nixpkgs), and sets up the same [logins](#logins) as on NixOS: the users, the slice,
@@ -64,6 +68,17 @@ What agents may use of a host is in its `foxcompute.nix`: `reserve` is what they
 claim, `claimable = false` only lists the host. Memory that isn't free right now can't be
 claimed either, whatever the reserve is.
 
+A claim is also a limit, with some leeway for peaks:
+
+- **CPU**: half more than claimed, while the CPU has nothing else to do. When claims compete,
+  each gets a share by the threads it claimed (`CPUWeight`), and all of them come after the
+  machine's own services.
+- **Memory**: up to a quarter more, but only what the machine offers and no claim has; claims
+  share that by size. So bursts never take what another claim reserved, or the machine's
+  reserve. The hub works it out, and it changes as claims come and go: when a new claim
+  needs the memory, the limit drops, and a claim that is over it has its biggest process
+  killed as soon as it allocates anything more. Claims can't swap.
+
 ## Logins
 
 A claim comes with a login made for it, on every machine: `ssh -p 2300+N foxcompute-N@host`.
@@ -72,7 +87,7 @@ It takes the SSH keys that `sshUsers` have in Kanidm, and the `ssh_key` given wi
 - The user is one of a pool (`foxDen.services.foxcompute-agent.logins`), with subordinate
   UIDs for rootless containers. The home is empty, and on `/nix`, as `/` is in memory.
 - The SSH server is a unit of its own that runs as that user. All that is started over it
-  stays in the unit, which has the claim's threads and memory as limits.
+  stays in the unit, which has the [claim's limits](#claims).
 - The units are in `foxcompute.slice`, next to `system.slice` and `user.slice`, with
   `CPUWeight=idle`: they only get CPU time nothing else wants. (`nice` can't do that, it only
   counts within a cgroup.) They are also last for the disk, where it has an I/O scheduler,

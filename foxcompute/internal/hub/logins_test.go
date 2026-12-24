@@ -2,6 +2,7 @@ package hub
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +14,38 @@ func withLogins(l ...report.Login) func(*report.Report) {
 	return func(r *report.Report) {
 		r.Meta.Logins, r.Meta.LoginPort, r.Logins = 2, 2300, l
 	}
+}
+
+func TestMemoryBurst(t *testing.T) {
+	e := newEnv(t)
+	e.machine("a", 16, 20, func(r *report.Report) { r.Meta.ReserveMemoryGB = 4 })
+	check := func(want ...int) {
+		t.Helper()
+		o, err := e.Orders(context.Background(), agentToken, "a", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []int
+		for _, c := range o.Claims {
+			got = append(got, c.MemoryMaxMB)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%v, not %v", got, want)
+		}
+	}
+	e.claimOK(Want{Threads: 1, MemoryGB: 8})
+	check(10 * 1024)
+	// 2 of 16 GB are left for both
+	two := e.claimOK(Want{Threads: 1, MemoryGB: 6})
+	check(8*1024*16/14, 6*1024*16/14)
+	three := e.claimOK(Want{Threads: 1, MemoryGB: 2})
+	check(8*1024, 6*1024, 2*1024)
+	for _, c := range []Claim{two, three} {
+		if _, err := e.Release("t", c.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check(10 * 1024)
 }
 
 func TestLogins(t *testing.T) {

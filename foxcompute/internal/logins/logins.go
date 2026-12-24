@@ -51,6 +51,7 @@ type Config struct {
 // system is what tests replace.
 type system interface {
 	start(slot int, o report.Order) error
+	limit(slot int, o report.Order) error // changes the limits of what runs
 	stop(slot int) error
 	running(slot int) bool
 	ids(slot int) (uid, gid int, err error)
@@ -162,6 +163,8 @@ func (m *Manager) check(o report.Order) error {
 		return fmt.Errorf("no slot %d", o.Slot)
 	case o.Threads < 1 || o.Threads > 1<<16 || o.MemoryMB < 1 || o.MemoryMB > 1<<30:
 		return errors.New("bad limits")
+	case o.MemoryMaxMB != 0 && (o.MemoryMaxMB < o.MemoryMB || o.MemoryMaxMB > 2*o.MemoryMB):
+		return errors.New("bad burst limit")
 	case o.Expires.Sub(m.now()) > longest:
 		return errors.New("lasts too long")
 	}
@@ -214,8 +217,14 @@ func (m *Manager) reconcile(slot int) error {
 		}
 	}
 	if running {
-		if slices.Equal(cur.Keys, want.Keys) && cur.Expires.Equal(want.Expires) {
+		limited := cur.Threads == want.Threads && cur.MemoryMB == want.MemoryMB && cur.MemoryMaxMB == want.MemoryMaxMB
+		if limited && slices.Equal(cur.Keys, want.Keys) && cur.Expires.Equal(want.Expires) {
 			return nil
+		}
+		if !limited { // other claims came or went
+			if err := m.sys.limit(slot, want); err != nil {
+				return err
+			}
 		}
 		// sshd reads the keys at every login
 		_, gid, err := m.sys.ids(slot)
