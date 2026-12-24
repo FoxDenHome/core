@@ -1,8 +1,29 @@
 # The job image of the Forgejo runners' `nix` label (modules/nixos/services/forgejo/runner.nix).
 # It holds no store paths itself, only links into the host's /nix/store, which the
 # runner mounts read-only: the host has to keep `passthru.contents` alive.
-{ pkgs, lib, ... }:
+{
+  pkgs,
+  lib,
+  nixpkgs,
+  ...
+}:
 let
+  # For a step with an id: its output `jwt` becomes a token for the given audience
+  # (needs enable-openid-connect). The one in FoxDen/runner-image does the same.
+  get-actions-jwt = pkgs.writeShellApplication {
+    name = "get-actions-jwt";
+    runtimeInputs = with pkgs; [
+      curl
+      jq
+    ];
+    text = ''
+      jwt="$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+        "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$1" | jq -er .value)"
+      echo "::add-mask::$jwt"
+      echo "jwt=$jwt" >> "$FORGEJO_OUTPUT"
+    '';
+  };
+
   tools = pkgs.buildEnv {
     name = "forgejo-runner-image-tools";
     paths = with pkgs; [
@@ -18,6 +39,7 @@ let
       findutils
       gawk
       gcc
+      get-actions-jwt
       gh
       git
       git-lfs
@@ -38,6 +60,7 @@ let
       procps
       python3
       rsync
+      rustup
       sops
       unzip
       util-linux
@@ -52,6 +75,28 @@ let
       "/etc/ssl"
       "/libexec"
       "/share"
+    ];
+    ignoreCollisions = true;
+  };
+
+  # Libraries that Rust crates look for with pkg-config. A repository that needs
+  # more brings its own dev shell.
+  devLibraries = pkgs.buildEnv {
+    name = "forgejo-runner-image-dev-libraries";
+    paths = map lib.getDev (
+      with pkgs;
+      [
+        alsa-lib
+        libopus
+        libusb1
+        openssl
+        soapysdr
+        systemd # libudev
+      ]
+    );
+    pathsToLink = [
+      "/lib/pkgconfig"
+      "/share/pkgconfig"
     ];
     ignoreCollisions = true;
   };
@@ -103,6 +148,36 @@ let
   nixConf = pkgs.writeText "nix.conf" ''
     experimental-features = nix-command flakes
     show-trace = true
+    # Also for programs that don't pass NIX_REMOTE on, like Renovate
+    store = daemon
+  '';
+
+  # `nix shell nixpkgs#...` takes the host's nixpkgs, so mostly what's in its store
+  registry = pkgs.writeText "registry.json" (
+    builtins.toJSON {
+      version = 2;
+      flakes = [
+        {
+          from = {
+            type = "indirect";
+            id = "nixpkgs";
+          };
+          to = {
+            type = "path";
+            path = nixpkgs.outPath;
+          };
+        }
+      ];
+    }
+  );
+
+  passwd = pkgs.writeText "passwd" ''
+    root:x:0:0:root:/root:/bin/bash
+    nobody:x:65534:65534:nobody:/var/empty:/bin/false
+  '';
+  group = pkgs.writeText "group" ''
+    root:x:0:
+    nogroup:x:65534:
   '';
 
   caBundle = "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
@@ -124,8 +199,11 @@ pkgs.dockerTools.buildLayeredImage {
     ln -s ${caBundle} etc/ssl/certs/ca-certificates.crt
     ln -s ${caBundle} etc/ssl/certs/ca-bundle.crt
     ln -s ${nixConf} etc/nix/nix.conf
-    echo 'root:x:0:0:root:/root:/bin/bash' > etc/passwd
-    echo 'root:x:0:' > etc/group
+    ln -s ${registry} etc/nix/registry.json
+    ln -s ${pkgs.tzdata}/share/zoneinfo/Etc/UTC etc/localtime
+    # Files, as jobs may add users
+    install -m 644 ${passwd} etc/passwd
+    install -m 644 ${group} etc/group
   '';
 
   config = {
@@ -135,6 +213,7 @@ pkgs.dockerTools.buildLayeredImage {
       "PATH=${tools}/bin:/usr/bin:/bin"
       "HOME=/root"
       "USER=root"
+      "TZ=Etc/UTC"
       "LANG=C.UTF-8"
       "NIX_REMOTE=daemon"
       "NIX_SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt"
@@ -142,16 +221,20 @@ pkgs.dockerTools.buildLayeredImage {
       "NIX_LD=${pkgs.stdenv.cc.bintools.dynamicLinker}"
       "NIX_LD_LIBRARY_PATH=${libraries}/lib"
       "FONTCONFIG_FILE=${fonts}"
+      "PKG_CONFIG_PATH=${devLibraries}/lib/pkgconfig:${devLibraries}/share/pkgconfig"
     ];
   };
 
   passthru.contents = [
     tools
     libraries
+    devLibraries
     fonts
     nixConf
+    registry
     pkgs.cacert
     pkgs.nix-ld
+    pkgs.tzdata
     pkgs.stdenv.cc.bintools.libc
   ];
 }
