@@ -44,7 +44,7 @@ func (h *Hub) MachineHandler(agentDir string) http.Handler {
 			w.WriteHeader(http.StatusNoContent)
 		}
 	})
-	// What logins our own machines have to have. Answers when that changes.
+	// What logins a machine has to have. Answers when that changes.
 	mux.HandleFunc("GET /agent/orders", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := waitFor(r.Context(), 45)
 		defer cancel()
@@ -60,17 +60,17 @@ func (h *Hub) MachineHandler(agentDir string) http.Handler {
 	mux.HandleFunc("GET /agent/install.sh", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/x-shellscript; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-cache")
-		_, _ = io.WriteString(w, installScript(h.cfg.PublicURL))
+		_, _ = io.WriteString(w, installScript(h.cfg.PublicURL, h.cfg.Nix))
 	})
-	// The agent for rented servers and install.sh; there's nothing secret in it
-	mux.HandleFunc("GET /agent/download/{arch}", func(w http.ResponseWriter, r *http.Request) {
-		arch := r.PathValue("arch")
-		if !slices.Contains([]string{"x86_64", "aarch64"}, arch) {
+	// What install.sh installs; there's nothing secret in it
+	mux.HandleFunc("GET /agent/download/{program}/{arch}", func(w http.ResponseWriter, r *http.Request) {
+		program, arch := r.PathValue("program"), r.PathValue("arch")
+		if !slices.Contains([]string{"foxcompute-agent", "foxcompute-logins"}, program) || !slices.Contains([]string{"x86_64", "aarch64"}, arch) {
 			http.NotFound(w, r)
 			return
 		}
 		w.Header().Set("Content-Type", "application/octet-stream")
-		http.ServeFile(w, r, filepath.Join(agentDir, "foxcompute-agent-"+arch))
+		http.ServeFile(w, r, filepath.Join(agentDir, program+"-"+arch))
 	})
 	return mux
 }

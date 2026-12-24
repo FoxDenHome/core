@@ -2,6 +2,7 @@
 # the agent on every host that tells it what the host is and how busy it is.
 {
   foxDenLib,
+  nixpkgs,
   pkgs,
   lib,
   config,
@@ -32,6 +33,11 @@ let
       inherit (svcConfig.limits) servers hours;
       hourly_price = svcConfig.limits.hourlyPrice;
       request_price = svcConfig.limits.requestPrice;
+    };
+    # What install.sh installs on machines without NixOS: the same as here
+    nix = {
+      inherit (pkgs.nix) version;
+      nixpkgs = nixpkgs.rev;
     };
     kanidm_url = "https://auth.foxden.network";
     ssh_users = svcConfig.sshUsers;

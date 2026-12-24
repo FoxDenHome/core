@@ -5,7 +5,7 @@ approval step for renting more.
 
 - `foxcompute-agent` runs on every host (and on rented servers) and reports hardware and
   load every 15 seconds. It has no rights, and only makes outgoing requests.
-- `foxcompute-logins` runs as root on every host, and makes the logins for claims.
+- `foxcompute-logins` runs as root on every host (and on rented servers), and makes the logins for claims.
 - `foxcompute-hub` runs on islandfox at <https://compute.foxden.network>:
   - `/` is the admin page, behind the Kanidm login (`superadmins`): approve servers, switch
     machines on and off, set quiet hours, end claims, make tokens.
@@ -31,13 +31,26 @@ curl -fsSL https://compute.foxden.network/agent/install.sh | sudo bash
 
 It says what it is going to do, and does nothing until that is confirmed at the terminal.
 It asks for the agent token (`sops -d nix/secrets/foxcompute-agent.yaml`) and whether
-agents may run work there; if not, the machine is only listed. Running it again updates the
-agent, and `... | sudo bash -s -- --uninstall` removes it.
+agents may run work there; if not, the machine is only listed. Running it again updates
+everything, and `... | sudo bash -s -- --uninstall` removes it (but not Nix).
 
-- All our machines share that token. Whoever is root on the machine can read it, and could
-  report as any of them, so only install it on machines you trust like our own.
-- There are no logins for claims there, as on rented servers: agents use the SSH address
-  given at the installation, as root, with a key that you have to let in yourself.
+If agents may work there, it installs Nix (the version our hosts have, with the same
+nixpkgs), and sets up the same [logins](#logins) as on NixOS: the users, the slice,
+`foxcompute-logins`, and an SSH server from nixpkgs. It opens their ports (2301 to 2316) in
+ufw or firewalld; any other firewall has to let them through, too.
+
+For a startup script of a server you make yourself, without questions:
+
+```sh
+curl -fsSL https://compute.foxden.network/agent/install.sh | FOXCOMPUTE_TOKEN=... bash -s -- --unattended [ADDRESS]
+```
+
+ADDRESS is where agents reach it, the host name if left out. If the logins can't be set up,
+the machine is only listed.
+
+All our machines share that token. Whoever is root on the machine can read it, and could
+report as any of them, so only install it on machines you trust like our own. (Servers the
+hub rents get a token of their own.)
 
 ## Claims
 
@@ -51,7 +64,7 @@ claimed either, whatever the reserve is.
 
 ## Logins
 
-On our own hosts, a claim comes with a login made for it: `ssh -p 2300+N foxcompute-N@host`.
+A claim comes with a login made for it, on every machine: `ssh -p 2300+N foxcompute-N@host`.
 It takes the SSH keys that `sshUsers` have in Kanidm, and the `ssh_key` given with the claim.
 
 - The user is one of a pool (`foxDen.services.foxcompute-agent.logins`), with subordinate
@@ -78,8 +91,9 @@ What it doesn't do:
   nor to idle CPU time.
 - Claims share the host's network. A GPU isn't kept from claims that didn't ask for one
   where its device is open to all users.
-- Rented servers and machines added with `install.sh` have no such logins. Agents are root there, and get a prefix for commands
-  (`foxcompute-run`) that does the same for limits and priority.
+
+On machines without NixOS, `internal/hub/install.sh` sets up what `foxcompute-logins.nix`
+does here, so change both. A machine that makes no logins can't be claimed.
 
 `nix build ./nix#foxcompute.tests.logins -L` tests all of it in a VM (needs KVM, not in CI).
 
@@ -102,8 +116,8 @@ Either way, what agents run there in their logins is killed.
 2. A mail goes to `mailTo`, and the request shows up on the admin page with what it costs
    at most.
 3. Approving it checks the price and the limits (`foxDen.services.foxcompute.limits`)
-   again, and rents it. The server gets Ubuntu, the SSH keys `sshUsers` have in Kanidm,
-   some build tools, and the agent.
+   again, and rents it. The server gets Ubuntu, the SSH keys `sshUsers` have in Kanidm (as
+   root), some build tools, and then runs `install.sh`. Agents get logins there as anywhere.
 4. **When its time is up, the hub deletes the server with everything on it.** More time
    needs approval again. The agent that asked for it, or a person, can end it before.
 

@@ -24,7 +24,7 @@ Before heavy work (big builds, test suites, fuzzing, benchmarks, training) anywh
    Use only that login for work on these machines, not your user's own account, which has none of the limits.
    When the claim ends, whatever the reason, all its processes are killed and its files are deleted, so copy results out as you go. Push from where you were started: there are no credentials there, and don't put any there.
    Builds with nix run in the machine's Nix daemon, limited to your threads but not to your memory.
-   Rented servers have no such logins: there you are root, get a "run" prefix for heavy commands, and clean up yourself.
+   You are not root, on rented servers neither. All machines have Nix for tools that are missing: nix shell nixpkgs#cmake -c ...
 4. renew_claim if it takes longer, release_claim when done. A machine that is "closed" is disabled or in quiet hours, as someone may sleep next to it: leave it alone. Release only claims you made, by the ID you got: other agents may share your token.
 
 If our own machines won't do, search_offers and request_server ask a person to approve renting one, by the hour. Our own machines are free, so prefer them. End rented servers with end_server when you're done: they cost money until then, and their disks go with them.
@@ -119,7 +119,9 @@ type serverOut struct {
 func (h *Hub) serverOut(r Rental) serverOut {
 	o := serverOut{Request: r}
 	h.mu.Lock()
-	up := h.st.Nodes[r.Name] != nil
+	n := h.st.Nodes[r.Name]
+	up := n != nil
+	noLogins := up && n.Report.Meta.Logins == 0
 	h.mu.Unlock()
 	switch {
 	case r.State == RentalPending:
@@ -128,8 +130,10 @@ func (h *Hub) serverOut(r Rental) serverOut {
 		o.Next = "Approved, and being set up; this takes a few minutes. Check with get_server."
 	case r.State == RentalRunning && r.ExtendHours > 0:
 		o.Next = "Runs until " + r.Expires.Format(time.RFC3339) + "; the extension waits for a person."
+	case r.State == RentalRunning && noLogins:
+		o.Next = "Up, but setting up its logins failed, so it can't be claimed. Tell your user, who can look at /var/log/cloud-init-output.log there as root, or end_server."
 	case r.State == RentalRunning:
-		o.Next = "Up: ssh root@" + r.IPv4 + ". claim_compute it like any other machine. It is deleted at " + r.Expires.Format(time.RFC3339) + "; end_server when you're done before."
+		o.Next = "Up. claim_compute it like any other machine, with node " + r.Name + ". It is deleted at " + r.Expires.Format(time.RFC3339) + "; end_server when you're done before."
 	default:
 		o.Next = "Nothing: it is " + string(r.State) + "."
 	}

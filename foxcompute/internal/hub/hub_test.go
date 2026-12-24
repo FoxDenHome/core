@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -87,7 +88,7 @@ func (e *env) open(file string) {
 
 func (e *env) machine(name string, threads int, memory float64, change func(*report.Report)) {
 	e.t.Helper()
-	r := report.Report{Hostname: name, Meta: report.Meta{Claimable: true, SSH: name + ".example", Priority: 1}}
+	r := report.Report{Hostname: name, Meta: report.Meta{Claimable: true, SSH: name + ".example", Priority: 1, Logins: 16, LoginPort: 2300}}
 	r.CPU = report.CPU{Arch: "x86_64", Level: 3, Threads: threads, Year: 2020}
 	r.Memory = report.Memory{TotalGB: memory, AvailableGB: memory}
 	if change != nil {
@@ -242,21 +243,37 @@ func TestServerLifecycle(t *testing.T) {
 	// The server reports with the token from its user data, only as itself
 	_, rest, _ := strings.Cut(e.cloud.userData, "fxc_")
 	secret := "fxc_" + rest[:26]
-	rep := report.Report{Hostname: "bengalfox"}
+	rep := report.Report{Hostname: "bengalfox", Meta: report.Meta{SSH: "elsewhere", Logins: 16, LoginPort: 2300}}
 	rep.CPU.Threads, rep.Memory.TotalGB, rep.Memory.AvailableGB = 16, 32, 31
 	if err := e.Report(secret, rep); err != nil {
 		t.Fatal(err)
 	}
-	if o := e.Overview(); len(o.Nodes) != 1 || o.Nodes[0].Name != "builder" || o.Nodes[0].SSH != "root@192.0.2.1" {
+	if o := e.Overview(); len(o.Nodes) != 1 || o.Nodes[0].Name != "builder" || o.Nodes[0].SSH != "192.0.2.1" {
 		t.Errorf("%+v", o.Nodes)
 	}
 	if _, ok := e.CheckToken(secret); ok {
 		t.Error("a machine's token works for MCP")
 	}
 	c := e.claimOK(Want{Threads: 16, MemoryGB: 8})
-	if c.Node != "builder" {
+	if c.Node != "builder" || c.Slot != 1 {
 		t.Errorf("%+v", c)
 	}
+	// and only gets its own orders
+	e.machine("ours", 1, 1, nil)
+	if o, err := e.Orders(ctx, secret, "ours", ""); err != nil || len(o.Claims) != 1 || o.Claims[0].Claim != c.ID {
+		t.Errorf("%+v %v", o, err)
+	}
+	if _, err := e.Orders(ctx, agentToken, "builder", ""); err == nil {
+		t.Error("our machines' token gets a rented server's orders")
+	}
+	rep.Meta.Logins = 0
+	if err := e.Report(secret, rep); err != nil {
+		t.Fatal(err)
+	}
+	if o := e.serverOut(e.Overview().Servers[0]); !strings.Contains(o.Next, "failed") {
+		t.Errorf("%+v", o)
+	}
+	rep.Meta.Logins = 16
 
 	if _, err := e.RequestExtension("t", r.ID, 5, "more"); err != nil {
 		t.Fatal(err)
@@ -276,11 +293,14 @@ func TestServerLifecycle(t *testing.T) {
 	for range missingLooks + 1 {
 		e.Work(ctx)
 	}
-	if len(e.cloud.servers) != 0 || e.state(r.ID) != RentalDeleted || len(e.Overview().Nodes) != 0 {
+	if len(e.cloud.servers) != 0 || e.state(r.ID) != RentalDeleted || len(e.Overview().Nodes) != 1 {
 		t.Errorf("not deleted at the end: %s", e.state(r.ID))
 	}
 	if err := e.Report(secret, rep); err == nil {
 		t.Error("a deleted server still reports")
+	}
+	if _, err := e.Orders(ctx, secret, "builder", ""); !errors.Is(err, errAuth) {
+		t.Errorf("a deleted server still gets orders: %v", err)
 	}
 }
 
@@ -371,8 +391,8 @@ func TestInstallScript(t *testing.T) {
 		t.Error(w.Code, s)
 	}
 	for name, script := range map[string]string{"install.sh": s, "userdata.sh": userData("https://hub", "tok", []string{"key"})} {
-		if strings.Contains(script, "@LIMITS@") || !strings.Contains(script, "/usr/local/bin/foxcompute-run <<") {
-			t.Error(name, "lacks foxcompute-run")
+		if m := regexp.MustCompile("@[A-Z_]+@").FindString(script); m != "" {
+			t.Error(name, "still has", m)
 		}
 		cmd := exec.Command("bash", "-n")
 		cmd.Stdin = strings.NewReader(script)
@@ -420,6 +440,18 @@ func (b bearer) RoundTrip(r *http.Request) (*http.Response, error) {
 func TestMCP(t *testing.T) {
 	e := newEnv(t)
 	e.machine("a", 16, 64, nil)
+	go func() { // its login comes after the claim
+		for ctx := context.Background(); ; time.Sleep(10 * time.Millisecond) {
+			if o, err := e.Orders(ctx, agentToken, "a", ""); err != nil || len(o.Claims) > 0 {
+				if err == nil {
+					e.machine("a", 16, 64, func(r *report.Report) {
+						r.Logins = []report.Login{{Claim: o.Claims[0].Claim, HostKey: "ssh-ed25519 HOST"}}
+					})
+				}
+				return
+			}
+		}
+	}()
 	srv := httptest.NewServer(e.MachineHandler(t.TempDir()))
 	defer srv.Close()
 	ctx := context.Background()
@@ -459,7 +491,7 @@ func TestMCP(t *testing.T) {
 		t.Errorf("list_compute: %v", out)
 	}
 	out, ok := call("claim_compute", map[string]any{"agent": "x", "purpose": "y", "threads": 4, "memory_gb": 8})
-	if !ok || out["ssh"] != "ssh a.example" || !strings.Contains(out["run"].(string), "foxcompute-run 4 8192 0") {
+	if !ok || !strings.Contains(out["ssh"].(string), "foxcompute-1@a.example") {
 		t.Errorf("claim_compute: %v", out)
 	}
 	id := out["claim"].(map[string]any)["id"]

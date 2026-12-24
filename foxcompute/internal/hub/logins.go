@@ -79,15 +79,22 @@ func (h *Hub) login(c *Claim) report.Login {
 	return report.Login{}
 }
 
-// Orders are the logins one of our own machines has to have. It returns once
+// Orders are the logins a machine has to have. It returns once
 // they aren't those with the hash any more, or ctx is done.
 func (h *Hub) Orders(ctx context.Context, secret, node, hash string) (report.Orders, error) {
-	if h.cfg.AgentToken == "" || hashOf(secret) != hashOf(h.cfg.AgentToken) {
-		return report.Orders{}, errAuth
-	}
+	ours := h.cfg.AgentToken != "" && hashOf(secret) == hashOf(h.cfg.AgentToken)
 	return wait(ctx, h, func() (report.Orders, bool, error) {
+		rented := ""
+		if !ours {
+			// A rented server's token only gets its own, whatever it says it is
+			r := h.rentalOf(secret)
+			if r == nil {
+				return report.Orders{}, true, errAuth
+			}
+			node, rented = r.Name, r.ID
+		}
 		n := h.st.Nodes[node]
-		if n == nil || n.Rental != "" {
+		if n == nil || n.Rental != rented {
 			// Not an empty list, which would end what runs there
 			return report.Orders{}, true, errors.New("no such machine; it has to report first")
 		}

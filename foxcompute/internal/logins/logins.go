@@ -43,6 +43,7 @@ type Config struct {
 	Orders string // written by the agent
 	Status string // read by the agent
 	SSHD   string
+	Path   string // PATH in the logins, sshd's own if empty
 	// GPUGroups own the devices of the GPUs.
 	GPUGroups []string
 }
@@ -387,6 +388,10 @@ func (m *Manager) publicKey(slot int) (string, error) {
 
 func (m *Manager) sshdConfig(slot int, o report.Order) string {
 	run := filepath.Join(m.cfg.RunDir, fmt.Sprint(slot))
+	path := ""
+	if m.cfg.Path != "" {
+		path = " PATH=" + m.cfg.Path
+	}
 	return fmt.Sprintf(`Port %d
 HostKey %s/host_key
 AuthorizedKeysFile %s/authorized_keys
@@ -402,8 +407,8 @@ ClientAliveInterval 60
 ClientAliveCountMax 10
 MaxSessions 100
 Subsystem sftp internal-sftp
-SetEnv FOXCOMPUTE_CLAIM=%s OMP_NUM_THREADS=%d NIX_USER_CONF_FILES=%s/nix.conf XDG_RUNTIME_DIR=/run/%s
-`, m.cfg.Port+slot, run, run, m.cfg.User, slot, o.Claim, o.Threads, run, unit(slot))
+SetEnv FOXCOMPUTE_CLAIM=%s OMP_NUM_THREADS=%d NIX_USER_CONF_FILES=%s/nix.conf XDG_RUNTIME_DIR=/run/%s%s
+`, m.cfg.Port+slot, run, run, m.cfg.User, slot, o.Claim, o.Threads, run, unit(slot), path)
 }
 
 func writeFile(path string, b []byte, mode os.FileMode, gid int) error {

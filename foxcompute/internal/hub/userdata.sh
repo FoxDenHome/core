@@ -14,33 +14,16 @@ CONF
 systemctl reload ssh || systemctl restart ssh || true
 
 install -d -m 700 /etc/foxcompute
-printf '%s' @TOKEN@ > /etc/foxcompute/token
-chmod 600 /etc/foxcompute/token
-for _ in $(seq 60); do
-	curl -fsSL --retry 3 -o /usr/local/bin/foxcompute-agent "$hub/agent/download/$(uname -m)" && break
-	sleep 5
-done
-chmod 755 /usr/local/bin/foxcompute-agent
-cat > /etc/systemd/system/foxcompute-agent.service <<UNIT
-[Unit]
-Description=Reports this machine to foxcompute
-Wants=network-online.target
-After=network-online.target
-[Service]
-ExecStart=/usr/local/bin/foxcompute-agent -hub $hub -token-file /etc/foxcompute/token
-Restart=always
-RestartSec=5
-NoNewPrivileges=yes
-ProtectSystem=strict
-ProtectHome=read-only
-[Install]
-WantedBy=multi-user.target
-UNIT
-@LIMITS@
-systemctl daemon-reload
+(umask 077 && printf '%s\n' @TOKEN@ > /etc/foxcompute/token)
 
 # The usual tools first, so that the machine is listed when it's ready for work
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
-apt-get install -y build-essential clang cmake git jq pciutils podman python3-venv ripgrep rsync tmux zstd
-systemctl enable --now foxcompute-agent.service
+apt-get install -y build-essential clang cmake curl git jq pciutils podman python3-venv ripgrep rsync tmux uidmap xz-utils zstd
+
+# The same as on any other machine; with the token from above
+for _ in $(seq 60); do
+	curl -fsSL --retry 3 -o /root/foxcompute-install.sh "$hub/agent/install.sh" &&
+		bash /root/foxcompute-install.sh --unattended && break
+	sleep 5
+done

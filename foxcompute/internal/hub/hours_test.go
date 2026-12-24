@@ -111,6 +111,9 @@ func TestClaimsKeepQuietHours(t *testing.T) {
 	if got := e.claimNow(early.ID); got.State != ClaimActive || !got.Expires.Equal(quietAt) {
 		t.Errorf("a claim from before goes on into the night: %+v", got)
 	}
+	e.machine("a", 8, 8, func(r *report.Report) {
+		r.Logins = []report.Login{{Claim: early.ID, HostKey: "ssh-ed25519 HOST"}}
+	})
 	if g := e.granted(e.claimNow(early.ID)); !strings.Contains(g.Next, "quiet hours") {
 		t.Errorf("%+v", g)
 	}

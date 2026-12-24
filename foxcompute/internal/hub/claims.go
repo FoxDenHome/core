@@ -122,7 +122,7 @@ func (h *Hub) blocked(n *Node, w Want, minutes int) string {
 		return "on battery"
 	}
 	on := h.claimsOn(r.Hostname)
-	if r.Meta.Logins > 0 && h.freeSlot(n) == 0 {
+	if h.freeSlot(n) == 0 {
 		return "no login left"
 	}
 	if w.Exclusive && len(on) > 0 {
@@ -322,7 +322,7 @@ func (h *Hub) WaitClaim(ctx context.Context, token, id string) (Claim, error) {
 			return Claim{}, true, err
 		}
 		l := h.login(c)
-		return *c, c.State != ClaimQueued && (c.State != ClaimActive || c.Slot == 0 || l.HostKey != "" || l.Error != ""), nil
+		return *c, c.State != ClaimQueued && (c.State != ClaimActive || l.HostKey != "" || l.Error != ""), nil
 	})
 }
 

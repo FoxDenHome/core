@@ -93,7 +93,6 @@ type Granted struct {
 	Claim      Claim  `json:"claim"`
 	SSH        string `json:"ssh,omitempty" jsonschema:"the command to log in with; put yours after it. For rsync: -e with all but the last word"`
 	KnownHosts string `json:"known_hosts,omitempty" jsonschema:"line to add to ~/.ssh/known_hosts first"`
-	Run        string `json:"run,omitempty" jsonschema:"only on machines that make no logins: put this in front of heavy commands there, so that they stay within the claim. For pipes and several commands: PREFIX sh -c '...'"`
 	Next       string `json:"next" jsonschema:"what to do now"`
 }
 
@@ -119,13 +118,6 @@ func (h *Hub) granted(c Claim) Granted {
 	quiet := ""
 	if at := h.closesAt(c.Node); !at.IsZero() {
 		quiet = fmt.Sprintf(" No claim there lasts longer than %s, when quiet hours start.", at.Format(time.RFC3339))
-	}
-	if c.Slot == 0 {
-		g.SSH = "ssh " + n.Report.Meta.SSH
-		// limits.sh
-		g.Run = fmt.Sprintf("foxcompute-run %d %d 0", c.Want.Threads, max(1, int(c.Want.MemoryGB*1024)))
-		g.Next = fmt.Sprintf("Work on %s in a directory of your own, with the run prefix. renew_claim before %s if it takes longer; when done, delete your directory and release_claim.%s", c.Node, end, quiet)
-		return g
 	}
 	login := h.login(&c)
 	switch {

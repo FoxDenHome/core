@@ -134,6 +134,9 @@ func (h *Hub) settings(node string) Settings {
 }
 
 func (h *Hub) enabled(n *Node) bool {
+	if n.Report.Meta.Logins == 0 {
+		return false // work without one would have no limits
+	}
 	claimable := n.Report.Meta.Claimable
 	s := h.settings(n.Report.Hostname)
 	if s.Enabled == nil {
@@ -145,6 +148,9 @@ func (h *Hub) enabled(n *Node) bool {
 
 // closed says why agents may not use a machine now, "" if they may.
 func (h *Hub) closed(n *Node) string {
+	if n.Report.Meta.Logins == 0 {
+		return "it makes no logins for claims, so nobody can work there"
+	}
 	if !h.enabled(n) {
 		return "disabled"
 	}

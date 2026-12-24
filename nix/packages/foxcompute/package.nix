@@ -42,14 +42,16 @@ pkgs.buildGoModule (finalAttrs: {
     "-w"
   ];
 
-  # Hosts only need the agent and foxcompute-logins. The hub also hands it to the servers it rents, which
-  # aren't all x86.
+  # Hosts only need the agent and foxcompute-logins. The hub also hands them to machines that don't run
+  # NixOS (internal/hub/install.sh), like the servers it rents, which aren't all x86.
   postInstall = ''
     mkdir -p $hub/bin $hub/share/foxcompute
     mv $out/bin/foxcompute-hub $hub/bin/
-    cp $out/bin/foxcompute-agent $hub/share/foxcompute/foxcompute-agent-x86_64
-    GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" \
-      -o $hub/share/foxcompute/foxcompute-agent-aarch64 ./cmd/foxcompute-agent
+    for program in foxcompute-agent foxcompute-logins; do
+      cp $out/bin/$program $hub/share/foxcompute/$program-x86_64
+      GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" \
+        -o $hub/share/foxcompute/$program-aarch64 ./cmd/$program
+    done
   '';
 
   passthru.tests.logins = import ./logins-test.nix {

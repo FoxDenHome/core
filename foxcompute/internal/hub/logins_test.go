@@ -56,11 +56,18 @@ func TestLogins(t *testing.T) {
 	if c, err := e.WaitClaim(context.Background(), "t", one.ID); err != nil || c.State != ClaimActive {
 		t.Errorf("%+v %v", c, err)
 	}
-	if g := e.granted(one); g.SSH != "ssh -p 2301 -o HostKeyAlias="+one.ID+" foxcompute-1@a.example" || g.KnownHosts != one.ID+" ssh-ed25519 HOST" || g.Run != "" {
+	if g := e.granted(one); g.SSH != "ssh -p 2301 -o HostKeyAlias="+one.ID+" foxcompute-1@a.example" || g.KnownHosts != one.ID+" ssh-ed25519 HOST" {
 		t.Errorf("%+v", g)
 	}
 	if g := e.granted(two); g.SSH != "" || !strings.Contains(g.Next, "broken") {
 		t.Errorf("%+v", g)
+	}
+
+	// Without logins there are no claims, whoever switches it on
+	e.machine("listed", 64, 512, func(r *report.Report) { r.Meta.Logins = 0 })
+	e.set("listed", true, Quiet{})
+	if _, err := e.Claim("t", "agent", "test", Want{Threads: 1, MemoryGB: 1, Node: "listed"}, 0, true, ""); err == nil {
+		t.Error("a claim on a machine that makes no logins")
 	}
 
 	// Disabling it ends them on the machine, too

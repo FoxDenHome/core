@@ -31,6 +31,7 @@ type config struct {
 	AgentTokenFile string     `json:"agent_token_file"`
 	AgentDir       string     `json:"agent_dir"`
 	Limits         hub.Limits `json:"limits"`
+	Nix            hub.Nix    `json:"nix"`
 	// SSH keys on rented servers: those of these people, from Kanidm
 	KanidmURL string   `json:"kanidm_url"`
 	SSHUsers  []string `json:"ssh_users"`
@@ -72,6 +73,7 @@ func run(path string) error {
 		PublicURL:  cfg.PublicURL,
 		AgentToken: strings.TrimSpace(string(agentToken)),
 		Limits:     cfg.Limits,
+		Nix:        cfg.Nix,
 		Market: &market.Market{Providers: []market.Provider{
 			market.NewHetzner(strings.TrimSpace(os.Getenv("HETZNER_TOKEN"))),
 			market.NewVultr(strings.TrimSpace(os.Getenv("VULTR_API_KEY"))),

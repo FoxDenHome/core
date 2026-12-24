@@ -22,6 +22,7 @@ func main() {
 	flag.StringVar(&cfg.RunDir, "run-dir", "/run/foxcompute-logins", "directory for keys and the status")
 	flag.StringVar(&cfg.Orders, "orders", "/run/foxcompute-agent/orders.json", "file the agent writes")
 	flag.StringVar(&cfg.SSHD, "sshd", "", "path of sshd")
+	flag.StringVar(&cfg.Path, "path", "", "PATH in the logins")
 	groups := flag.String("gpu-groups", "", "comma-separated groups for claims of a GPU")
 	flag.Parse()
 	cfg.Status = cfg.RunDir + "/status.json"

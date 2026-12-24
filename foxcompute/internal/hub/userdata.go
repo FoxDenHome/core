@@ -11,11 +11,6 @@ var userDataScript string
 //go:embed install.sh
 var installScriptTemplate string
 
-// limitsScript installs foxcompute-run, for machines that make no logins.
-//
-//go:embed limits.sh
-var limitsScript string
-
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
 // userData is the script a rented server runs on its first boot.
@@ -24,14 +19,22 @@ func userData(hub, token string, keys []string) string {
 		"@HUB@", shellQuote(hub),
 		"@TOKEN@", shellQuote(token),
 		"@KEYS@", shellQuote(strings.Join(keys, "\n")),
-		"@LIMITS@\n", limitsScript,
 	).Replace(userDataScript)
 }
 
-// installScript puts the agent on a machine of ours that doesn't run NixOS.
-func installScript(hub string) string {
+// installScript puts the agent on a machine that doesn't run NixOS, with Nix and
+// the logins for claims.
+func installScript(hub string, nix Nix) string {
+	installer, nixpkgs := "https://nixos.org/nix/install", "github:NixOS/nixpkgs/nixos-unstable"
+	if nix.Version != "" {
+		installer = "https://releases.nixos.org/nix/nix-" + nix.Version + "/install"
+	}
+	if nix.Nixpkgs != "" {
+		nixpkgs = "github:NixOS/nixpkgs/" + nix.Nixpkgs
+	}
 	return strings.NewReplacer(
 		"@HUB@", shellQuote(hub),
-		"@LIMITS@\n", limitsScript,
+		"@NIX_INSTALLER@", shellQuote(installer),
+		"@NIXPKGS@", shellQuote(nixpkgs),
 	).Replace(installScriptTemplate)
 }

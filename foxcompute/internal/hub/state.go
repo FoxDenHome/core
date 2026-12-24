@@ -155,11 +155,18 @@ type Limits struct {
 	TotalCost float64 `json:"request_price"` // of one request
 }
 
+// Nix is what install.sh puts on machines that don't run NixOS.
+type Nix struct {
+	Version string `json:"version"` // of Nix, the latest if empty
+	Nixpkgs string `json:"nixpkgs"` // revision, nixos-unstable if empty
+}
+
 type Config struct {
 	StateFile  string
 	PublicURL  string
 	AgentToken string // of our own machines
 	Limits     Limits
+	Nix        Nix
 	Market     *market.Market
 	// SSHKeys returns the public keys that can log in to rented servers and claims.
 	SSHKeys func() ([]string, error)
@@ -314,22 +321,21 @@ func (h *Hub) Report(secret string, r report.Report) error {
 	now := h.cfg.Now().UTC()
 	n := &Node{Report: r, Seen: now}
 	if h.cfg.AgentToken == "" || hash != hashOf(h.cfg.AgentToken) {
-		for id, want := range h.st.NodeTokens {
-			if want == hash {
-				n.Rental = id
-			}
-		}
-		rental := h.rental(n.Rental)
-		if rental == nil || !rental.active() {
+		rental := h.rentalOf(secret)
+		if rental == nil {
 			return errAuth
 		}
+		n.Rental = rental.ID
 		n.Report.Hostname = rental.Name
 		n.Report.Meta = report.Meta{
 			Description: "rented for: " + rental.Reason,
-			SSH:         "root@" + rental.IPv4,
+			SSH:         rental.IPv4,
 			Tags:        []string{"rented", rental.Offer.Provider},
 			Claimable:   rental.State == RentalRunning && rental.IPv4 != "",
 			Priority:    1,
+			// 0 if setting them up failed
+			Logins:    max(0, min(r.Meta.Logins, 99)),
+			LoginPort: r.Meta.LoginPort,
 		}
 	} else if old := h.st.Nodes[r.Hostname]; old != nil && old.Rental != "" {
 		return errors.New("a rented server has that name")
@@ -352,6 +358,19 @@ func (h *Hub) Report(secret string, r report.Report) error {
 const offlineAfter = time.Minute
 
 func (h *Hub) online(n *Node) bool { return h.cfg.Now().Sub(n.Seen) < offlineAfter }
+
+// rentalOf is the rented server that has a token, nil if none has. h.mu is held.
+func (h *Hub) rentalOf(secret string) *Rental {
+	hash := hashOf(secret)
+	for id, want := range h.st.NodeTokens {
+		if want == hash {
+			if r := h.rental(id); r != nil && r.active() {
+				return r
+			}
+		}
+	}
+	return nil
+}
 
 func (h *Hub) rental(id string) *Rental {
 	i := slices.IndexFunc(h.st.Rentals, func(r *Rental) bool { return r.ID == id })

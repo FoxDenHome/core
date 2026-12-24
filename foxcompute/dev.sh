@@ -12,6 +12,8 @@ cat > "$dir/config.json" <<JSON
 JSON
 ./bin/foxcompute-hub -config "$dir/config.json" &
 sleep 1
-./bin/foxcompute-agent -hub http://127.0.0.1:8181 -token-file "$dir/token" &
+# Machines without logins can't be claimed; nothing makes these, so claims stay without one
+echo '{"claimable": true, "logins": 2, "login_port": 2300, "ssh": "localhost"}' > "$dir/meta.json"
+./bin/foxcompute-agent -hub http://127.0.0.1:8181 -token-file "$dir/token" -meta "$dir/meta.json" &
 # Stands in for the login, which sets the user's name
 go run ./internal/devproxy

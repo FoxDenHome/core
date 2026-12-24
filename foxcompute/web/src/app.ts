@@ -318,7 +318,7 @@ function machine(m: Machine): HTMLElement {
 			? el("span", "warn", "on battery")
 			: m.claimable && m.closed !== undefined
 				? el("span", "warn", "quiet hours")
-			: el("span", m.claimable ? "on" : "dim", m.claimable ? `${m.free.threads} threads, ${Math.floor(m.free.memory_gb)} GB free` : "disabled");
+			: el("span", m.claimable ? "on" : "dim", m.claimable ? `${m.free.threads} threads, ${Math.floor(m.free.memory_gb)} GB free` : m.closed ?? "disabled");
 	const quiet = m.quiet_hours ?? {};
 	const closing = m.closes_at === undefined ? "" : `, next ${when(m.closes_at)}`;
 	return el("div", m.online ? "card" : "card off",
