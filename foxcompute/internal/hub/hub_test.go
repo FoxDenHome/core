@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -358,6 +359,26 @@ func TestUserDataQuoting(t *testing.T) {
 	if !strings.Contains(s, `printf '%s\n' 'key it'\''s mine
 second' >>`) || strings.Contains(s, "@KEYS@") {
 		t.Error(s)
+	}
+}
+
+func TestInstallScript(t *testing.T) {
+	e := newEnv(t)
+	w := httptest.NewRecorder()
+	e.MachineHandler(t.TempDir()).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/agent/install.sh", nil))
+	s := w.Body.String()
+	if w.Code != http.StatusOK || !strings.HasPrefix(s, "#!/bin/bash\n") || !strings.Contains(s, "hub='https://hub.example'\n") {
+		t.Error(w.Code, s)
+	}
+	for name, script := range map[string]string{"install.sh": s, "userdata.sh": userData("https://hub", "tok", []string{"key"})} {
+		if strings.Contains(script, "@LIMITS@") || !strings.Contains(script, "/usr/local/bin/foxcompute-run <<") {
+			t.Error(name, "lacks foxcompute-run")
+		}
+		cmd := exec.Command("bash", "-n")
+		cmd.Stdin = strings.NewReader(script)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Errorf("%s: %v: %s", name, err, out)
+		}
 	}
 }
 

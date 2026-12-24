@@ -10,7 +10,7 @@ approval step for renting more.
   - `/` is the admin page, behind the Kanidm login (`superadmins`): approve servers, switch
     machines on and off, set quiet hours, end claims, make tokens.
   - `/mcp` is the MCP server for agents, with a token from the admin page.
-  - `/agent/` takes the machines' reports, and hands the agent to rented servers.
+  - `/agent/` takes the machines' reports, and hands out the agent and its installer.
 
 The admin page and the rest are two listeners, so a token can never reach the API that
 approves things.
@@ -20,6 +20,24 @@ approves things.
 Make a token on the admin page (one per computer is enough), and run the `claude mcp add`
 command it shows. The server's instructions tell Claude how to use it; there's nothing to
 add to a `CLAUDE.md`, unless you want it used without being asked.
+
+## Adding a machine that doesn't run NixOS
+
+Our NixOS hosts have the agent already. On any other Linux with systemd (247 or newer):
+
+```sh
+curl -fsSL https://compute.foxden.network/agent/install.sh | sudo bash
+```
+
+It says what it is going to do, and does nothing until that is confirmed at the terminal.
+It asks for the agent token (`sops -d nix/secrets/foxcompute-agent.yaml`) and whether
+agents may run work there; if not, the machine is only listed. Running it again updates the
+agent, and `... | sudo bash -s -- --uninstall` removes it.
+
+- All our machines share that token. Whoever is root on the machine can read it, and could
+  report as any of them, so only install it on machines you trust like our own.
+- There are no logins for claims there, as on rented servers: agents use the SSH address
+  given at the installation, as root, with a key that you have to let in yourself.
 
 ## Claims
 
@@ -60,7 +78,7 @@ What it doesn't do:
   nor to idle CPU time.
 - Claims share the host's network. A GPU isn't kept from claims that didn't ask for one
   where its device is open to all users.
-- Rented servers have no such logins. Agents are root there, and get a prefix for commands
+- Rented servers and machines added with `install.sh` have no such logins. Agents are root there, and get a prefix for commands
   (`foxcompute-run`) that does the same for limits and priority.
 
 `nix build ./nix#foxcompute.tests.logins -L` tests all of it in a VM (needs KVM, not in CI).
