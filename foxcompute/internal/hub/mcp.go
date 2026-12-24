@@ -3,7 +3,6 @@ package hub
 import (
 	"cmp"
 	"context"
-	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -44,6 +43,7 @@ type claimIn struct {
 	Minutes int    `json:"minutes,omitempty" jsonschema:"how long you need it; 120 if left out, at most 1440"`
 	SSHKey  string `json:"ssh_key,omitempty" jsonschema:"content of the .pub file of the SSH key you'll log in with. The keys of the machines' owner work without this"`
 	NoQueue bool   `json:"no_queue,omitempty" jsonschema:"fail instead of queueing when there's no room"`
+	NoWait  bool   `json:"no_wait,omitempty" jsonschema:"answer right away, not once the login is made a few seconds later; get that with wait_for_claim"`
 }
 
 type claimRef struct {
@@ -157,125 +157,120 @@ func tokenOf(req *mcp.CallToolRequest) (string, error) {
 	return req.Extra.TokenInfo.UserID, nil
 }
 
-// tool registers one whose handler gets the name of the caller's token.
-func tool[In, Out any](s *mcp.Server, name, description string, hints mcp.ToolAnnotations, f func(ctx context.Context, token string, in In) (Out, error)) {
-	mcp.AddTool(s, &mcp.Tool{Name: name, Description: description, Annotations: &hints},
-		func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, Out, error) {
-			token, err := tokenOf(req)
-			if err != nil {
-				var none Out
-				return nil, none, err
-			}
-			out, err := f(ctx, token, in)
-			return nil, out, err
-		})
-}
-
-func (h *Hub) mcpServer() *mcp.Server {
-	s := mcp.NewServer(&mcp.Implementation{Name: "foxcompute", Version: "1.0.0"}, &mcp.ServerOptions{
-		Instructions: instructions,
-		Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}},
-	})
+// operations are what agents can do, as MCP tools and in the HTTP API.
+func (h *Hub) operations() []operation {
 	no, yes := false, true
 	read := mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: &no}
 	write := mcp.ToolAnnotations{DestructiveHint: &no, OpenWorldHint: &no}
 	end := mcp.ToolAnnotations{DestructiveHint: &yes, IdempotentHint: true, OpenWorldHint: &no}
 
-	tool(s, "list_compute", "All machines with their hardware (CPU model and generation, threads, RAM, GPUs, disks), live load, free room and claims, plus the queue, other agents' notes, and rented servers.", read,
-		func(_ context.Context, _ string, in listIn) (Overview, error) {
-			o := h.Overview()
-			if in.Node != "" {
-				o.Nodes = slices.DeleteFunc(o.Nodes, func(n NodeView) bool { return n.Name != in.Node })
-				if len(o.Nodes) == 0 {
-					return o, errors.New("no machine of that name")
+	return []operation{
+		op("list_compute", "GET /v1/compute", "All machines with their hardware (CPU model and generation, threads, RAM, GPUs, disks), live load, free room and claims, plus the queue, other agents' notes, and rented servers.", read,
+			func(_ context.Context, _ string, in listIn) (Overview, error) {
+				o := h.Overview()
+				if in.Node != "" {
+					o.Nodes = slices.DeleteFunc(o.Nodes, func(n NodeView) bool { return n.Name != in.Node })
+					if len(o.Nodes) == 0 {
+						return o, notFound("no machine of that name")
+					}
 				}
-			}
-			return o, nil
-		})
-	tool(s, "claim_compute", "Reserve threads and memory on a machine, with its GPUs if you ask for them, before running heavy work there, and say how far you may go beyond that (limits). Picks the best machine that fits. Queues the claim if there's no room.", write,
-		func(ctx context.Context, token string, in claimIn) (Granted, error) {
-			c, err := h.Claim(token, in.Agent, in.Purpose, in.Want, in.Minutes, !in.NoQueue, in.SSHKey)
-			if err != nil {
-				return Granted{}, err
-			}
-			if c.State == ClaimActive {
-				ctx, cancel := waitFor(ctx, 20) // the login takes a few seconds
-				defer cancel()
-				if c, err = h.WaitClaim(ctx, token, c.ID); err != nil {
+				return o, nil
+			}),
+		op("claim_compute", "POST /v1/claims", "Reserve threads and memory on a machine, with its GPUs if you ask for them, before running heavy work there, and say how far you may go beyond that (limits). Picks the best machine that fits. Queues the claim if there's no room.", write,
+			func(ctx context.Context, token string, in claimIn) (Granted, error) {
+				c, err := h.Claim(token, in.Agent, in.Purpose, in.Want, in.Minutes, !in.NoQueue, in.SSHKey)
+				if err != nil {
 					return Granted{}, err
 				}
-			}
-			return h.granted(c), nil
-		})
-	tool(s, "wait_for_claim", "Wait for a queued claim to become active, and for its login.", read,
-		func(ctx context.Context, token string, in waitClaimIn) (Granted, error) {
-			if in.Seconds <= 0 {
-				in.Seconds = 50
-			}
-			ctx, cancel := waitFor(ctx, in.Seconds)
-			defer cancel()
-			c, err := h.WaitClaim(ctx, token, in.ClaimID)
-			if err != nil {
-				return Granted{}, err
-			}
-			return h.granted(c), nil
-		})
-	tool(s, "renew_claim", "Keep an active claim for longer. Not on a machine that is closed, nor into its quiet hours.", write,
-		func(_ context.Context, token string, in renewIn) (Granted, error) {
-			c, err := h.Renew(token, in.ClaimID, in.Minutes)
-			if err != nil {
-				return Granted{}, err
-			}
-			return h.granted(c), nil
-		})
-	tool(s, "release_claim", "Give back a claim you made, as soon as you're done with it. Kills what still runs in its login, and deletes its files.", end,
-		func(_ context.Context, token string, in claimRef) (Claim, error) {
-			return h.Release(token, in.ClaimID)
-		})
-	tool(s, "post_note", "Leave a note that all agents see in list_compute, to coordinate: 'bengalfox reboots at 18:00', 'warm cache of X in /tmp/y on fennec'.", write,
-		func(_ context.Context, token string, in noteIn) (Note, error) {
-			return h.PostNote(token, in.Agent, in.Text, in.Hours)
-		})
-	tool(s, "search_offers", "Search the servers that Hetzner Cloud and Vultr rent by the hour. Rents nothing.",
-		mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: &yes},
-		func(ctx context.Context, _ string, in searchIn) (searchOut, error) {
-			return h.search(ctx, in), nil
-		})
-	tool(s, "request_server", "Ask a person to approve renting a server. Once they do, it is created, set up, and shows up in list_compute.", write,
-		func(ctx context.Context, token string, in requestIn) (serverOut, error) {
-			r, err := h.RequestServer(ctx, token, in.Agent, in.Reason, in.Name, in.OfferID, in.Hours)
-			if err != nil {
-				return serverOut{}, err
-			}
-			return h.serverOut(r), nil
-		})
-	tool(s, "get_server", "How a server request is doing. Can wait for the decision.", read,
-		func(ctx context.Context, token string, in serverIn) (serverOut, error) {
-			ctx, cancel := waitFor(ctx, in.Seconds)
-			defer cancel()
-			r, err := h.WaitServer(ctx, token, in.RequestID)
-			if err != nil {
-				return serverOut{}, err
-			}
-			return h.serverOut(r), nil
-		})
-	tool(s, "extend_server", "Ask a person to let a rented server run for longer.", write,
-		func(_ context.Context, token string, in extendIn) (serverOut, error) {
-			r, err := h.RequestExtension(token, in.RequestID, in.Hours, in.Reason)
-			if err != nil {
-				return serverOut{}, err
-			}
-			return h.serverOut(r), nil
-		})
-	tool(s, "end_server", "Delete a rented server you asked for, with everything on it, or take back a request. Fetch your results first.",
-		mcp.ToolAnnotations{DestructiveHint: &yes, IdempotentHint: true, OpenWorldHint: &no},
-		func(_ context.Context, token string, in endIn) (serverOut, error) {
-			r, err := h.EndServer(token, in.RequestID, "ended by the agent")
-			if err != nil {
-				return serverOut{}, err
-			}
-			return h.serverOut(r), nil
-		})
+				if c.State == ClaimActive && !in.NoWait {
+					ctx, cancel := waitFor(ctx, 20) // the login takes a few seconds
+					defer cancel()
+					if c, err = h.WaitClaim(ctx, token, c.ID); err != nil {
+						return Granted{}, err
+					}
+				}
+				return h.granted(c), nil
+			}),
+		op("wait_for_claim", "GET /v1/claims/{claim_id}", "Wait for a queued claim to become active, and for its login.", read,
+			func(ctx context.Context, token string, in waitClaimIn) (Granted, error) {
+				if in.Seconds <= 0 {
+					in.Seconds = 50
+				}
+				ctx, cancel := waitFor(ctx, in.Seconds)
+				defer cancel()
+				c, err := h.WaitClaim(ctx, token, in.ClaimID)
+				if err != nil {
+					return Granted{}, err
+				}
+				return h.granted(c), nil
+			}),
+		op("renew_claim", "POST /v1/claims/{claim_id}/renew", "Keep an active claim for longer. Not on a machine that is closed, nor into its quiet hours.", write,
+			func(_ context.Context, token string, in renewIn) (Granted, error) {
+				c, err := h.Renew(token, in.ClaimID, in.Minutes)
+				if err != nil {
+					return Granted{}, err
+				}
+				return h.granted(c), nil
+			}),
+		op("release_claim", "DELETE /v1/claims/{claim_id}", "Give back a claim you made, as soon as you're done with it. Kills what still runs in its login, and deletes its files.", end,
+			func(_ context.Context, token string, in claimRef) (Claim, error) {
+				return h.Release(token, in.ClaimID)
+			}),
+		op("post_note", "POST /v1/notes", "Leave a note that all agents see in list_compute, to coordinate: 'bengalfox reboots at 18:00', 'warm cache of X in /tmp/y on fennec'.", write,
+			func(_ context.Context, token string, in noteIn) (Note, error) {
+				return h.PostNote(token, in.Agent, in.Text, in.Hours)
+			}),
+		op("search_offers", "GET /v1/offers", "Search the servers that Hetzner Cloud and Vultr rent by the hour. Rents nothing.",
+			mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: &yes},
+			func(ctx context.Context, _ string, in searchIn) (searchOut, error) {
+				return h.search(ctx, in), nil
+			}),
+		op("request_server", "POST /v1/servers", "Ask a person to approve renting a server. Once they do, it is created, set up, and shows up in list_compute.", write,
+			func(ctx context.Context, token string, in requestIn) (serverOut, error) {
+				r, err := h.RequestServer(ctx, token, in.Agent, in.Reason, in.Name, in.OfferID, in.Hours)
+				if err != nil {
+					return serverOut{}, err
+				}
+				return h.serverOut(r), nil
+			}),
+		op("get_server", "GET /v1/servers/{request_id}", "How a server request is doing. Can wait for the decision.", read,
+			func(ctx context.Context, token string, in serverIn) (serverOut, error) {
+				ctx, cancel := waitFor(ctx, in.Seconds)
+				defer cancel()
+				r, err := h.WaitServer(ctx, token, in.RequestID)
+				if err != nil {
+					return serverOut{}, err
+				}
+				return h.serverOut(r), nil
+			}),
+		op("extend_server", "POST /v1/servers/{request_id}/extend", "Ask a person to let a rented server run for longer.", write,
+			func(_ context.Context, token string, in extendIn) (serverOut, error) {
+				r, err := h.RequestExtension(token, in.RequestID, in.Hours, in.Reason)
+				if err != nil {
+					return serverOut{}, err
+				}
+				return h.serverOut(r), nil
+			}),
+		op("end_server", "DELETE /v1/servers/{request_id}", "Delete a rented server you asked for, with everything on it, or take back a request. Fetch your results first.",
+			mcp.ToolAnnotations{DestructiveHint: &yes, IdempotentHint: true, OpenWorldHint: &no},
+			func(_ context.Context, token string, in endIn) (serverOut, error) {
+				r, err := h.EndServer(token, in.RequestID, "ended by the agent")
+				if err != nil {
+					return serverOut{}, err
+				}
+				return h.serverOut(r), nil
+			}),
+	}
+}
+
+func (h *Hub) mcpServer(ops []operation) *mcp.Server {
+	s := mcp.NewServer(&mcp.Implementation{Name: "foxcompute", Version: "1.0.0"}, &mcp.ServerOptions{
+		Instructions: instructions,
+		Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}},
+	})
+	for _, o := range ops {
+		o.addTool(s)
+	}
 	return s
 }
 
@@ -326,8 +321,8 @@ func (h *Hub) search(ctx context.Context, in searchIn) searchOut {
 	return out
 }
 
-func (h *Hub) mcpHandler() http.Handler {
-	server := h.mcpServer()
+func (h *Hub) mcpHandler(ops []operation) http.Handler {
+	server := h.mcpServer(ops)
 	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{
 		Stateless:                    true,
 		JSONResponse:                 true,

@@ -258,7 +258,7 @@ After=network.target
 [Service]
 # The logins are units of their own, and stay when this restarts
 Environment=PATH=$profile/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-ExecStart=/usr/local/bin/foxcompute-logins -slots $count -port $port -dir $dir -sshd $profile/bin/sshd -gpu-groups "$groups" -path /usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin:/nix/var/nix/profiles/default/bin
+ExecStart=/usr/local/bin/foxcompute-logins -slots $count -port $port -dir $dir -sshd $profile/bin/sshd -gpu-groups "$groups" -property "InaccessiblePaths=-/mnt -/media -/srv -/boot -/var/log -/var/backups" -path /usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin:/nix/var/nix/profiles/default/bin
 Restart=always
 RestartSec=5
 # It is root to make other users' files and units

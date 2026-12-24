@@ -115,7 +115,7 @@ func (s systemd) start(slot int, o report.Order) error {
 		// Containers can have cgroups of their own in there
 		"Delegate=yes",
 		// Without these it could start something outside of the unit, or leave files
-		"InaccessiblePaths=-/run/dbus -/run/systemd/private",
+		"InaccessiblePaths=" + hostSockets,
 		"ProtectSystem=strict",
 		"ReadWritePaths=" + dir + "/home",
 		"BindPaths=" + dir + "/tmp:/tmp " + dir + "/tmp:/var/tmp",
@@ -124,7 +124,10 @@ func (s systemd) start(slot int, o report.Order) error {
 		"RuntimeDirectory=" + unit(slot),
 		"RuntimeDirectoryMode=0700",
 		"ProtectHome=yes",
-	}, s.gpu(o)) {
+		// Not ProtectKernelTunables and the like, which put mounts over parts of /proc: the
+		// kernel then refuses containers a /proc of their own. Nor NoNewPrivileges, which
+		// breaks newuidmap, and so rootless containers.
+	}, s.gpu(o), s.cfg.Properties) {
 		args = append(args, "--property="+p)
 	}
 	args = append(args, "--", s.cfg.SSHD, "-D", "-e", "-f", filepath.Join(s.cfg.RunDir, fmt.Sprint(slot), "sshd_config"))
@@ -141,6 +144,15 @@ func (s systemd) start(slot int, o report.Order) error {
 	}
 	return fmt.Errorf("the SSH server doesn't answer: %w", err)
 }
+
+// hostSockets are where the host's services listen for requests of any user. What a
+// claim needs of them isn't here: name lookups (nscd, userdb, resolve) and the Nix daemon.
+const hostSockets = "-/run/dbus -/run/systemd/private -/run/systemd/machine" +
+	" -/run/systemd/io.systemd.Manager -/run/systemd/io.systemd.Login -/run/systemd/io.systemd.Import" +
+	" -/run/systemd/io.systemd.Hostname -/run/systemd/io.systemd.Credentials -/run/systemd/io.systemd.AskPassword" +
+	" -/run/systemd/io.systemd.FactoryReset -/run/systemd/io.systemd.ManagedOOM" +
+	" -/run/docker.sock -/run/containerd -/run/podman -/run/libvirt -/run/cups -/run/avahi-daemon -/run/pcscd -/run/udisks2" +
+	" -/run/rpcbind.sock -/run/secrets -/run/secrets.d -/run/credentials"
 
 func (s systemd) hostKey(file string) error {
 	return command("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "", "-f", file)
@@ -159,18 +171,24 @@ func gpuDevices() string {
 	return strings.Join(paths, " ")
 }
 
+// gpuDrivers are the names in /proc/devices of what a claim with a GPU can use.
+var gpuDrivers = []string{"char-drm", "char-kfd", "char-nvidia*"}
+
 // gpu gives a claim that asked for it all GPUs, and keeps the others from them: their
 // devices are often open to all users.
 func (s systemd) gpu(o report.Order) []string {
+	out := []string{"DevicePolicy=closed"}
+	for _, d := range devices {
+		out = append(out, "DeviceAllow="+d+" rw")
+	}
 	if !o.GPU {
-		out := []string{"DevicePolicy=closed", "InaccessiblePaths=" + gpuDevices()}
-		for _, d := range devices {
-			out = append(out, "DeviceAllow="+d+" rw")
-		}
-		return out
+		return append(out, "InaccessiblePaths="+gpuDevices())
 	}
-	if len(s.cfg.GPUGroups) == 0 {
-		return nil
+	for _, d := range gpuDrivers {
+		out = append(out, "DeviceAllow="+d+" rw")
 	}
-	return []string{"SupplementaryGroups=" + strings.Join(s.cfg.GPUGroups, " ")}
+	if len(s.cfg.GPUGroups) > 0 {
+		out = append(out, "SupplementaryGroups="+strings.Join(s.cfg.GPUGroups, " "))
+	}
+	return out
 }

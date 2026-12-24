@@ -274,7 +274,7 @@ func (h *Hub) claim(token, id string) (*Claim, error) {
 			return c, nil
 		}
 	}
-	return nil, fmt.Errorf("no claim %q of yours", id)
+	return nil, notFound(fmt.Sprintf("no claim %q of yours", id))
 }
 
 // Renew makes an active claim last this long from now on, but not into quiet hours.

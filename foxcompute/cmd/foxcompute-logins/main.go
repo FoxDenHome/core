@@ -23,6 +23,10 @@ func main() {
 	flag.StringVar(&cfg.Orders, "orders", "/run/foxcompute-agent/orders.json", "file the agent writes")
 	flag.StringVar(&cfg.SSHD, "sshd", "", "path of sshd")
 	flag.StringVar(&cfg.Path, "path", "", "PATH in the logins")
+	flag.Func("property", "another systemd property for the claims' units; can be repeated", func(p string) error {
+		cfg.Properties = append(cfg.Properties, p)
+		return nil
+	})
 	groups := flag.String("gpu-groups", "", "comma-separated groups for claims of a GPU")
 	flag.Parse()
 	cfg.Status = cfg.RunDir + "/status.json"

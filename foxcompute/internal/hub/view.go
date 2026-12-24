@@ -93,6 +93,7 @@ type Granted struct {
 	Claim      Claim  `json:"claim"`
 	SSH        string `json:"ssh,omitempty" jsonschema:"the command to log in with; put yours after it. For rsync: -e with all but the last word"`
 	KnownHosts string `json:"known_hosts,omitempty" jsonschema:"line to add to ~/.ssh/known_hosts first"`
+	Problem    string `json:"problem,omitempty" jsonschema:"why an active claim can't be used, and never will"`
 	Next       string `json:"next" jsonschema:"what to do now"`
 }
 
@@ -111,6 +112,7 @@ func (h *Hub) granted(c Claim) Granted {
 	defer h.mu.Unlock()
 	n := h.st.Nodes[c.Node]
 	if n == nil {
+		g.Problem = "the machine is gone"
 		g.Next = "The machine is gone. Release the claim and make a new one."
 		return g
 	}
@@ -124,6 +126,7 @@ func (h *Hub) granted(c Claim) Granted {
 	login := h.login(&c)
 	switch {
 	case login.Error != "":
+		g.Problem = "it has no login: " + login.Error
 		g.Next = "It has no login: " + login.Error + ". Tell your user, release the claim, and try another machine."
 		return g
 	case login.HostKey == "":

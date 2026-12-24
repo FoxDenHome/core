@@ -173,7 +173,7 @@ func (h *Hub) Reject(id, by, why string) error {
 func (h *Hub) owned(token, id string) (*Rental, error) {
 	r := h.rental(id)
 	if r == nil || (token != "" && r.Token != token) {
-		return nil, fmt.Errorf("no server request %q of yours", id)
+		return nil, notFound(fmt.Sprintf("no server request %q of yours", id))
 	}
 	return r, nil
 }

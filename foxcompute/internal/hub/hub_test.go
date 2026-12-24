@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -479,6 +480,112 @@ func TestAdmin(t *testing.T) {
 	}
 	if got := do("me", "same-origin"); got != http.StatusOK {
 		t.Errorf("from the page: %d", got)
+	}
+}
+
+// As a script sees it.
+func TestAPI(t *testing.T) {
+	e := newEnv(t)
+	e.machine("a", 16, 64, nil)
+	secret, err := e.CreateToken("fennec", "me")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := e.CreateToken("other", "me")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(e.MachineHandler(t.TempDir()))
+	defer srv.Close()
+	do := func(token, route, body string, status int) map[string]any {
+		t.Helper()
+		method, path, _ := strings.Cut(route, " ")
+		req, err := http.NewRequest(method, srv.URL+path, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close() //nolint:errcheck
+		var out map[string]any
+		if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+			t.Fatalf("%s: %d: %v", route, resp.StatusCode, err)
+		}
+		if resp.StatusCode != status || (status != http.StatusOK) != (out["error"] != nil) {
+			t.Errorf("%s %s: %d, not %d: %v", route, body, resp.StatusCode, status, out)
+		}
+		return out
+	}
+
+	for _, bad := range []string{"", "wrong", agentToken} {
+		do(bad, "GET /v1/compute", "", http.StatusUnauthorized)
+	}
+	if out := do(secret, "GET /v1/compute?node=a", "", http.StatusOK); len(out["nodes"].([]any)) != 1 {
+		t.Errorf("%v", out)
+	}
+	do(secret, "GET /v1/compute?node=b", "", http.StatusNotFound)
+
+	const claim = `{"agent":"x","purpose":"y","threads":4,"memory_gb":8,"no_wait":true}`
+	for _, bad := range []string{"", "null", "[]", "{", `{"agent":"x"}`, strings.Replace(claim, "4", `"4"`, 1), strings.Replace(claim, "4", "4.5", 1), strings.Replace(claim, "threads", "thread", 1)} {
+		do(secret, "POST /v1/claims", bad, http.StatusBadRequest)
+	}
+	do(secret, "POST /v1/claims", strings.Replace(claim, "4", "400", 1), http.StatusConflict)
+	c := do(secret, "POST /v1/claims", claim, http.StatusOK)["claim"].(map[string]any)
+	if c["state"] != "active" || c["token"] != "fennec" {
+		t.Errorf("%v", c)
+	}
+	path := "/v1/claims/" + c["id"].(string)
+	do(secret, "GET "+path+"?seconds=1", "", http.StatusOK)
+	do(secret, "GET "+path+"?seconds=x", "", http.StatusBadRequest)
+	do(secret, "GET "+path+"?claim_id=c-other", "", http.StatusBadRequest)
+	do(secret, "POST "+path+"/renew", "", http.StatusOK)
+	do(secret, "POST "+path+"/renew", `{"minutes":5}`, http.StatusOK)
+	do(other, "DELETE "+path, "", http.StatusNotFound)
+	if out := do(secret, "DELETE "+path, "", http.StatusOK); out["state"] != "released" {
+		t.Errorf("%v", out)
+	}
+
+	if out := do(secret, "GET /v1/offers?min_threads=8&max_price_hourly=0.5&dedicated=false", "", http.StatusOK); fmt.Sprint(out["matches"]) != "1" {
+		t.Errorf("%v", out)
+	}
+	r := do(secret, "POST /v1/servers", `{"agent":"x","reason":"y","offer_id":"cloud/big/here","name":"builder","hours":2}`, http.StatusOK)["request"].(map[string]any)
+	do(secret, "GET /v1/servers/"+r["id"].(string), "", http.StatusOK)
+	do(other, "DELETE /v1/servers/"+r["id"].(string), "", http.StatusNotFound)
+
+	// The documentation has all of it, for anyone
+	spec := do("", "GET /v1/openapi.json", "", http.StatusOK)
+	calls := 0
+	for path, methods := range spec["paths"].(map[string]any) {
+		for method, call := range methods.(map[string]any) {
+			calls++
+			params, _ := call.(map[string]any)["parameters"].([]any)
+			inPath := 0
+			for _, p := range params {
+				if p := p.(map[string]any); p["in"] == "path" && p["required"] == true {
+					inPath++
+				}
+			}
+			if inPath != strings.Count(path, "{") || (call.(map[string]any)["requestBody"] != nil) != (method == "post") {
+				t.Errorf("%s %s: %v", method, path, call)
+			}
+		}
+	}
+	if calls != len(e.operations()) {
+		t.Errorf("%d of %d operations are documented", calls, len(e.operations()))
+	}
+	resp, err := http.Get(srv.URL + "/v1/docs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close() //nolint:errcheck
+	page, err := io.ReadAll(resp.Body)
+	if err != nil || !strings.Contains(string(page), "claim.want.threads") || !strings.HasSuffix(strings.TrimSpace(string(page)), "</html>") {
+		t.Errorf("%v: %s", err, page)
 	}
 }
 

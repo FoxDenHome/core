@@ -49,6 +49,8 @@ type Config struct {
 	Path   string // PATH in the logins, sshd's own if empty
 	// GPUGroups own the devices of the GPUs.
 	GPUGroups []string
+	// Properties are more of the claims' units, for what depends on the host.
+	Properties []string
 }
 
 // system is what tests replace.

@@ -374,6 +374,7 @@ function tokens(s: State): void {
 		fresh === null ? null : el("div", "card ask",
 			el("p", "", `Run this where ${fresh.name} is for. The token isn't shown again.`),
 			el("pre", "", `claude mcp add --scope user --transport http foxcompute ${s.url}/mcp --header "Authorization: Bearer ${fresh.token}"`),
+			el("p", "", "Or put the token itself into ~/.config/foxcompute/token there, for claim.py."),
 			button("Done", "", () => {
 				fresh = null;
 				return Promise.resolve();

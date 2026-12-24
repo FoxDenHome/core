@@ -19,11 +19,14 @@ import (
 //go:embed static
 var static embed.FS
 
-// MachineHandler serves agents: the MCP server, and the machines' reports. It
-// is reachable without a login, so everything in it checks a token.
+// MachineHandler serves agents: the MCP server, the HTTP API, and the machines'
+// reports. It is reachable without a login, so everything in it that isn't public
+// checks a token.
 func (h *Hub) MachineHandler(agentDir string) http.Handler {
 	mux := http.NewServeMux()
-	mux.Handle("/mcp", h.mcpHandler())
+	ops := h.operations()
+	mux.Handle("/mcp", h.mcpHandler(ops))
+	h.addAPI(mux, ops)
 	mux.HandleFunc("POST /agent/report", func(w http.ResponseWriter, r *http.Request) {
 		secret, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		if !ok {

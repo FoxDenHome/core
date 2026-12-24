@@ -140,7 +140,7 @@ func TestLogins(t *testing.T) {
 	if g := e.granted(one); g.SSH != "ssh -p 2301 -o HostKeyAlias="+one.ID+" foxcompute-1@a.example" || g.KnownHosts != one.ID+" ssh-ed25519 HOST" {
 		t.Errorf("%+v", g)
 	}
-	if g := e.granted(two); g.SSH != "" || !strings.Contains(g.Next, "broken") {
+	if g := e.granted(two); g.SSH != "" || !strings.Contains(g.Next, "broken") || !strings.Contains(g.Problem, "broken") {
 		t.Errorf("%+v", g)
 	}
 

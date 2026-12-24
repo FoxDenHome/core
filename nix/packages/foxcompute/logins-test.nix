@@ -49,8 +49,16 @@ pkgs.testers.runNixOSTest {
         boot.kernel.sysctl."vm.panic_on_oom" = lib.mkForce 0;
         services.openssh.enable = true;
         networking.nftables.enable = true;
-        environment.systemPackages = [ pkgs.jq ];
+        environment.systemPackages = [
+          pkgs.jq
+          pkgs.python3
+        ];
         virtualisation.podman.enable = true;
+        # What claims mustn't see, though any user of the host may
+        systemd.tmpfiles.rules = [
+          "d /nix/persist 0755 root root -"
+          "d /mnt/data 0755 root root -"
+        ];
         systemd.services = {
           hub = {
             wantedBy = [ "multi-user.target" ];
@@ -133,6 +141,21 @@ pkgs.testers.runNixOSTest {
         m.fail(sh(two, "head -c 1G /dev/zero | tail"))
         m.succeed(sh(two, "true"))  # only that was killed
 
+    with subtest("what it can't see"):
+        for path in ["/nix/persist", "/mnt", "/var/lib"]:
+            m.succeed(f"runuser -u foxcompute-2 -- ls {path}")
+            m.fail(sh(two, f"ls {path}"))
+        m.succeed("runuser -u foxcompute-2 -- pgrep -f foxcompute-agent")
+        m.fail(sh(two, "pgrep -f foxcompute-agen[t]"))
+        m.fail(sh(two, "ls /proc/1"))
+        assert m.succeed(sh(two, "ls /run/wrappers/bin")).split() == ["newgidmap", "newuidmap"]
+        print("RESULT", m.succeed(sh(two, "grep -E 'NoNewPrivs|CapBnd|Seccomp:' /proc/self/status")))
+        m.succeed("${pkgs.python3}/bin/python3 -c 'import socket; socket.socket(socket.AF_ALG, socket.SOCK_SEQPACKET)'")
+        m.fail(sh(two, "${pkgs.python3}/bin/python3 -c 'import socket; socket.socket(socket.AF_ALG, socket.SOCK_SEQPACKET)'"))
+        m.fail(sh(two, "${pkgs.python3}/bin/python3 -c 'import socket; socket.socket(socket.AF_UNIX).connect(\"/run/systemd/io.systemd.Manager\")'"))
+        # but what it needs works
+        m.succeed(sh(two, "getent passwd foxcompute-2 && ps aux && unshare -Urmpf --mount-proc true && unshare -Urn ip link set lo up"))
+
     with subtest("GPUs only for claims that ask for them"):
         m.succeed("test -c /dev/dri/renderD128", "stat -c %a /dev/dri/renderD128 | grep 666")
         m.fail(sh(two, "ls /dev/dri"))
@@ -145,6 +168,11 @@ pkgs.testers.runNixOSTest {
         m.fail(sh(two, ": < gpu"))
         gpu = claim(memory=0.1, gpu=True)
         m.succeed(sh(gpu, ": < /dev/dri/renderD128"))
+        # and no other devices
+        major, minor = [int(n, 16) for n in m.succeed("stat -c '%t %T' /dev/vda").split()]
+        m.succeed(f"mknod -m 666 /nix/foxcompute/3/home/disk b {major} {minor}")
+        m.succeed("runuser -u foxcompute-3 -- sh -c ': < /nix/foxcompute/3/home/disk'")
+        m.fail(sh(gpu, ": < disk"))
         assert "render" in m.succeed(sh(gpu, "id"))
         mcp("release_claim", claim_id=gpu["claim"]["id"])
         gone("foxcompute-3", 60803)
@@ -173,8 +201,8 @@ pkgs.testers.runNixOSTest {
         m.wait_until_succeeds(f"grep -x {640 * mb} /sys/fs/cgroup/foxcompute.slice/foxcompute-claim-2.service/memory.max", timeout=30)
 
     with subtest("rootless containers"):
-        print("RESULT podman", m.succeed(sh(two, "PATH=/run/wrappers/bin:$PATH; podman load -q -i ${image} && podman run --rm --network=none localhost/test:latest /bin/sh -c 'id -u; echo from a container' 2>&1")))
-        m.succeed(sh(two, "PATH=/run/wrappers/bin:$PATH; podman run -d --network=none localhost/test:latest /bin/sleep 7777"))
+        print("RESULT podman", m.succeed(sh(two, "podman load -q -i ${image} && podman run --rm --network=none localhost/test:latest /bin/sh -c 'id -u; echo from a container' 2>&1")))
+        m.succeed(sh(two, "podman run -d --network=none localhost/test:latest /bin/sleep 7777"))
         m.succeed("pgrep -f '^/bin/sleep 7777'", "grep -q foxcompute.slice /proc/$(pgrep -of '^/bin/sleep 7777')/cgroup")
 
     with subtest("restarting everything of ours keeps the logins"):
@@ -214,6 +242,28 @@ pkgs.testers.runNixOSTest {
         assert three["claim"]["slot"] == 1
         assert limits(1)[0] == "150000", limits(1)  # not those of the last claim there
         m.fail(sh(three, "test -e file"))
+
+    with subtest("the script for people"):
+        script = f"FOXCOMPUTE_HUB=http://127.0.0.1:8181 FOXCOMPUTE_TOKEN={token} python3 ${../../../foxcompute/claim.py} --cpu 1 --ram 0.1"
+        def claims():
+            return [c["purpose"] for c in mcp("list_compute")["nodes"][0].get("claims", [])]
+        before = claims()
+        out = m.succeed(f"{script} --time 5m --gpu -- 'id -un; test -c /dev/dri/renderD128 && echo has a GPU' </dev/null")
+        assert "foxcompute-3" in out and "has a GPU" in out, out
+        assert claims() == before
+        # With a key of one's own, and the exit code of the command
+        code, out = m.execute(f"{script} --key /root/.ssh/id_ed25519 -- 'ls /dev/dri || exit 7' </dev/null")
+        assert code == 7, (code, out)
+        # Stopping it releases the claim, too
+        m.succeed(f"systemd-run --unit=by-hand -E PATH=$PATH -E HOME=/root sh -c {shlex.quote('exec env ' + script + ' --purpose stopped -- sleep 7774')}")
+        m.wait_until_succeeds("pgrep -U 60803 sleep", timeout=60)
+        assert "stopped" in claims()
+        m.succeed("systemctl stop by-hand")
+        assert claims() == before
+        gone("foxcompute-3", 60803)
+        m.fail("ls -d /tmp/foxcompute-*")
+        # The API's documentation
+        m.succeed("curl -sf http://127.0.0.1:8181/v1/openapi.json | jq -e '.paths[\"/v1/claims\"].post'")
 
     with subtest("disabling the machine leaves them, until they are ended"):
         host = m.succeed("hostname").strip()

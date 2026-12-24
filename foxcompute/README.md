@@ -10,6 +10,7 @@ approval step for renting more.
   - `/` is the admin page, behind the Kanidm login (`superadmins`): approve servers, switch
     machines on and off, set quiet hours, end claims, make tokens.
   - `/mcp` is the MCP server for agents, with a token from the admin page.
+  - `/v1/` is the same as an [HTTP API](#http-api) for scripts, with the same tokens.
   - `/agent/` takes the machines' reports, and hands out the agent and its installer.
 
 The admin page and the rest are two listeners, so a token can never reach the API that
@@ -20,6 +21,37 @@ approves things.
 Make a token on the admin page (one per computer is enough), and run the `claude mcp add`
 command it shows. The server's instructions tell Claude how to use it; there's nothing to
 add to a `CLAUDE.md`, unless you want it used without being asked.
+
+## Claiming a machine by hand
+
+`claim.py` (Python, stdlib only, needs `ssh`) claims a part of a machine and opens an SSH session there:
+
+```sh
+./claim.py --cpu 8 --ram 16 --time 2h          # a shell on the best machine
+./claim.py --cpu 4 --ram 8 --gpu --node bengalfox
+./claim.py --cpu 16 --ram 32 -- nix build ...  # a command instead
+```
+
+It takes a token from the admin page, in `~/.config/foxcompute/token` or `$FOXCOMPUTE_TOKEN`.
+The SSH key is made for the claim and thrown away; `--key ~/.ssh/id_ed25519.pub` uses one of
+yours. If there's no room it waits (`--no-queue` doesn't). `--help` has the rest.
+
+**Leaving the session releases the claim, and deletes everything there.** If only the
+connection is lost, it offers to connect again. It doesn't renew the claim.
+
+## HTTP API
+
+Everything agents can do over MCP is also at `/v1/` as plain HTTP with JSON:
+
+```sh
+curl https://compute.foxden.network/v1/compute -H "Authorization: Bearer $TOKEN"
+```
+
+The documentation is at <https://compute.foxden.network/v1/docs>, and as OpenAPI 3.1 at
+`/v1/openapi.json`; neither needs a token. Both are made from the list of operations in
+`internal/hub/mcp.go`, which makes the MCP tools, too, so an operation added there is in all
+of them. Approving servers and the other things of the admin page aren't in the API on
+purpose: they need a person's login.
 
 ## Adding a machine that doesn't run NixOS
 
@@ -117,12 +149,28 @@ file, and `foxcompute-logins` checks and carries them out, and reports the new h
 back the same way. Restarts and deploys don't touch running claims; a reboot kills what
 runs, but keeps the home.
 
-What it doesn't do:
+A claim gets what builds, tests, containers and VMs need, and as little else as possible:
 
+- It can read the system and `/nix/store`, and write only to its home, `/tmp` and `/dev/shm`.
+  `/home`, `/mnt`, `/media`, `/srv` and `/boot` are hidden, and on NixOS all of `/var/lib`,
+  `/var/log`, `/var/cache` and `/nix/persist`, too.
+- The sockets of D-Bus, systemd, Docker, Podman, libvirt and the like are hidden.
+- Only the [devices](internal/logins/systemd.go) named there work, for claims with a GPU, too.
+- On NixOS it can't see others' processes, has no setuid programs besides `newuidmap` and
+  `newgidmap`, and no rare kinds of sockets.
+- Not used, as they break rootless containers, 32-bit programs, JITs or debuggers: `NoNewPrivileges`,
+  `PrivateUsers`, `RestrictNamespaces`, `ProtectKernelTunables`, `SystemCallArchitectures`,
+  `MemoryDenyWriteExecute`, `LockPersonality`.
+
+What it doesn't do, so **it isn't enough for code you really don't trust**:
+
+- Claims share the host's network: they reach what listens on its `localhost`, and all
+  the LAN that it does.
+- They share its kernel, and user namespaces, `/dev/kvm` and GPU drivers are a lot of it to attack.
+- The disk space a claim uses has no limit.
 - Agents can still log in as you, if they have your SSH key. They are told not to.
 - Nix builds run in the Nix daemon: limited to the claim's threads, but neither to its memory
   nor to idle CPU time.
-- Claims share the host's network.
 
 On machines without NixOS, `internal/hub/install.sh` sets up what `foxcompute-logins.nix`
 does here, so change both. A machine that makes no logins can't be claimed.

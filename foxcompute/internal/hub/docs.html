@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>foxcompute API</title>
+<style>
+:root { color-scheme: light dark; }
+body { font: 15px/1.5 system-ui, sans-serif; max-width: 60rem; margin: 2rem auto; padding: 0 1rem; }
+h2 { font: 600 1.1rem ui-monospace, monospace; margin-top: 2.5rem; overflow-wrap: anywhere; }
+code, pre { font-family: ui-monospace, monospace; font-size: .9em; }
+pre, .table { overflow-x: auto; }
+pre { padding: .8rem; border: 1px solid #8886; border-radius: 4px; }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; vertical-align: top; padding: .3rem .8rem .3rem 0; border-top: 1px solid #8884; }
+.dim { opacity: .7; }
+</style>
+</head>
+<body>
+<h1>foxcompute API</h1>
+{{range .Paragraphs}}<p>{{.}}</p>
+{{end}}
+<p>For tools: <a href="openapi.json">openapi.json</a> (OpenAPI 3.1).</p>
+<pre>curl {{.URL}}/v1/compute -H "Authorization: Bearer $TOKEN"
+curl {{.URL}}/v1/claims -H "Authorization: Bearer $TOKEN" \
+  -d '{"agent": "me", "purpose": "build", "threads": 4, "memory_gb": 8, "minutes": 60}'</pre>
+<p>Errors are <code>{"error": "why"}</code>, with status 400 (wrong arguments), 401 (wrong token), 404 (no such thing, or not this token's) or 409 (can't be done, or not now).</p>
+<ul>
+{{range .Operations}}<li><a href="#{{.Name}}">{{.Name}}</a> <code class="dim">{{.Method}} {{.Path}}</code></li>
+{{end}}</ul>
+{{range .Operations}}
+<section id="{{.Name}}">
+<h2>{{.Method}} {{.Path}}</h2>
+<p><code>{{.Name}}</code>: {{.Description}}</p>
+{{if .Arguments}}<div class="table"><table>
+<tr><th>Argument</th><th>In</th><th>Type</th><th></th></tr>
+{{range .Arguments}}<tr><td><code>{{.Name}}</code></td><td>{{.In}}</td><td>{{.Type}}</td><td>{{if .Required}}<b>Required.</b> {{end}}{{.Description}}</td></tr>
+{{end}}</table></div>{{end}}
+<details><summary>Answer</summary>
+<div class="table"><table>
+{{range .Answer}}<tr><td><code>{{.Name}}</code></td><td>{{.Type}}</td><td>{{if not .Required}}<span class="dim">May be missing.</span> {{end}}{{.Description}}</td></tr>
+{{end}}</table></div></details>
+</section>
+{{end}}
+</body>
+</html>

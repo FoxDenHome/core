@@ -11,6 +11,38 @@
 let
   cfg = config.foxDen.services.foxcompute-agent.logins;
   users = map (slot: "foxcompute-${toString slot}") (lib.range 1 cfg.count);
+  # What claims can't see or use here, besides what foxcompute-logins keeps from them on
+  # any machine (internal/logins/systemd.go). install.sh does the same elsewhere.
+  properties = [
+    # Data of the host's services and people, much of which any user may read.
+    # /nix/persist also has what ProtectHome hides.
+    "InaccessiblePaths=${
+      lib.concatMapStringsSep " " (path: "-${path}") [
+        "/nix/persist"
+        "/var/lib"
+        "/var/log"
+        "/var/cache"
+        "/mnt"
+        "/media"
+        "/srv"
+        "/boot"
+      ]
+    }"
+    # Of the setuid programs only those that rootless containers need
+    "TemporaryFileSystem=/run/wrappers:mode=0755"
+    "BindReadOnlyPaths=-/run/wrappers/bin/newuidmap -/run/wrappers/bin/newgidmap"
+    # Those get their rights from file capabilities, so even a hole in one gives no more than
+    # this (SETPCAP is for NixOS's wrapper), and they don't need to see processes of others,
+    # whose command lines may have secrets. Neither is in install.sh, as other distributions
+    # have them setuid root, which fails with either. In a user namespace of its own a claim
+    # still has all capabilities.
+    "CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_SETPCAP"
+    "ProtectProc=invisible"
+    # No rare ones, which the kernel would load modules for. NETLINK and PACKET are for
+    # networks in containers, VSOCK is for VMs. Not in install.sh: older versions of
+    # systemd set NoNewPrivileges along with it, which breaks rootless containers.
+    "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK AF_PACKET AF_VSOCK"
+  ];
   ports = "${toString (cfg.port + 1)}-${toString (cfg.port + cfg.count)}";
 in
 {
@@ -83,19 +115,21 @@ in
       ];
       serviceConfig = {
         # The logins are units of their own, and stay when this restarts
-        ExecStart = lib.escapeShellArgs [
-          (lib.getExe' pkgs.foxcompute "foxcompute-logins")
-          "-slots"
-          cfg.count
-          "-port"
-          cfg.port
-          "-dir"
-          cfg.dir
-          "-sshd"
-          "${config.programs.ssh.package}/bin/sshd"
-          "-gpu-groups"
-          "render,video"
-        ];
+        ExecStart =
+          lib.escapeShellArgs [
+            (lib.getExe' pkgs.foxcompute "foxcompute-logins")
+            "-slots"
+            cfg.count
+            "-port"
+            cfg.port
+            "-dir"
+            cfg.dir
+            "-sshd"
+            "${config.programs.ssh.package}/bin/sshd"
+            "-gpu-groups"
+            "render,video"
+          ]
+          + lib.concatMapStrings (p: " -property ${lib.escapeShellArg p}") properties;
         Restart = "always";
         RestartSec = 5;
 

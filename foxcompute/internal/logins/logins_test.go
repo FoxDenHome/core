@@ -252,12 +252,15 @@ func TestLimits(t *testing.T) {
 
 func TestGPU(t *testing.T) {
 	s := systemd{Config{GPUGroups: []string{"render", "video"}}}
-	if got := s.gpu(report.Order{GPU: true}); !slices.Equal(got, []string{"SupplementaryGroups=render video"}) {
-		t.Errorf("%v", got)
+	with := s.gpu(report.Order{GPU: true})
+	for _, want := range []string{"DevicePolicy=closed", "DeviceAllow=char-drm rw", "SupplementaryGroups=render video"} {
+		if !slices.Contains(with, want) {
+			t.Errorf("no %s in %v", want, with)
+		}
 	}
 	got := s.gpu(report.Order{})
 	if !slices.Contains(got, "DevicePolicy=closed") || slices.ContainsFunc(got, func(p string) bool {
-		return strings.HasPrefix(p, "SupplementaryGroups=") || (strings.HasPrefix(p, "DeviceAllow=") && (strings.Contains(p, "dri") || strings.Contains(p, "nvidia")))
+		return strings.HasPrefix(p, "SupplementaryGroups=") || (strings.HasPrefix(p, "DeviceAllow=") && (strings.Contains(p, "dr") || strings.Contains(p, "nvidia")))
 	}) {
 		t.Errorf("%v", got)
 	}
