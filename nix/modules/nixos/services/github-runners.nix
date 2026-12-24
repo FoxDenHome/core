@@ -280,6 +280,10 @@ in
               have bash, curl, tar, passwordless sudo for its user and `start-docker`.
             '';
           };
+          registryAuth = lib.mkEnableOption ''
+            logging in to the registry of `image`, for private images. The sops secret
+            `github-runner-<name>-registry-auth` is the containers-auth.json(5) for it.
+            GHCR only takes classic PATs (with `read:packages`), not fine-grained ones'';
           extraLabels = lib.mkOption {
             type = lib.types.listOf lib.types.str;
             default = [ ];
@@ -323,16 +327,21 @@ in
 
   # Top-level keys must not depend on config, so each is built separately.
   config = {
-    sops.secrets = lib.mapAttrs' (
-      name: _:
-      lib.nameValuePair "github-runner-${name}" {
-        owner = userName name;
-        group = userName name;
-        mode = "0400";
-        # The podman service copies it at start (LoadCredential)
-        restartUnits = [ "podman-${userName name}.service" ];
-      }
-    ) enabledRunners;
+    sops.secrets =
+      lib.mapAttrs' (
+        name: _:
+        lib.nameValuePair "github-runner-${name}" {
+          owner = userName name;
+          group = userName name;
+          mode = "0400";
+          # The podman service copies it at start (LoadCredential)
+          restartUnits = [ "podman-${userName name}.service" ];
+        }
+      ) enabledRunners
+      # Only used to pull the image, so a change needs no restart (which kills jobs)
+      // lib.mapAttrs' (name: _: lib.nameValuePair "github-runner-${name}-registry-auth" { }) (
+        lib.filterAttrs (_: cfg: cfg.registryAuth) enabledRunners
+      );
 
     users.users = lib.mapAttrs' (
       name: _:
@@ -425,6 +434,8 @@ in
                   "--volume=/run/credentials/${podmanUnit}.service/token:/run/github-runner-token:ro"
                   "--volume=/entrypoint.sh:/entrypoint.sh:ro"
                 ]
+                # The client reads it and sends the login along to the podman service
+                ++ lib.optional cfg.registryAuth "--authfile=%d/registry-auth"
                 ++ foxDenLib.services.oci.options
                 ++ lib.mapAttrsToList (k: v: "--env=${k}=${v}") env
                 ++ [
@@ -443,6 +454,9 @@ in
 
                     serviceConfig = commonServiceConfig name // {
                       ExecStart = "${podmanRemote name} ${lib.escapeShellArgs runArgs}";
+                      LoadCredential = lib.mkIf cfg.registryAuth "registry-auth:${
+                        config.sops.secrets."github-runner-${name}-registry-auth".path
+                      }";
                       ExecStopPost = "-${podmanRemote name} rm --force --ignore --time 30 ${inst.unit}";
                       # Ephemeral runners exit after every job, and NRestarts never resets
                       # on auto-restarts, so services.make's backoff would climb to 5m

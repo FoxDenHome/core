@@ -10,6 +10,8 @@ in
       url = "https://github.com/ConventionCatCorp";
       count = 8;
       runnerGroup = "FoxDen";
+      image = "ghcr.io/conventioncatcorp/runner-image:ubuntu-26.04";
+      registryAuth = true;
       # Service images of ConCat's build.yml
       cachedImages = [
         "us-central1-docker.pkg.dev/concat-cloud/docker/cockroachdb-single-node"
