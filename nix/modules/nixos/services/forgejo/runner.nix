@@ -25,11 +25,6 @@ let
   containerHost = foxDenLib.hosts.getByName config svcConfig.containerHost;
 
   suffixes = [ "" ] ++ map (label: "-${label}") svcConfig.labels;
-  images = [
-    "ubuntu-26.04"
-  ];
-  mkImageRef = image: "git.foxden.network/foxden/runner-image:${image}";
-
   # /etc/containers entries are symlinks into /etc/static, which confinement hides,
   # so bind each one from its store path. Follows the nixpkgs layout (*.conf.d etc.).
   containersEtcBinds = lib.mapAttrsToList (_: entry: "${entry.source}:/etc/${entry.target}") (
@@ -37,14 +32,6 @@ let
       name: entry: entry.enable && lib.hasPrefix "containers/" name
     ) config.environment.etc
   );
-
-  harmoniaBind = "[::]:1111";
-  harmoniaConfig = (pkgs.formats.toml { }).generate "harmonia.toml" {
-    bind = harmoniaBind;
-    workers = 4;
-    max_connection_rate = 256;
-    priority = 30; # Ahead of cache.nixos.org (40)
-  };
 
   mkDir = (
     dir: {
@@ -89,8 +76,8 @@ let
     };
   };
 
-  # The job containers of the `nix` label mount the host's store and build
-  # through a Nix daemon of their own (below)
+  # The job containers mount the host's store and build through a Nix daemon of
+  # their own (below)
   nixImage = pkgs.forgejo-runner-image;
   nixImageRef = "${nixImage.imageName}:${nixImage.imageTag}";
   nixDaemonDir = "/run/forgejo-runner-nix-daemon";
@@ -146,9 +133,7 @@ let
       fetch_timeout = "5s";
       fetch_interval = "2s";
       report_interval = "1s";
-      labels = builtins.concatLists (
-        map (suffix: map (image: "${image}${suffix}:docker://${mkImageRef image}") images) suffixes
-      );
+      labels = map (suffix: "nix${suffix}:docker://${nixImageRef}") suffixes;
     };
     cache = {
       enabled = true;
@@ -161,28 +146,6 @@ let
       actions_cache_url_override = "";
     };
     container = {
-      options = lib.concatStringsSep " " foxDenLib.services.oci.options;
-      network = "";
-      enable_ipv6 = true;
-      privileged = true;
-      workdir_parent = "";
-      valid_volumes = [ ];
-      docker_host = "-";
-      force_pull = true;
-      force_rebuild = false;
-    };
-    host = {
-      workdir_parent = "";
-    };
-  };
-
-  # A runner of its own, since volumes and force_pull can't be set per label
-  nixRunnerConfigYaml = lib.recursiveUpdate runnerConfigYaml {
-    runner = {
-      capacity = svcConfig.nix.capacity;
-      labels = map (suffix: "nix${suffix}:docker://${nixImageRef}") suffixes;
-    };
-    container = {
       options = lib.concatStringsSep " " (
         foxDenLib.services.oci.options
         ++ [
@@ -190,12 +153,21 @@ let
           "--volume=${nixDaemonDir}:/nix/var/nix/daemon-socket:ro"
         ]
       );
+      network = "";
+      enable_ipv6 = true;
+      privileged = true;
+      workdir_parent = "";
       valid_volumes = [
         "/nix/store"
         nixDaemonDir
       ];
+      docker_host = "-";
       # Loaded from the store (loadNixImage), no registry has it
       force_pull = false;
+      force_rebuild = false;
+    };
+    host = {
+      workdir_parent = "";
     };
   };
 in
@@ -213,16 +185,7 @@ in
       type = lib.types.listOf lib.types.str;
       default = [ ];
       defaultText = "[ ]";
-      description = "The extra sub label(s) to use for the runner.";
-    };
-    nix = {
-      enable = lib.mkEnableOption "the runner for the `nix` label, whose jobs use the host's Nix store";
-      capacity = lib.mkOption {
-        type = lib.types.ints.positive;
-        default = svcConfig.capacity;
-        defaultText = "capacity";
-        description = "The capacity of concurrent jobs the `nix` runner can handle.";
-      };
+      description = "Suffixes of the extra `nix-<suffix>` labels, besides `nix`.";
     };
   }
   // services.mkOptions {
@@ -232,7 +195,7 @@ in
   config = lib.mkIf svcConfig.enable (
     lib.mkMerge [
       (services.make {
-        name = "forgejo-runner";
+        name = "forgejo-runner-nix";
         inherit svcConfig pkgs config;
       }).config
       (services.make {
@@ -246,16 +209,6 @@ in
       }).config
       (services.make {
         name = "podman-forgejo-runner-prune";
-        overrideHost = svcConfig.containerHost;
-        inherit svcConfig pkgs config;
-      }).config
-      (services.make {
-        name = "podman-forgejo-runner-pull";
-        overrideHost = svcConfig.containerHost;
-        inherit svcConfig pkgs config;
-      }).config
-      (services.make {
-        name = "forgejo-runner-harmonia";
         overrideHost = svcConfig.containerHost;
         inherit svcConfig pkgs config;
       }).config
@@ -275,41 +228,52 @@ in
           "tap"
         ];
 
-        sops.secrets."forgejo-runner-registration" = {
+        sops.secrets."forgejo-runner-registration-nix" = {
           owner = "forgejo-runner";
           group = "forgejo-runner";
           mode = "0400";
         };
 
-        systemd.services.forgejo-runner = {
+        # The image only links to these
+        system.extraDependencies = nixImage.contents;
+
+        systemd.services.forgejo-runner-nix = {
           confinement.packages = packages;
           path = packages;
 
-          after = [ "podman-forgejo-runner.service" ];
-          requires = [ "podman-forgejo-runner.service" ];
+          after = [
+            "podman-forgejo-runner.service"
+            "forgejo-runner-nix-daemon.socket"
+          ];
+          requires = [
+            "podman-forgejo-runner.service"
+            "forgejo-runner-nix-daemon.socket"
+          ];
 
           serviceConfig = {
-            ExecStart = "${pkgs.forgejo-runner}/bin/forgejo-runner daemon --config /var/lib/forgejo-runner/config.yml";
+            ExecStart = "${pkgs.forgejo-runner}/bin/forgejo-runner daemon --config /config.yml";
             ExecReload = "${pkgs.coreutils}/bin/kill -s HUP $MAINPID";
             ExecStartPre = [
-              "-${pkgs.coreutils}/bin/chmod 600 /var/lib/forgejo-runner/.runner /var/lib/forgejo-runner/config.yml"
-              "${pkgs.coreutils}/bin/cp --update=all /registration.json /var/lib/forgejo-runner/.runner"
-              "${pkgs.coreutils}/bin/cp --update=all /config.yml /var/lib/forgejo-runner/config.yml"
-              "${pkgs.coreutils}/bin/chmod 600 /var/lib/forgejo-runner/.runner"
+              "${pkgs.coreutils}/bin/install -m 600 /registration.json /var/lib/forgejo-runner/nix/.runner"
+              loadNixImage
             ];
             Environment = [
               "DOCKER_HOST=unix:///var/lib/forgejo-runner/podman.sock"
+              "HOME=/var/lib/forgejo-runner/nix"
             ];
             BindReadOnlyPaths = containersEtcBinds ++ [
               "/usr/bin/env"
               "${pkgs.writers.writeYAML "config.yml" runnerConfigYaml}:/config.yml"
-              "${config.sops.secrets."forgejo-runner-registration".path}:/registration.json"
+              "${config.sops.secrets."forgejo-runner-registration-nix".path}:/registration.json"
             ];
             PrivateTmp = true;
             User = "forgejo-runner";
             Group = "forgejo-runner";
-            WorkingDirectory = "/var/lib/forgejo-runner";
-            StateDirectory = "forgejo-runner";
+            WorkingDirectory = "/var/lib/forgejo-runner/nix";
+            StateDirectory = [
+              "forgejo-runner"
+              "forgejo-runner/nix"
+            ];
             Nice = 5;
             TimeoutStopSec = "15s";
           };
@@ -317,16 +281,14 @@ in
           wantedBy = [ "multi-user.target" ];
         };
 
-        systemd.tmpfiles.rules = [
-          "d /run/user-podman-forgejo-runner 0700 forgejo-runner forgejo-runner"
-        ];
-
         systemd.services.podman-forgejo-runner-prune = lib.mkMerge [
           podmanServiceBase
           {
             serviceConfig = {
               Type = "oneshot";
               ExecStart = "${pkgs.podman}/bin/podman system prune --all --force --volumes --filter until=${toString (7 * 24)}h";
+              # The image is as old as 1970 to podman, so pruned whenever no job uses it
+              ExecStartPost = loadNixImage;
               Restart = "no";
               RemainAfterExit = false;
               Nice = 5;
@@ -343,39 +305,16 @@ in
           };
         };
 
-        # Jobs always pull (force_pull), so without this the first ones after an
-        # image rebuild all wait minutes for the new image.
-        systemd.services.podman-forgejo-runner-pull = lib.mkMerge [
-          podmanServiceBase
-          {
-            after = [ "podman-forgejo-runner.service" ];
-            requires = [ "podman-forgejo-runner.service" ];
-            serviceConfig = {
-              Type = "oneshot";
-              # Through the service's socket, as the runner itself pulls
-              ExecStart = map (
-                image:
-                "${pkgs.podman}/bin/podman --url unix:///var/lib/forgejo-runner/podman.sock pull --quiet ${mkImageRef image}"
-              ) images;
-              Restart = "no";
-              RemainAfterExit = false;
-            };
-          }
-        ];
-
-        systemd.timers.podman-forgejo-runner-pull = {
-          wantedBy = [ "timers.target" ];
-          timerConfig = {
-            OnCalendar = "*:0/15";
-            RandomizedDelaySec = "2min";
-          };
-        };
-
         systemd.services.podman-forgejo-runner = lib.mkMerge [
           podmanServiceBase
           {
             serviceConfig = {
               Type = "exec";
+              # Mounted from here into the job containers
+              BindReadOnlyPaths = [
+                "/nix/store"
+                nixDaemonDir
+              ];
               ExecStartPre = [
                 # Runtime state outlives the service's netns, so stale
                 # aardvark-dns configs break DNS after a restart. Wiping it
@@ -392,88 +331,70 @@ in
             };
 
             # Restarting the runner orphans its job containers and networks
-            partOf = [ "forgejo-runner.service" ];
+            partOf = [ "forgejo-runner-nix.service" ];
 
             wantedBy = [ "multi-user.target" ];
           }
         ];
 
-        # Local substituter for job containers (host.docker.internal:1111).
-        # Not services.harmonia: nix-cache may already use that on the same
-        # machine. Follows the nixpkgs unit, minus what services.make and its
-        # confinement already provide (private /tmp, /dev, users and mounts,
-        # read-only chroot, kernel tunables/modules/cgroups, no new privileges
-        # through the syscall filter).
-        nix.settings.allowed-users = [ "forgejo-runner-harmonia" ];
-        systemd.services.forgejo-runner-harmonia = {
-          description = "harmonia binary cache service";
+        # nixDaemonDir is a directory of its own that outlives the socket unit, so
+        # that the mounts of it always show the current socket
+        systemd.tmpfiles.rules = [
+          "d /run/user-podman-forgejo-runner 0700 forgejo-runner forgejo-runner"
+          "d ${nixDaemonDir} 0750 root forgejo-runner"
+        ];
 
-          requires = [ "forgejo-runner-harmonia.socket" ];
-          after = [ "forgejo-runner-harmonia.socket" ];
-
-          environment = {
-            CONFIG_FILE = harmoniaConfig;
-            SIGN_KEY_PATHS = "";
-            HOME = "/run/forgejo-runner-harmonia";
-          };
-
-          serviceConfig = {
-            ExecStart = lib.getExe pkgs.harmonia;
-            User = "forgejo-runner-harmonia";
-            Group = "forgejo-runner-harmonia";
-            DynamicUser = true;
-            Type = "notify";
-            WatchdogSec = 15;
-            Restart = "on-failure";
-            UMask = "0066";
-            RuntimeDirectory = "forgejo-runner-harmonia";
-            BindReadOnlyPaths = [
-              "/nix/store"
-              "/nix/var/nix"
-            ];
-            SystemCallFilter = [
-              "@system-service"
-              "~@privileged"
-              "~@resources"
-            ];
-            CapabilityBoundingSet = "";
-            ProtectKernelLogs = true;
-            ProtectClock = true;
-            RestrictRealtime = true;
-            MemoryDenyWriteExecute = true;
-            ProcSubset = "pid";
-            RestrictNamespaces = true;
-            SystemCallArchitectures = "native";
-            # accept(2) on the inherited fd is exempt from both restrictions
-            RestrictAddressFamilies = [ "AF_UNIX" ];
-            IPAddressDeny = "any";
-            LockPersonality = true;
-            LimitNOFILE = 65536;
-            Nice = 5;
+        # A second daemon on the host's store: downloads by fixed-output
+        # derivations have the network of the daemon that builds them, so
+        # through the host's own daemon a PR could get out of the runners' VLAN.
+        systemd.sockets.forgejo-runner-nix-daemon = {
+          description = "Nix daemon socket for Forgejo jobs";
+          wantedBy = [ "sockets.target" ];
+          socketConfig = {
+            ListenStream = "${nixDaemonDir}/socket";
+            # The daemon ignores sockets by any other name
+            FileDescriptorName = "nix-daemon.socket";
+            SocketUser = "root";
+            SocketGroup = "forgejo-runner";
+            SocketMode = "0660";
           };
         };
-        # Harmonia is socket-activated, so only the listener needs the containers' netns.
-        # The netns is an ordinary service (after basic.target), so the socket
-        # can't be in sockets.target: that ordering cycle makes systemd drop the
-        # netns job at boot, and the runner with it.
-        systemd.sockets.forgejo-runner-harmonia = {
-          description = "harmonia binary cache socket";
-          wantedBy = [ "multi-user.target" ];
-          unitConfig.DefaultDependencies = false;
+        systemd.services.forgejo-runner-nix-daemon = {
+          description = "Nix daemon for Forgejo jobs";
           requires = [
-            "sysinit.target"
+            "forgejo-runner-nix-daemon.socket"
             containerHost.unit
           ];
           bindsTo = [ containerHost.unit ];
           after = [
-            "sysinit.target"
+            "forgejo-runner-nix-daemon.socket"
             containerHost.unit
           ];
-          before = [ "shutdown.target" ];
-          conflicts = [ "shutdown.target" ];
-          socketConfig = {
-            ListenStream = harmoniaBind;
+          path = [
+            config.nix.package
+            config.programs.ssh.package
+          ];
+          environment = {
+            NIX_CONF_DIR = nixDaemonConfig;
+            CURL_CA_BUNDLE = config.security.pki.caBundle;
+          };
+          unitConfig.RequiresMountsFor = [
+            "/nix/store"
+            "/nix/var/nix/db"
+          ];
+          serviceConfig = {
+            ExecStart = "${config.nix.package}/bin/nix-daemon --daemon";
+            # A deploy restarting it lets running builds finish
+            KillMode = "process";
             NetworkNamespacePath = containerHost.namespacePath;
+            BindReadOnlyPaths = [ "${containerHost.resolvConf}:/etc/resolv.conf" ];
+            # Would resolve names with the host's network
+            InaccessiblePaths = [ "-/run/nscd" ];
+            CPUSchedulingPolicy = config.nix.daemonCPUSchedPolicy;
+            IOSchedulingClass = config.nix.daemonIOSchedClass;
+            IOSchedulingPriority = config.nix.daemonIOSchedPriority;
+            LimitNOFILE = 1048576;
+            TasksMax = 1048576;
           };
         };
 
@@ -484,139 +405,6 @@ in
           ];
         };
       }
-      (lib.mkIf svcConfig.nix.enable (
-        lib.mkMerge [
-          (services.make {
-            name = "forgejo-runner-nix";
-            inherit svcConfig pkgs config;
-          }).config
-          {
-            sops.secrets."forgejo-runner-registration-nix" = {
-              owner = "forgejo-runner";
-              group = "forgejo-runner";
-              mode = "0400";
-            };
-
-            # The image only links to these
-            system.extraDependencies = nixImage.contents;
-
-            systemd.services.forgejo-runner-nix = {
-              confinement.packages = packages;
-              path = packages;
-
-              after = [
-                "podman-forgejo-runner.service"
-                "forgejo-runner-nix-daemon.socket"
-              ];
-              requires = [
-                "podman-forgejo-runner.service"
-                "forgejo-runner-nix-daemon.socket"
-              ];
-              # Restarting podman (as restarting the other runner does) kills the jobs
-              partOf = [ "podman-forgejo-runner.service" ];
-
-              serviceConfig = {
-                ExecStart = "${pkgs.forgejo-runner}/bin/forgejo-runner daemon --config /config.yml";
-                ExecReload = "${pkgs.coreutils}/bin/kill -s HUP $MAINPID";
-                ExecStartPre = [
-                  "${pkgs.coreutils}/bin/install -m 600 /registration.json /var/lib/forgejo-runner/nix/.runner"
-                  loadNixImage
-                ];
-                Environment = [
-                  "DOCKER_HOST=unix:///var/lib/forgejo-runner/podman.sock"
-                  # Not the other runner's caches
-                  "HOME=/var/lib/forgejo-runner/nix"
-                ];
-                BindReadOnlyPaths = containersEtcBinds ++ [
-                  "/usr/bin/env"
-                  "${pkgs.writers.writeYAML "config.yml" nixRunnerConfigYaml}:/config.yml"
-                  "${config.sops.secrets."forgejo-runner-registration-nix".path}:/registration.json"
-                ];
-                PrivateTmp = true;
-                User = "forgejo-runner";
-                Group = "forgejo-runner";
-                WorkingDirectory = "/var/lib/forgejo-runner/nix";
-                StateDirectory = [
-                  "forgejo-runner"
-                  "forgejo-runner/nix"
-                ];
-                Nice = 5;
-                TimeoutStopSec = "15s";
-              };
-
-              wantedBy = [ "multi-user.target" ];
-            };
-
-            # Mounted from here into the job containers
-            systemd.services.podman-forgejo-runner.serviceConfig.BindReadOnlyPaths = [
-              "/nix/store"
-              nixDaemonDir
-            ];
-            # The image is as old as 1970 to podman, so pruned whenever no job uses it
-            systemd.services.podman-forgejo-runner-prune.serviceConfig.ExecStartPost = loadNixImage;
-
-            # A directory of its own that outlives the socket unit, so that the
-            # mounts of it always show the current socket
-            systemd.tmpfiles.rules = [
-              "d ${nixDaemonDir} 0750 root forgejo-runner"
-            ];
-
-            # A second daemon on the host's store: downloads by fixed-output
-            # derivations have the network of the daemon that builds them, so
-            # through the host's own daemon a PR could get out of the runners' VLAN.
-            systemd.sockets.forgejo-runner-nix-daemon = {
-              description = "Nix daemon socket for Forgejo jobs";
-              wantedBy = [ "sockets.target" ];
-              socketConfig = {
-                ListenStream = "${nixDaemonDir}/socket";
-                # The daemon ignores sockets by any other name
-                FileDescriptorName = "nix-daemon.socket";
-                SocketUser = "root";
-                SocketGroup = "forgejo-runner";
-                SocketMode = "0660";
-              };
-            };
-            systemd.services.forgejo-runner-nix-daemon = {
-              description = "Nix daemon for Forgejo jobs";
-              requires = [
-                "forgejo-runner-nix-daemon.socket"
-                containerHost.unit
-              ];
-              bindsTo = [ containerHost.unit ];
-              after = [
-                "forgejo-runner-nix-daemon.socket"
-                containerHost.unit
-              ];
-              path = [
-                config.nix.package
-                config.programs.ssh.package
-              ];
-              environment = {
-                NIX_CONF_DIR = nixDaemonConfig;
-                CURL_CA_BUNDLE = config.security.pki.caBundle;
-              };
-              unitConfig.RequiresMountsFor = [
-                "/nix/store"
-                "/nix/var/nix/db"
-              ];
-              serviceConfig = {
-                ExecStart = "${config.nix.package}/bin/nix-daemon --daemon";
-                # A deploy restarting it lets running builds finish
-                KillMode = "process";
-                NetworkNamespacePath = containerHost.namespacePath;
-                BindReadOnlyPaths = [ "${containerHost.resolvConf}:/etc/resolv.conf" ];
-                # Would resolve names with the host's network
-                InaccessiblePaths = [ "-/run/nscd" ];
-                CPUSchedulingPolicy = config.nix.daemonCPUSchedPolicy;
-                IOSchedulingClass = config.nix.daemonIOSchedClass;
-                IOSchedulingPriority = config.nix.daemonIOSchedPriority;
-                LimitNOFILE = 1048576;
-                TasksMax = 1048576;
-              };
-            };
-          }
-        ]
-      ))
     ]
   );
 }

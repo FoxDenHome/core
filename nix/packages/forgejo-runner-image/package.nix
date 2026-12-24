@@ -9,7 +9,7 @@
 }:
 let
   # For a step with an id: its output `jwt` becomes a token for the given audience
-  # (needs enable-openid-connect). The one in FoxDen/runner-image does the same.
+  # (needs enable-openid-connect).
   get-actions-jwt = pkgs.writeShellApplication {
     name = "get-actions-jwt";
     runtimeInputs = with pkgs; [

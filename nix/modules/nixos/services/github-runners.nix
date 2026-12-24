@@ -27,7 +27,7 @@ let
     }
     .${pkgs.stdenv.hostPlatform.system};
 
-  # Runs in the job image (FoxDen/runner-image) as its `runner` user, which
+  # Runs in the job image (`image`) as its `runner` user, which
   # has passwordless sudo and real Docker via start-docker. The image has no
   # actions runner, so this fetches the latest release into a cache shared by
   # all instances. GitHub stops giving jobs to outdated runners anyway.
@@ -275,10 +275,10 @@ in
           };
           image = lib.mkOption {
             type = lib.types.str;
-            default = "git.foxden.network/foxden/runner-image:ubuntu-26.04";
+            example = "ghcr.io/conventioncatcorp/runner-image:ubuntu-26.04";
             description = ''
-              Image the runner and its jobs run in. Like FoxDen/runner-image, it must
-              have bash, curl, tar, passwordless sudo for its user and `start-docker`.
+              Image the runner and its jobs run in. It must have bash, curl, tar,
+              passwordless sudo for its user and `start-docker`.
             '';
           };
           registryAuth = lib.mkEnableOption ''
