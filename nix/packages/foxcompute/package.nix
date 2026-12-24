@@ -1,0 +1,63 @@
+{ lib, pkgs, ... }:
+pkgs.buildGoModule (finalAttrs: {
+  pname = "foxcompute";
+  version = "0.1.0";
+
+  src = lib.fileset.toSource {
+    root = ../../../foxcompute;
+    fileset = lib.fileset.unions [
+      ../../../foxcompute/go.mod
+      ../../../foxcompute/go.sum
+      ../../../foxcompute/web
+      ../../../foxcompute/cmd
+      ../../../foxcompute/internal
+    ];
+  };
+
+  # The admin page's script is TypeScript (foxcompute/web), bundled into the embedded static/
+  nativeBuildInputs = [
+    pkgs.esbuild
+    pkgs.typescript
+  ];
+  preBuild = ''
+    export HOME="$TMPDIR"
+    tsc -p web
+    esbuild web/src/app.ts --bundle --format=iife --target=es2022 --minify --outfile=internal/hub/static/app.js
+  '';
+
+  vendorHash = lib.trim (builtins.readFile ../../../foxcompute/vendor-hash.txt);
+
+  outputs = [
+    "out"
+    "hub"
+  ];
+  subPackages = [
+    "cmd/foxcompute-agent"
+    "cmd/foxcompute-hub"
+    "cmd/foxcompute-logins"
+  ];
+  env.CGO_ENABLED = "0";
+  ldflags = [
+    "-s"
+    "-w"
+  ];
+
+  # Hosts only need the agent and foxcompute-logins. The hub also hands it to the servers it rents, which
+  # aren't all x86.
+  postInstall = ''
+    mkdir -p $hub/bin $hub/share/foxcompute
+    mv $out/bin/foxcompute-hub $hub/bin/
+    cp $out/bin/foxcompute-agent $hub/share/foxcompute/foxcompute-agent-x86_64
+    GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" \
+      -o $hub/share/foxcompute/foxcompute-agent-aarch64 ./cmd/foxcompute-agent
+  '';
+
+  passthru.tests.logins = import ./logins-test.nix {
+    pkgs = pkgs.extend (_: _: { foxcompute = finalAttrs.finalPackage; });
+  };
+
+  meta = {
+    description = "Inventory and coordination of the machines Claude's agents work on, and an approval step for renting more";
+    mainProgram = "foxcompute-agent";
+  };
+})

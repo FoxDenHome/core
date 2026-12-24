@@ -1,0 +1,198 @@
+package hub
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"time"
+	_ "time/tzdata" // the hub's sandbox has none
+)
+
+// Settings are what people set for a machine on the admin page.
+type Settings struct {
+	// Enabled overrides what the machine's config says (claimable), if set.
+	Enabled *bool `json:"enabled,omitempty"`
+	Quiet   Quiet `json:"quiet,omitzero"`
+}
+
+// Quiet is when no agent may use a machine, as someone sleeps next to it.
+type Quiet struct {
+	Zone  string  `json:"zone,omitempty" jsonschema:"time zone of the hours"`
+	Hours []Hours `json:"hours,omitempty"`
+}
+
+// Hours last until the next day if To isn't after From.
+type Hours struct {
+	From string `json:"from" jsonschema:"HH:MM"`
+	To   string `json:"to" jsonschema:"HH:MM"`
+	// Days they start on, 0 is Sunday; every day if empty.
+	Days []time.Weekday `json:"days,omitempty" jsonschema:"weekdays they start on, 0 is Sunday; every day if left out"`
+}
+
+func (q Quiet) check() error {
+	if len(q.Hours) == 0 {
+		return nil
+	}
+	if len(q.Hours) > 10 {
+		return errors.New("at most 10 quiet hours")
+	}
+	if _, err := time.LoadLocation(q.Zone); err != nil || q.Zone == "" || q.Zone == "Local" {
+		return fmt.Errorf("no time zone %q", q.Zone)
+	}
+	for _, h := range q.Hours {
+		for _, t := range []string{h.From, h.To} {
+			if _, err := time.Parse("15:04", t); err != nil {
+				return fmt.Errorf("%q is not a time", t)
+			}
+		}
+		if h.From == h.To {
+			return errors.New("quiet hours can't end when they start; disable the machine instead")
+		}
+		for _, d := range h.Days {
+			if d < time.Sunday || d > time.Saturday {
+				return fmt.Errorf("no weekday %d", d)
+			}
+		}
+	}
+	return nil
+}
+
+type span struct{ from, to time.Time }
+
+// spans are the quiet times around now and in the week after, in order and
+// without overlaps.
+func (q Quiet) spans(now time.Time) []span {
+	zone, err := time.LoadLocation(q.Zone)
+	if err != nil {
+		return nil // can't be: check
+	}
+	var all []span
+	y, m, d := now.In(zone).Date()
+	for day := d - 2; day <= d+9; day++ {
+		weekday := time.Date(y, m, day, 12, 0, 0, 0, zone).Weekday()
+		for _, h := range q.Hours {
+			if len(h.Days) > 0 && !slices.Contains(h.Days, weekday) {
+				continue
+			}
+			from, _ := time.Parse("15:04", h.From)
+			to, _ := time.Parse("15:04", h.To)
+			end := day
+			if !to.After(from) {
+				end++
+			}
+			all = append(all, span{
+				time.Date(y, m, day, from.Hour(), from.Minute(), 0, 0, zone),
+				time.Date(y, m, end, to.Hour(), to.Minute(), 0, 0, zone),
+			})
+		}
+	}
+	slices.SortFunc(all, func(a, b span) int { return a.from.Compare(b.from) })
+	var out []span
+	for _, s := range all {
+		if n := len(out); n > 0 && !s.from.After(out[n-1].to) {
+			if s.to.After(out[n-1].to) {
+				out[n-1].to = s.to
+			}
+		} else {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// at tells whether it's quiet now, and when that changes; zero if it doesn't.
+func (q Quiet) at(now time.Time) (quiet bool, until time.Time) {
+	for _, s := range q.spans(now) {
+		if now.Before(s.from) {
+			return false, s.from.UTC()
+		}
+		if now.Before(s.to) {
+			return true, s.to.UTC()
+		}
+	}
+	return false, time.Time{}
+}
+
+// longest is the most time there is between quiet hours, 0 if there is no limit.
+func (q Quiet) longest(now time.Time) time.Duration {
+	if len(q.Hours) == 0 {
+		return 0
+	}
+	most := time.Nanosecond // always quiet
+	spans := q.spans(now)
+	for i := 1; i < len(spans); i++ {
+		most = max(most, spans[i].from.Sub(spans[i-1].to))
+	}
+	return most
+}
+
+func (h *Hub) settings(node string) Settings {
+	if s := h.st.Settings[node]; s != nil {
+		return *s
+	}
+	return Settings{}
+}
+
+func (h *Hub) enabled(n *Node) bool {
+	claimable := n.Report.Meta.Claimable
+	s := h.settings(n.Report.Hostname)
+	if s.Enabled == nil {
+		return claimable
+	}
+	// A rented server isn't claimable while it is being set up or deleted
+	return *s.Enabled && (claimable || n.Rental == "")
+}
+
+// closed says why agents may not use a machine now, "" if they may.
+func (h *Hub) closed(n *Node) string {
+	if !h.enabled(n) {
+		return "disabled"
+	}
+	if quiet, until := h.settings(n.Report.Hostname).Quiet.at(h.cfg.Now()); quiet {
+		return "quiet hours until " + until.Format(time.RFC3339)
+	}
+	return ""
+}
+
+// closesAt is when the next quiet hours start, zero if there are none.
+func (h *Hub) closesAt(node string) time.Time {
+	if quiet, until := h.settings(node).Quiet.at(h.cfg.Now()); !quiet {
+		return until
+	}
+	return time.Time{}
+}
+
+// SetNode is a person's say about a machine. It ends claims that don't fit it.
+func (h *Hub) SetNode(name string, s Settings) error {
+	if err := s.Quiet.check(); err != nil {
+		return err
+	}
+	if len(s.Quiet.Hours) == 0 {
+		s.Quiet = Quiet{}
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.st.Nodes[name] == nil {
+		return errors.New("no such machine")
+	}
+	h.st.Settings[name] = &s
+	h.schedule()
+	return h.save()
+}
+
+// closeClaims ends claims on machines that are closed, and has the others end
+// when quiet hours start.
+func (h *Hub) closeClaims(now time.Time) (changed bool) {
+	for _, c := range h.st.Claims {
+		n := h.st.Nodes[c.Node]
+		if c.State != ClaimActive || n == nil {
+			continue
+		}
+		if why := h.closed(n); why != "" {
+			c.State, c.Ended, c.Message, changed = ClaimExpired, now, c.Node+": "+why, true
+		} else if at := h.closesAt(c.Node); !at.IsZero() && at.Before(c.Expires) {
+			c.Expires, changed = at, true
+		}
+	}
+	return changed
+}

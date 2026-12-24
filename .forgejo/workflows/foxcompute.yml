@@ -1,0 +1,31 @@
+# Tests foxcompute/ in PRs. nix builds it as nix/packages/foxcompute: the hub on islandfox and
+# the agent on every host (modules/nixos/services/foxcompute.nix).
+name: foxcompute
+
+concurrency:
+  group: foxcompute-${{ github.ref }}
+  cancel-in-progress: true
+
+on:
+  pull_request:
+    paths:
+      - '.forgejo/workflows/foxcompute.yml'
+      - 'foxcompute/**'
+      - '!foxcompute/README.md'
+
+jobs:
+  foxcompute:
+    runs-on: nix
+    env:
+      NIX_CONFIG: access-tokens = github.com=${{ secrets.EXT_GITHUB_TOKEN }}
+    steps:
+      - name: Check out the repo
+        uses: https://data.forgejo.org/actions/checkout@v7
+      # The admin page is type-checked and bundled with the nix flake's tsc and esbuild, as the
+      # nix build does. First, as the Go code embeds the result
+      - name: Test
+        working-directory: foxcompute
+        run: nix shell --inputs-from ../nix 'nixpkgs#typescript' 'nixpkgs#esbuild' -c make test
+      - name: golangci-lint
+        working-directory: foxcompute
+        run: golangci-lint run

@@ -163,6 +163,7 @@ let
       [
         "foxcast"
         "foxcaves"
+        "foxcompute"
         "foxindex"
         "netcmdr"
         "nixieclock"

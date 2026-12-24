@@ -1,0 +1,3 @@
+/bin/
+# Built from web/ by esbuild
+/internal/hub/static/app.js

@@ -1,0 +1,42 @@
+:root {
+	color-scheme: light dark;
+	--bg: light-dark(#f6f5f3, #17181b);
+	--card: light-dark(#fff, #212327);
+	--line: light-dark(#dcd9d4, #36393f);
+	--dim: light-dark(#6a665f, #9b9ea5);
+	--accent: light-dark(#b8500c, #f08b45);
+	--bad: light-dark(#b3261e, #f2837b);
+	--good: light-dark(#2b7a3d, #74c686);
+}
+* { box-sizing: border-box; }
+body { margin: 0 auto; max-width: 76rem; padding: 1rem; background: var(--bg); font: 15px/1.45 system-ui, sans-serif; }
+header { display: flex; align-items: baseline; justify-content: space-between; }
+h1 { font-size: 1.3rem; margin: 0; }
+h2 { font-size: 1rem; margin: 1.8rem 0 .6rem; }
+h3 { font-size: 1rem; margin: 0; }
+p { margin: .3rem 0; }
+#user, .dim { color: var(--dim); }
+.small { font-size: .85rem; }
+#error { background: var(--bad); color: var(--bg); padding: .5rem .8rem; border-radius: 6px; }
+.grid { display: grid; gap: .8rem; grid-template-columns: repeat(auto-fill, minmax(22rem, 1fr)); }
+@media (max-width: 26rem) { .grid { grid-template-columns: 1fr; } }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: .8rem 1rem; overflow-wrap: anywhere; }
+.card.ask { border-color: var(--accent); border-width: 2px; }
+.card.off { opacity: .6; }
+.head { display: flex; justify-content: space-between; gap: .5rem; align-items: baseline; }
+.on { color: var(--good); }
+.warn { color: var(--bad); }
+.bar { display: grid; grid-template-columns: 4.5rem 1fr 9rem; gap: .6rem; align-items: center; margin: .3rem 0; font-size: .85rem; }
+.bar span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+meter { width: 100%; height: .8rem; }
+ul { margin: .5rem 0 0; padding: 0; list-style: none; }
+li { border-top: 1px solid var(--line); padding: .4rem 0; }
+.row { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: .6rem; align-items: center; }
+button, input { font: inherit; padding: .35rem .8rem; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: inherit; }
+button { cursor: pointer; }
+button.go { background: var(--accent); border-color: var(--accent); color: var(--card); font-weight: 600; }
+button:disabled { opacity: .5; cursor: default; }
+pre { background: var(--bg); padding: .6rem; border-radius: 6px; overflow-x: auto; user-select: all; }
+dialog { background: var(--card); color: inherit; border: 1px solid var(--line); border-radius: 8px; max-width: 32rem; }
+dialog::backdrop { background: rgb(0 0 0 / 50%); }
+.hours { border-top: 1px solid var(--line); padding-bottom: .6rem; margin-top: .6rem; }

@@ -1,0 +1,111 @@
+# foxcompute
+
+Which machines there are for Claude's agents to work on, who is using them, and an
+approval step for renting more.
+
+- `foxcompute-agent` runs on every host (and on rented servers) and reports hardware and
+  load every 15 seconds. It has no rights, and only makes outgoing requests.
+- `foxcompute-logins` runs as root on every host, and makes the logins for claims.
+- `foxcompute-hub` runs on islandfox at <https://compute.foxden.network>:
+  - `/` is the admin page, behind the Kanidm login (`superadmins`): approve servers, switch
+    machines on and off, set quiet hours, end claims, make tokens.
+  - `/mcp` is the MCP server for agents, with a token from the admin page.
+  - `/agent/` takes the machines' reports, and hands the agent to rented servers.
+
+The admin page and the rest are two listeners, so a token can never reach the API that
+approves things.
+
+## Connecting Claude
+
+Make a token on the admin page (one per computer is enough), and run the `claude mcp add`
+command it shows. The server's instructions tell Claude how to use it; there's nothing to
+add to a `CLAUDE.md`, unless you want it used without being asked.
+
+## Claims
+
+A claim reserves threads and memory on a machine, for up to 24 hours at a time. The hub
+picks the machine (fast, new and idle ones first, scaled by `priority`), or queues the
+claim for up to 12 hours. A claim that fits is not held up by an older one that doesn't.
+
+What agents may use of a host is in its `foxcompute.nix`: `reserve` is what they can't
+claim, `claimable = false` only lists the host. Memory that isn't free right now can't be
+claimed either, whatever the reserve is.
+
+## Logins
+
+On our own hosts, a claim comes with a login made for it: `ssh -p 2300+N foxcompute-N@host`.
+It takes the SSH keys that `sshUsers` have in Kanidm, and the `ssh_key` given with the claim.
+
+- The user is one of a pool (`foxDen.services.foxcompute-agent.logins`), with subordinate
+  UIDs for rootless containers. The home is empty, and on `/nix`, as `/` is in memory.
+- The SSH server is a unit of its own that runs as that user. All that is started over it
+  stays in the unit, which has the claim's threads and memory as limits.
+- The units are in `foxcompute.slice`, next to `system.slice` and `user.slice`, with
+  `CPUWeight=idle`: they only get CPU time nothing else wants. (`nice` can't do that, it only
+  counts within a cgroup.) They are also last for the disk, where it has an I/O scheduler,
+  and the first to be killed if memory runs out.
+- When the claim ends, by itself, on the admin page or for quiet hours, the unit is stopped,
+  which kills everything in it, and the home, `/tmp` and `/dev/shm` are deleted. The host
+  does that on time even if the hub can't be reached.
+
+The hub hands out the logins; the agent fetches them (`/agent/orders`) and writes them to a
+file, and `foxcompute-logins` checks and carries them out, and reports the new host key
+back the same way. Restarts and deploys don't touch running claims; a reboot kills what
+runs, but keeps the home.
+
+What it doesn't do:
+
+- Agents can still log in as you, if they have your SSH key. They are told not to.
+- Nix builds run in the Nix daemon: limited to the claim's threads, but neither to its memory
+  nor to idle CPU time.
+- Claims share the host's network. A GPU isn't kept from claims that didn't ask for one
+  where its device is open to all users.
+- Rented servers have no such logins. Agents are root there, and get a prefix for commands
+  (`foxcompute-run`) that does the same for limits and priority.
+
+`nix build ./nix#foxcompute.tests.logins -L` tests all of it in a VM (needs KVM, not in CI).
+
+## Switching machines off, and quiet hours
+
+Both are set per machine on the admin page, and kept by the hub:
+
+- **Disable** takes a machine away from agents, and ends the claims on it. **Enable** also
+  works for a host whose `foxcompute.nix` has `claimable = false`: that is only the default.
+- **Quiet hours** are for machines that someone sleeps next to: times during which agents
+  may not use it, on all or some weekdays, in the time zone of the browser they were set
+  in. Claims end before they start, and a claim that wouldn't be done by then waits until
+  they are over.
+
+Either way, what agents run there in their logins is killed.
+
+## Renting servers
+
+1. An agent searches the offers and asks for one, with a reason and a number of hours.
+2. A mail goes to `mailTo`, and the request shows up on the admin page with what it costs
+   at most.
+3. Approving it checks the price and the limits (`foxDen.services.foxcompute.limits`)
+   again, and rents it. The server gets Ubuntu, the SSH keys `sshUsers` have in Kanidm,
+   some build tools, and the agent.
+4. **When its time is up, the hub deletes the server with everything on it.** More time
+   needs approval again. The agent that asked for it, or a person, can end it before.
+
+The API tokens go into `nix/secrets/foxcompute.yaml` (in `nix/`: `sops secrets/foxcompute.yaml`).
+Hetzner's belongs to a project, so give it
+one of its own. A provider without a token can't be rented from; Vultr's offers can be
+searched without one, Hetzner's can't.
+
+The hub finds its servers by a label, so that a crash or a lost answer never rents one
+twice. A server with the label that belongs to no request is shown on the admin page,
+but never deleted. Servers without the label are never touched.
+
+Hetzner's prices include VAT and the IPv4 address, Vultr's are without tax.
+
+## Development
+
+```sh
+nix shell --inputs-from ../nix nixpkgs#typescript nixpkgs#esbuild
+make test
+make run    # admin page on http://127.0.0.1:8180, MCP on :8181, with an agent on this machine
+```
+
+The hub keeps its state in one JSON file, `/var/lib/foxcompute/state.json`.

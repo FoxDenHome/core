@@ -1,0 +1,420 @@
+// The admin page: approves servers, shows the machines, and hands out tokens.
+// Agents write much of what it shows, so text only ever goes in as text.
+
+interface Room {
+	threads: number;
+	memory_gb: number;
+	gpus: number;
+}
+interface Want {
+	threads: number;
+	memory_gb: number;
+	gpu?: boolean;
+	exclusive?: boolean;
+	node?: string;
+}
+interface Claim {
+	id: string;
+	token: string;
+	agent: string;
+	purpose: string;
+	want: Want;
+	expires: string;
+}
+interface Hours {
+	from: string;
+	to: string;
+	days?: number[];
+}
+interface Quiet {
+	zone?: string;
+	hours?: Hours[];
+}
+interface Machine {
+	name: string;
+	online: boolean;
+	last_seen: string;
+	description?: string;
+	claimable: boolean;
+	closed?: string;
+	closes_at?: string;
+	quiet_hours?: Quiet;
+	free: Room;
+	cpu: { model: string; generation?: string; year?: number; cores: number; threads: number; sockets: number };
+	memory: { total_gb: number; available_gb: number; type?: string; speed_mts?: number };
+	gpus?: { name: string; vram_gb?: number; busy_percent?: number }[];
+	disks?: { path: string; fs: string; free_gb: number; total_gb: number }[];
+	system: { os: string; on_battery?: boolean };
+	load: { cpu_percent: number };
+	top_units?: { name: string; cores_used: number; memory_gb: number }[];
+	claims?: Claim[];
+}
+interface Offer {
+	provider: string;
+	plan: string;
+	kind: string;
+	location: string;
+	arch: string;
+	threads: number;
+	dedicated: boolean;
+	cpu?: string;
+	gpu?: string;
+	memory_gb: number;
+	disk_gb: number;
+	price_hourly: number;
+	currency: string;
+}
+interface Rental {
+	id: string;
+	token: string;
+	agent: string;
+	reason: string;
+	name: string;
+	offer: Offer;
+	hours: number;
+	max_cost: number;
+	state: string;
+	created: string;
+	decided_by?: string;
+	message?: string;
+	ipv4?: string;
+	expires?: string;
+	extend_hours?: number;
+	extend_reason?: string;
+}
+interface State {
+	user: string;
+	url: string;
+	nodes: Machine[];
+	queue: Claim[];
+	notes: { id: string; token: string; agent: string; text: string; created: string }[];
+	servers: Rental[];
+	history: Rental[];
+	tokens: { name: string; created_by: string; created: string; last_used?: string }[];
+	orphans: { provider: string; server_id: string; request: string; ipv4: string }[];
+	can_rent: string[];
+}
+
+type Child = Node | string | null;
+
+function el(tag: string, cls: string, ...children: Child[]): HTMLElement {
+	const e = document.createElement(tag);
+	if (cls !== "") e.className = cls;
+	for (const c of children) if (c !== null) e.append(c);
+	return e;
+}
+
+function byId(id: string): HTMLElement {
+	const e = document.getElementById(id);
+	if (e === null) throw new Error(`no #${id}`);
+	return e;
+}
+
+function show(id: string, title: string, ...children: Child[]): void {
+	byId(id).replaceChildren(...(children.length > 0 ? [el("h2", "", title), ...children.filter((c) => c !== null)] : []));
+}
+
+function fail(err: unknown): void {
+	const box = byId("error");
+	box.textContent = err instanceof Error ? err.message : String(err);
+	box.hidden = false;
+}
+
+async function call(path: string, body?: object): Promise<unknown> {
+	const r = await fetch(`/api/${path}`, {
+		redirect: "error", // to the login
+		...(body === undefined ? {} : { method: "POST", body: JSON.stringify(body) }),
+	}).catch(() => {
+		throw new Error("Can't reach the hub. Reload the page if you've been logged out.");
+	});
+	if (!r.ok) throw new Error((await r.text()).trim() || r.statusText);
+	return r.json();
+}
+
+function button(label: string, cls: string, act: () => Promise<unknown>, confirmText = ""): HTMLElement {
+	const b = document.createElement("button");
+	b.textContent = label;
+	b.className = cls;
+	b.addEventListener("click", () => {
+		if (confirmText !== "" && !confirm(confirmText)) return;
+		b.disabled = true;
+		byId("error").hidden = true;
+		act()
+			.catch(fail)
+			.finally(() => {
+				b.disabled = false;
+				void refresh();
+			});
+	});
+	return b;
+}
+
+function when(t: string): string {
+	return new Date(t).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+}
+
+function money(v: number, currency: string, digits = 2): string {
+	return `${v.toFixed(digits)} ${currency}`;
+}
+
+function describe(o: Offer): string {
+	const parts = [
+		`${o.provider} ${o.plan} in ${o.location}`,
+		`${o.threads} ${o.dedicated ? "dedicated" : "shared"} threads (${o.arch}${o.cpu === undefined ? "" : `, ${o.cpu}`})`,
+		`${o.memory_gb} GB RAM`,
+		`${o.disk_gb} GB disk`,
+	];
+	if (o.gpu !== undefined) parts.push(o.gpu);
+	return parts.join(" · ");
+}
+
+function approvals(s: State): void {
+	const cards: Child[] = [];
+	for (const r of s.servers) {
+		if (r.state === "pending") {
+			cards.push(
+				el("div", "card ask",
+					el("div", "head", el("h3", "", r.name), el("strong", "", `up to ${money(r.max_cost, r.offer.currency)}`)),
+					el("p", "", describe(r.offer)),
+					el("p", "", `${money(r.offer.price_hourly, r.offer.currency, 4)} an hour for ${r.hours} h, then it is deleted.`),
+					el("p", "", `“${r.reason}”`),
+					el("p", "dim small", `${r.agent} (${r.token}), ${when(r.created)}`),
+					el("div", "row",
+						button(`Rent for up to ${money(r.max_cost, r.offer.currency)}`, "go", () => call(`servers/${r.id}/approve`, { max_cost: r.max_cost })),
+						button("Reject", "", () => {
+							const reason = prompt("Why? The agent gets to read it.");
+							return reason === null ? Promise.resolve() : call(`servers/${r.id}/reject`, { reason });
+						}))));
+		} else if (r.extend_hours !== undefined) {
+			const hours = r.extend_hours;
+			cards.push(
+				el("div", "card ask",
+					el("div", "head", el("h3", "", `${r.name}: ${hours} more hours`), el("strong", "", `up to ${money(hours * r.offer.price_hourly, r.offer.currency)}`)),
+					el("p", "", `“${r.extend_reason ?? ""}”`),
+					el("p", "dim small", `${r.agent} (${r.token}); it ends ${when(r.expires ?? "")} now`),
+					el("div", "row",
+						button("Extend", "go", () => call(`servers/${r.id}/extend`, { hours })),
+						button("Refuse", "", () => call(`servers/${r.id}/refuse-extension`, { hours })))));
+		}
+	}
+	show("approvals", "Waiting for you", ...(cards.length > 0 ? [el("div", "grid", ...cards)] : []));
+	document.title = cards.length > 0 ? `(${cards.length}) foxcompute` : "foxcompute";
+}
+
+function bar(label: string, used: number, total: number, text: string): HTMLElement {
+	const m = document.createElement("meter");
+	m.max = total;
+	m.value = used;
+	m.high = total * 0.9;
+	m.setAttribute("aria-label", `${label}: ${text}`);
+	return el("div", "bar", el("span", "dim", label), m, el("span", "", text));
+}
+
+function claimText(c: Claim): string {
+	const w = c.want;
+	return `${w.threads} threads, ${w.memory_gb} GB${w.gpu === true ? ", GPU" : ""}${w.exclusive === true ? ", exclusive" : ""}`;
+}
+
+function claimItem(c: Claim, until: string): HTMLElement {
+	return el("li", "",
+		el("div", "head", el("strong", "", c.agent), button("End", "small", () => call(`claims/${c.id}/release`, {}), `End the claim of ${c.agent}? This kills what it runs and deletes its files.`)),
+		el("div", "small", c.purpose),
+		el("div", "dim small", `${claimText(c)} · ${until} ${when(c.expires)} · ${c.token}`));
+}
+
+const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+function quietText(q: Quiet): string {
+	return (q.hours ?? []).map((h) => `${h.from} to ${h.to}${h.days === undefined ? "" : ` (${h.days.map((d) => weekdays[d] ?? "?").join(", ")})`}`).join("; ");
+}
+
+function save(m: Machine, enabled: boolean, quiet: Quiet): Promise<unknown> {
+	return call(`nodes/${encodeURIComponent(m.name)}/settings`, { enabled, quiet });
+}
+
+// A dialog, as the page behind it is drawn anew every few seconds
+function editQuiet(m: Machine): Promise<void> {
+	const dialog = byId("quiet");
+	if (!(dialog instanceof HTMLDialogElement)) throw new Error("#quiet is no dialog");
+	const zone = m.quiet_hours?.zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+	const rows = el("div", "");
+	const read: (() => Hours | null)[] = [];
+	const add = (h: Hours): void => {
+		const time = (value: string, label: string): HTMLInputElement => {
+			const i = document.createElement("input");
+			i.type = "time";
+			i.value = value;
+			i.setAttribute("aria-label", label);
+			return i;
+		};
+		const from = time(h.from, "From");
+		const to = time(h.to, "To");
+		const boxes = weekdays.map((_, d) => {
+			const i = document.createElement("input");
+			i.type = "checkbox";
+			i.checked = h.days === undefined || h.days.includes(d);
+			return i;
+		});
+		const remove = document.createElement("button");
+		remove.textContent = "Remove";
+		const row = el("div", "hours",
+			el("div", "row", from, "to", to, remove),
+			el("div", "row small", ...weekdays.map((name, d) => el("label", "", boxes[d] ?? null, ` ${name}`))));
+		remove.addEventListener("click", () => {
+			row.remove();
+		});
+		rows.append(row);
+		read.push(() => {
+			if (!row.isConnected) return null;
+			const days = weekdays.map((_, d) => d).filter((d) => boxes[d]?.checked === true);
+			if (days.length === 0) throw new Error("Pick at least one day, or remove the hours.");
+			return days.length === 7 ? { from: from.value, to: to.value } : { from: from.value, to: to.value, days };
+		});
+	};
+	const old = m.quiet_hours?.hours ?? [];
+	for (const h of old.length > 0 ? old : [{ from: "22:00", to: "08:00" }]) add(h);
+	const problem = el("p", "warn", "");
+	const more = document.createElement("button");
+	more.textContent = "Add more hours";
+	more.addEventListener("click", () => {
+		add({ from: "22:00", to: "08:00" });
+	});
+	const ok = document.createElement("button");
+	ok.textContent = "Save";
+	ok.className = "go";
+	ok.addEventListener("click", () => {
+		const act = async (): Promise<void> => {
+			const hours = read.map((f) => f()).filter((h) => h !== null);
+			await save(m, m.claimable, { zone, hours });
+			dialog.close();
+			await refresh();
+		};
+		act().catch((err: unknown) => {
+			problem.textContent = err instanceof Error ? err.message : String(err);
+		});
+	});
+	const cancel = document.createElement("button");
+	cancel.textContent = "Cancel";
+	cancel.addEventListener("click", () => {
+		dialog.close();
+	});
+	dialog.replaceChildren(
+		el("h3", "", `Quiet hours of ${m.name}`),
+		el("p", "small dim", `Agents may not use it then, and have to be done before. Days are those the hours start on. Times are in ${zone}.`),
+		rows, problem, el("div", "row", ok, more, cancel));
+	dialog.showModal();
+	return Promise.resolve();
+}
+
+function machine(m: Machine): HTMLElement {
+	const c = m.cpu;
+	const claims = m.claims ?? [];
+	const claimedThreads = claims.reduce((n, x) => n + x.want.threads, 0);
+	const mem = m.memory;
+	const kind = [mem.type, mem.speed_mts === undefined ? undefined : `${mem.speed_mts}`].filter((x) => x !== undefined).join("-");
+	const status = !m.online
+		? el("span", "warn", `last seen ${m.last_seen}`)
+		: m.system.on_battery === true
+			? el("span", "warn", "on battery")
+			: m.claimable && m.closed !== undefined
+				? el("span", "warn", "quiet hours")
+			: el("span", m.claimable ? "on" : "dim", m.claimable ? `${m.free.threads} threads, ${Math.floor(m.free.memory_gb)} GB free` : "disabled");
+	const quiet = m.quiet_hours ?? {};
+	const closing = m.closes_at === undefined ? "" : `, next ${when(m.closes_at)}`;
+	return el("div", m.online ? "card" : "card off",
+		el("div", "head", el("h3", "", m.name), el("span", "small", status)),
+		m.description === undefined ? null : el("p", "small dim", m.description),
+		el("p", "small", `${c.sockets > 1 ? `${c.sockets}× ` : ""}${c.model}, ${c.cores} cores, ${c.threads} threads`,
+			c.generation === undefined ? null : ` · ${c.generation}, ${c.year ?? ""}`),
+		...(m.gpus ?? []).map((g) => el("p", "small", `${g.name}${g.vram_gb === undefined ? "" : `, ${g.vram_gb} GB`}${g.busy_percent === undefined ? "" : `, ${g.busy_percent}% busy`}`)),
+		bar("CPU", m.load.cpu_percent, 100, `${m.load.cpu_percent}% busy`),
+		bar("Claimed", claimedThreads, c.threads, `${claimedThreads} of ${c.threads} threads`),
+		bar("Memory", mem.total_gb - mem.available_gb, mem.total_gb, `${(mem.total_gb - mem.available_gb).toFixed(0)} of ${mem.total_gb.toFixed(0)} GB`),
+		el("p", "small dim", [kind, ...(m.disks ?? []).filter((d) => d.fs !== "tmpfs").map((d) => `${d.path}: ${d.free_gb.toFixed(0)} GB free`), m.system.os].filter((x) => x !== "").join(" · ")),
+		(m.top_units ?? []).length === 0 ? null : el("p", "small dim", `Busiest: ${(m.top_units ?? []).slice(0, 3).map((u) => `${u.name} (${u.cores_used} cores, ${u.memory_gb} GB)`).join(", ")}`),
+		(quiet.hours ?? []).length === 0 ? null : el("p", "small", `Quiet ${quietText(quiet)}${closing}`),
+		claims.length === 0 ? null : el("ul", "", ...claims.map((x) => claimItem(x, "until"))),
+		el("div", "row",
+			button(m.claimable ? "Disable" : "Enable", "small", () => save(m, !m.claimable, quiet),
+				m.claimable && claims.length > 0 ? `Disable ${m.name}? This ends ${claims.length} claim(s) on it, kills what they run and deletes their files.` : ""),
+			button("Quiet hours", "small", () => editQuiet(m))));
+}
+
+function servers(s: State): void {
+	const cards: Child[] = s.servers.filter((r) => r.state !== "pending").map((r) =>
+		el("div", "card",
+			el("div", "head", el("h3", "", r.name), el("span", "", r.state)),
+			el("p", "small", describe(r.offer)),
+			el("p", "small", `${r.ipv4 === undefined ? "" : `root@${r.ipv4} · `}deleted ${when(r.expires ?? "")} · up to ${money(r.max_cost, r.offer.currency)}`),
+			el("p", "small", `“${r.reason}”`),
+			el("p", "small dim", `${r.agent} (${r.token}), approved by ${r.decided_by ?? "?"}`),
+			r.state === "deleting" ? null : el("div", "row", button("Delete now", "", () => call(`servers/${r.id}/end`, {}), `Delete ${r.name} and everything on it?`))));
+	for (const o of s.orphans) {
+		cards.push(el("div", "card ask",
+			el("h3", "warn", `Unknown server at ${o.provider}`),
+			el("p", "small", `${o.server_id} (${o.ipv4}) has foxcompute's label, but belongs to no request (${o.request}). It costs money: delete it in ${o.provider}'s console if nobody needs it.`)));
+	}
+	const none = s.can_rent.length === 0 ? "No provider has an API token yet, so nothing can be rented." : `None. Agents can ask for servers at ${s.can_rent.join(" and ")}.`;
+	show("servers", "Rented servers", cards.length > 0 ? el("div", "grid", ...cards) : el("p", "dim", none));
+}
+
+// The token that was just made, which is shown only this once
+let fresh: { name: string; token: string } | null = null;
+
+function tokens(s: State): void {
+	if (byId("tokens").contains(document.activeElement) && document.activeElement instanceof HTMLInputElement) return;
+	const name = document.createElement("input");
+	name.placeholder = "Name, such as fennec";
+	name.setAttribute("aria-label", "Name of the new token");
+	name.maxLength = 64;
+	show("tokens", "Agents' tokens",
+		el("p", "dim small", "They let agents look, claim, and ask for servers. They can't approve anything."),
+		fresh === null ? null : el("div", "card ask",
+			el("p", "", `Run this where ${fresh.name} is for. The token isn't shown again.`),
+			el("pre", "", `claude mcp add --scope user --transport http foxcompute ${s.url}/mcp --header "Authorization: Bearer ${fresh.token}"`),
+			button("Done", "", () => {
+				fresh = null;
+				return Promise.resolve();
+			})),
+		el("ul", "", ...s.tokens.map((t) =>
+			el("li", "head",
+				el("span", "", el("strong", "", t.name), el("span", "dim small", ` by ${t.created_by}, ${when(t.created)}; ${t.last_used === undefined ? "never used" : `last used ${when(t.last_used)}`}`)),
+				button("Revoke", "small", () => call("tokens/delete", { name: t.name }), `Revoke ${t.name}?`)))),
+		el("div", "row", name, button("Make a token", "", async () => {
+			const wanted = name.value.trim();
+			const r = await call("tokens", { name: wanted });
+			if (typeof r === "object" && r !== null && "token" in r && typeof r.token === "string") fresh = { name: wanted, token: r.token };
+		})));
+}
+
+function render(s: State): void {
+	byId("user").textContent = s.user;
+	approvals(s);
+	show("machines", "Machines", s.nodes.length > 0 ? el("div", "grid", ...s.nodes.map(machine)) : el("p", "dim", "No machine has reported yet."));
+	servers(s);
+	show("queue", "Queue", ...(s.queue.length > 0 ? [el("ul", "", ...s.queue.map((c) => claimItem(c, "waits until")))] : []));
+	show("notes", "Notes", ...(s.notes.length > 0 ? [el("ul", "", ...s.notes.map((n) =>
+		el("li", "", el("div", "head", el("strong", "", n.agent), button("Delete", "small", () => call(`notes/${n.id}/delete`, {}))),
+			el("div", "", n.text), el("div", "dim small", `${n.token}, ${when(n.created)}`))))] : []));
+	tokens(s);
+	show("history", "Earlier requests", ...(s.history.length > 0 ? [el("ul", "", ...s.history.map((r) =>
+		el("li", "", el("strong", "", r.name), ` ${r.state}${r.message === undefined ? "" : `: ${r.message}`}`,
+			el("div", "dim small", `${describe(r.offer)} · ${r.agent} · ${when(r.created)}${r.decided_by === undefined ? "" : ` · decided by ${r.decided_by}`}`))))] : []));
+}
+
+function isState(v: unknown): v is State {
+	return typeof v === "object" && v !== null && "nodes" in v && Array.isArray(v.nodes) && "servers" in v && Array.isArray(v.servers);
+}
+
+async function refresh(): Promise<void> {
+	const s = await call("state");
+	if (!isState(s)) throw new Error("The hub sent something else than its state.");
+	render(s);
+}
+
+async function loop(): Promise<void> {
+	if (!document.hidden) await refresh().catch(fail);
+	setTimeout(() => void loop(), 5000);
+}
+
+void loop();

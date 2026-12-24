@@ -16,6 +16,20 @@ creation_rules:
         - *device_icefox
         - *device_fennec
         - *device_capefox
+  - path_regex: '^secrets/foxcompute-agent\.'
+    key_groups:
+      - age:
+        - *admin_doridian_keepassxc
+        - *device_bengalfox
+        - *device_islandfox
+        - *device_icefox
+        - *device_fennec
+        - *device_capefox
+  - path_regex: '^secrets/foxcompute\.'
+    key_groups:
+      - age:
+        - *admin_doridian_keepassxc
+        - *device_islandfox
   - path_regex: '^secrets/bengalfox\.'
     key_groups:
       - age:

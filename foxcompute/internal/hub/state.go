@@ -1,0 +1,397 @@
+// Package hub knows the machines, hands out claims on them, and rents more
+// after a person has said yes.
+package hub
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/FoxDenHome/core/foxcompute/internal/market"
+	"github.com/FoxDenHome/core/foxcompute/internal/report"
+)
+
+// Node is a machine that reports.
+type Node struct {
+	Report report.Report `json:"report"`
+	Seen   time.Time     `json:"seen"`
+	// Rental is the ID of the request the machine was rented for, "" for our own.
+	Rental string `json:"rental,omitempty"`
+}
+
+type ClaimState string
+
+const (
+	ClaimQueued   ClaimState = "queued"
+	ClaimActive   ClaimState = "active"
+	ClaimReleased ClaimState = "released"
+	ClaimExpired  ClaimState = "expired"
+)
+
+// Want is what a claim asks for.
+type Want struct {
+	Node      string   `json:"node,omitempty" jsonschema:"only this machine; leave out to let the hub pick the best one"`
+	Threads   int      `json:"threads" jsonschema:"CPU threads you will keep busy"`
+	MemoryGB  float64  `json:"memory_gb" jsonschema:"peak memory of your work in GB"`
+	DiskGB    float64  `json:"disk_gb,omitempty" jsonschema:"free disk space needed on one filesystem"`
+	GPU       bool     `json:"gpu,omitempty" jsonschema:"you need a GPU; a GPU goes to one claim at a time"`
+	VRAMGB    float64  `json:"vram_gb,omitempty" jsonschema:"least VRAM of the GPU"`
+	Arch      string   `json:"arch,omitempty" jsonschema:"x86_64 or aarch64"`
+	Level     int      `json:"min_x86_64_level,omitempty" jsonschema:"least x86-64 level: 3 needs AVX2, 4 needs AVX-512"`
+	Features  []string `json:"features,omitempty" jsonschema:"CPU features needed, as list_compute spells them, such as avx512f, sha_ni or amx_tile"`
+	KVM       bool     `json:"kvm,omitempty" jsonschema:"you need to run VMs"`
+	Tools     []string `json:"tools,omitempty" jsonschema:"tools the machine must have, as list_compute names them, such as nix or podman"`
+	Exclusive bool     `json:"exclusive,omitempty" jsonschema:"no other claims on the machine meanwhile, for benchmarks"`
+}
+
+type Claim struct {
+	ID      string     `json:"id"`
+	Token   string     `json:"token" jsonschema:"the access token it was made with"`
+	Agent   string     `json:"agent"`
+	Purpose string     `json:"purpose"`
+	Want    Want       `json:"want"`
+	State   ClaimState `json:"state"`
+	Node    string     `json:"node,omitempty"`
+	Minutes int        `json:"minutes"`
+	Created time.Time  `json:"created"`
+	// Expires is the end of the claim, or of the wait in the queue.
+	Expires time.Time `json:"expires"`
+	Ended   time.Time `json:"ended,omitzero"`
+	Message string    `json:"message,omitempty" jsonschema:"why it ended early"`
+	// Slot is the login of the machine it has, from 1; 0 if the machine makes none
+	Slot   int    `json:"slot,omitempty"`
+	SSHKey string `json:"ssh_key,omitempty"`
+}
+
+type Note struct {
+	ID      string    `json:"id"`
+	Token   string    `json:"token"`
+	Agent   string    `json:"agent"`
+	Text    string    `json:"text"`
+	Created time.Time `json:"created"`
+	Expires time.Time `json:"expires"`
+}
+
+type RentalState string
+
+const (
+	RentalPending  RentalState = "pending"  // waits for a person
+	RentalRejected RentalState = "rejected" // by a person
+	RentalCanceled RentalState = "canceled" // by the agent, before approval
+	RentalCreating RentalState = "creating" // approved
+	RentalRunning  RentalState = "running"
+	RentalDeleting RentalState = "deleting"
+	RentalDeleted  RentalState = "deleted"
+	RentalFailed   RentalState = "failed" // nothing was rented
+)
+
+// Rental is a request for a server, and then that server.
+type Rental struct {
+	ID      string       `json:"id"`
+	Token   string       `json:"token"`
+	Agent   string       `json:"agent"`
+	Reason  string       `json:"reason"`
+	Name    string       `json:"name"`
+	Offer   market.Offer `json:"offer"`
+	Hours   int          `json:"hours"`
+	MaxCost float64      `json:"max_cost" jsonschema:"price for all hours, in the offer's currency"`
+	State   RentalState  `json:"state"`
+	Created time.Time    `json:"created"`
+
+	DecidedBy string    `json:"decided_by,omitempty"`
+	Decided   time.Time `json:"decided,omitzero"`
+	Message   string    `json:"message,omitempty" jsonschema:"why it was rejected, failed or deleted"`
+
+	ServerID string `json:"server_id,omitempty"`
+	IPv4     string `json:"ipv4,omitempty"`
+	// Expires is when the hub deletes the server.
+	Expires time.Time `json:"expires,omitzero"`
+	// An extension that waits for a person.
+	ExtendHours  int    `json:"extend_hours,omitempty"`
+	ExtendReason string `json:"extend_reason,omitempty"`
+}
+
+func (r *Rental) active() bool {
+	return r.State == RentalCreating || r.State == RentalRunning || r.State == RentalDeleting
+}
+
+// Token lets agents use the MCP server. It can't approve anything.
+type Token struct {
+	Name      string    `json:"name"`
+	Hash      string    `json:"hash"`
+	CreatedBy string    `json:"created_by"`
+	Created   time.Time `json:"created"`
+	LastUsed  time.Time `json:"last_used,omitzero"`
+}
+
+type state struct {
+	Nodes   map[string]*Node  `json:"nodes"`
+	Claims  []*Claim          `json:"claims"`
+	Notes   []*Note           `json:"notes"`
+	Rentals []*Rental         `json:"rentals"`
+	Tokens  map[string]*Token `json:"tokens"`
+	// Hashes of the tokens rented servers report with, by rental
+	NodeTokens map[string]string `json:"node_tokens"`
+	// By machine
+	Settings map[string]*Settings `json:"settings"`
+	// Keys are SSHKeys' as of the last time it worked
+	Keys []string `json:"keys"`
+}
+
+type Limits struct {
+	Servers   int     `json:"servers"`       // rented at the same time
+	Hourly    float64 `json:"hourly_price"`  // of one server
+	Hours     int     `json:"hours"`         // per request
+	TotalCost float64 `json:"request_price"` // of one request
+}
+
+type Config struct {
+	StateFile  string
+	PublicURL  string
+	AgentToken string // of our own machines
+	Limits     Limits
+	Market     *market.Market
+	// SSHKeys returns the public keys that can log in to rented servers and claims.
+	SSHKeys func() ([]string, error)
+	// Notify tells the people who approve.
+	Notify func(subject, body string)
+	Now    func() time.Time // for tests
+}
+
+type Hub struct {
+	cfg Config
+
+	mu      sync.Mutex
+	st      state
+	changed chan struct{} // closed on every change
+	orphans []Orphan
+	// One pass of the rental worker at a time; it guards missing, which counts
+	// the looks in a row that didn't find a server
+	work    sync.Mutex
+	missing map[string]int
+}
+
+func New(cfg Config) (*Hub, error) {
+	if cfg.Now == nil {
+		cfg.Now = time.Now
+	}
+	h := &Hub{cfg: cfg, changed: make(chan struct{}), missing: map[string]int{}}
+	b, err := os.ReadFile(cfg.StateFile)
+	if err == nil {
+		err = json.Unmarshal(b, &h.st)
+	} else if errors.Is(err, os.ErrNotExist) {
+		err = nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("reading the state: %w", err)
+	}
+	if h.st.Nodes == nil {
+		h.st.Nodes = map[string]*Node{}
+	}
+	if h.st.Tokens == nil {
+		h.st.Tokens = map[string]*Token{}
+	}
+	if h.st.NodeTokens == nil {
+		h.st.NodeTokens = map[string]string{}
+	}
+	if h.st.Settings == nil {
+		h.st.Settings = map[string]*Settings{}
+	}
+	return h, nil
+}
+
+// save writes the state and wakes everyone who waits for a change. h.mu is held.
+func (h *Hub) save() error {
+	close(h.changed)
+	h.changed = make(chan struct{})
+	b, err := json.Marshal(h.st)
+	if err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(filepath.Dir(h.cfg.StateFile), ".state-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name()) //nolint:errcheck // gone after the rename
+	_, err = f.Write(b)
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), h.cfg.StateFile)
+}
+
+func (h *Hub) saveOrLog() {
+	if err := h.save(); err != nil {
+		slog.Error("saving the state", "err", err)
+	}
+}
+
+// Save is for the regular save that keeps what machines reported last.
+func (h *Hub) Save() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.saveOrLog()
+}
+
+func newID(prefix string) string {
+	return prefix + "-" + strings.ToLower(rand.Text()[:8])
+}
+
+func newSecret() (secret, hash string) {
+	secret = "fxc_" + rand.Text()
+	return secret, hashOf(secret)
+}
+
+func hashOf(secret string) string {
+	sum := sha256.Sum256([]byte(secret))
+	return hex.EncodeToString(sum[:])
+}
+
+// CreateToken returns the secret, which isn't kept.
+func (h *Hub) CreateToken(name, by string) (string, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	name = strings.TrimSpace(name)
+	if name == "" || len(name) > 64 {
+		return "", errors.New("a token needs a name of up to 64 characters")
+	}
+	if h.st.Tokens[name] != nil {
+		return "", errors.New("there already is a token of that name")
+	}
+	secret, hash := newSecret()
+	h.st.Tokens[name] = &Token{Name: name, Hash: hash, CreatedBy: by, Created: h.cfg.Now().UTC()}
+	return secret, h.save()
+}
+
+func (h *Hub) DeleteToken(name string) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.st.Tokens[name] == nil {
+		return errors.New("no such token")
+	}
+	delete(h.st.Tokens, name)
+	return h.save()
+}
+
+// CheckToken returns the name of an agents' token.
+func (h *Hub) CheckToken(secret string) (string, bool) {
+	hash := hashOf(secret)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, t := range h.st.Tokens {
+		if t.Hash == hash {
+			t.LastUsed = h.cfg.Now().UTC()
+			return t.Name, true
+		}
+	}
+	return "", false
+}
+
+var errAuth = errors.New("invalid token")
+
+// Report takes in a machine's report. Rented servers have a token of their own,
+// which only lets them report as themselves.
+func (h *Hub) Report(secret string, r report.Report) error {
+	hash := hashOf(secret)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	now := h.cfg.Now().UTC()
+	n := &Node{Report: r, Seen: now}
+	if h.cfg.AgentToken == "" || hash != hashOf(h.cfg.AgentToken) {
+		for id, want := range h.st.NodeTokens {
+			if want == hash {
+				n.Rental = id
+			}
+		}
+		rental := h.rental(n.Rental)
+		if rental == nil || !rental.active() {
+			return errAuth
+		}
+		n.Report.Hostname = rental.Name
+		n.Report.Meta = report.Meta{
+			Description: "rented for: " + rental.Reason,
+			SSH:         "root@" + rental.IPv4,
+			Tags:        []string{"rented", rental.Offer.Provider},
+			Claimable:   rental.State == RentalRunning && rental.IPv4 != "",
+			Priority:    1,
+		}
+	} else if old := h.st.Nodes[r.Hostname]; old != nil && old.Rental != "" {
+		return errors.New("a rented server has that name")
+	}
+	if n.Report.Hostname == "" {
+		return errors.New("no hostname")
+	}
+	if n.Report.Meta.Priority <= 0 {
+		n.Report.Meta.Priority = 1
+	}
+	old := h.st.Nodes[n.Report.Hostname]
+	h.st.Nodes[n.Report.Hostname] = n
+	if h.schedule() || old == nil || old.Report.Meta.Claimable != n.Report.Meta.Claimable ||
+		!slices.Equal(old.Report.Logins, n.Report.Logins) {
+		h.saveOrLog()
+	}
+	return nil
+}
+
+const offlineAfter = time.Minute
+
+func (h *Hub) online(n *Node) bool { return h.cfg.Now().Sub(n.Seen) < offlineAfter }
+
+func (h *Hub) rental(id string) *Rental {
+	i := slices.IndexFunc(h.st.Rentals, func(r *Rental) bool { return r.ID == id })
+	if i < 0 {
+		return nil
+	}
+	return h.st.Rentals[i]
+}
+
+// PostNote leaves a note for other agents.
+func (h *Hub) PostNote(token, agent, text string, hours int) (Note, error) {
+	text = strings.TrimSpace(text)
+	if text == "" || len(text) > 2000 {
+		return Note{}, errors.New("a note needs between 1 and 2000 characters")
+	}
+	if hours <= 0 {
+		hours = 24
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.st.Notes) >= 200 {
+		return Note{}, errors.New("there are 200 notes already")
+	}
+	now := h.cfg.Now().UTC()
+	n := &Note{
+		ID: newID("n"), Token: token, Agent: short(agent), Text: text,
+		Created: now, Expires: now.Add(time.Duration(min(hours, 14*24)) * time.Hour),
+	}
+	h.st.Notes = append(h.st.Notes, n)
+	return *n, h.save()
+}
+
+func (h *Hub) DeleteNote(id string) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.st.Notes = slices.DeleteFunc(h.st.Notes, func(n *Note) bool { return n.ID == id })
+	return h.save()
+}
+
+func short(s string) string {
+	s = strings.TrimSpace(s)
+	return strings.ToValidUTF8(s[:min(len(s), 300)], "")
+}

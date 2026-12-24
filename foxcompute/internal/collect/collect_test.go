@@ -1,0 +1,86 @@
+package collect
+
+import (
+	"context"
+	"strings"
+	"testing"
+)
+
+const epyc = `processor	: 0
+vendor_id	: AuthenticAMD
+cpu family	: 25
+model		: 1
+model name	: AMD EPYC-Milan   Processor
+stepping	: 1
+physical id	: 0
+core id		: 0
+flags		: fpu aes avx avx2 hypervisor cx16 lahf_lm popcnt sse4_1 sse4_2 ssse3 bmi1 bmi2 f16c fma abm movbe xsave
+
+processor	: 1
+physical id	: 0
+core id		: 0
+flags		: fpu
+
+processor	: 2
+physical id	: 0
+core id		: 1
+`
+
+func TestParseCPUInfo(t *testing.T) {
+	c := parseCPUInfo(epyc)
+	if c.Threads != 3 || c.Cores != 2 || c.Sockets != 1 || c.Level != 3 {
+		t.Errorf("topology: %+v", c)
+	}
+	if c.Model != "AMD EPYC-Milan Processor" || c.Generation != "Zen 3 (Milan)" {
+		t.Errorf("names: %+v", c)
+	}
+}
+
+func TestParseCPUInfoARM(t *testing.T) {
+	c := parseCPUInfo("processor\t: 0\nFeatures\t: asimd atomics\nCPU implementer\t: 0x41\nCPU part\t: 0xd0c\n\nprocessor\t: 1\n")
+	if c.Generation != "Neoverse N1" || c.Cores != 2 {
+		t.Errorf("%+v", c)
+	}
+}
+
+func module(size, kind byte, speed uint16) []byte {
+	s := make([]byte, 0x28)
+	s[0], s[1], s[0x0c], s[0x12] = 17, byte(len(s)), size, kind
+	s[0x20], s[0x21] = byte(speed), byte(speed>>8)
+	return append(s, 'A', 0, 0)
+}
+
+func TestParseDMI(t *testing.T) {
+	var table []byte
+	table = append(table, 1, 4, 0, 0, 0, 0) // another type, without strings
+	table = append(table, module(1, 0x22, 5600)...)
+	table = append(table, module(0, 0x02, 0)...) // empty slot
+	table = append(table, module(1, 0x22, 4800)...)
+	kind, speed, n := parseDMI(table)
+	if kind != "DDR5" || speed != 4800 || n != 2 {
+		t.Errorf("%s %d %d", kind, speed, n)
+	}
+	for i := range table { // cut off anywhere, it must not panic
+		parseDMI(table[:i])
+	}
+}
+
+func TestParseNvidia(t *testing.T) {
+	g := parseNvidia("Tesla P4, 7680, 1024, 12\nbroken\n")
+	if len(g) != 1 || g[0].VRAMGB != 7.5 || *g[0].BusyPercent != 12 {
+		t.Errorf("%+v", g)
+	}
+}
+
+// This machine, whatever it is.
+func TestCollect(t *testing.T) {
+	c := New(Options{Disks: []string{"/", "/tmp"}})
+	c.Collect(context.Background())
+	r := c.Collect(context.Background())
+	if r.CPU.Threads == 0 || r.Memory.TotalGB == 0 || strings.TrimSpace(r.System.Kernel) == "" {
+		t.Errorf("%+v", r)
+	}
+	if r.Load.CPUPercent < 0 || r.Load.CPUPercent > 100 {
+		t.Errorf("CPU at %v%%", r.Load.CPUPercent)
+	}
+}

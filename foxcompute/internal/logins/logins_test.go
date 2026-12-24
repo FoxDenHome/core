@@ -1,0 +1,207 @@
+package logins
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/FoxDenHome/core/foxcompute/internal/report"
+)
+
+type fake struct {
+	up      map[int]string
+	starts  int
+	failing bool
+}
+
+func (f *fake) start(slot int, o report.Order) error {
+	if f.failing {
+		return errors.New("no")
+	}
+	f.starts++
+	f.up[slot] = o.Claim
+	return nil
+}
+func (f *fake) stop(slot int) error               { delete(f.up, slot); return nil }
+func (f *fake) running(slot int) bool             { return f.up[slot] != "" }
+func (f *fake) ids(int) (uid, gid int, err error) { return os.Getuid(), os.Getgid(), nil }
+func (f *fake) hostKey(file string) error {
+	return errors.Join(os.WriteFile(file, []byte("private"), 0o600), os.WriteFile(file+".pub", []byte("public\n"), 0o600))
+}
+
+type env struct {
+	*Manager
+	t   *testing.T
+	sys *fake
+	at  time.Time
+}
+
+func newEnv(t *testing.T) *env {
+	dir := t.TempDir()
+	e := &env{t: t, sys: &fake{up: map[int]string{}}, at: time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)}
+	e.restart(Config{Slots: 2, Port: 2300, User: "u", Dir: dir + "/homes", RunDir: dir + "/run", Orders: dir + "/orders"})
+	if err := errors.Join(os.Mkdir(e.cfg.Dir, 0o755), os.Mkdir(e.cfg.RunDir, 0o755)); err != nil {
+		t.Fatal(err)
+	}
+	return e
+}
+
+func (e *env) restart(cfg Config) {
+	e.Manager = New(cfg)
+	e.Manager.sys = e.sys
+	e.now = func() time.Time { return e.at }
+}
+
+func (e *env) order(o ...report.Order) {
+	e.t.Helper()
+	b, err := json.Marshal(report.Orders{Claims: o})
+	if err == nil {
+		err = os.WriteFile(e.cfg.Orders, b, 0o600)
+	}
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	e.readOrders()
+}
+
+func (e *env) step() {
+	e.t.Helper()
+	for slot := 1; slot <= e.cfg.Slots; slot++ {
+		if err := e.reconcile(slot); err != nil {
+			e.t.Fatal(err)
+		}
+	}
+}
+
+func (e *env) claim(id string, slot int) report.Order {
+	return report.Order{Claim: id, Slot: slot, Threads: 1, MemoryMB: 100, Expires: e.at.Add(time.Hour), Keys: []string{"ssh-ed25519 AAAA"}}
+}
+
+func (e *env) file(slot string) string { return filepath.Join(e.cfg.Dir, slot, "home", "file") }
+
+func (e *env) put(slot string) {
+	e.t.Helper()
+	if err := os.WriteFile(e.file(slot), nil, 0o600); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+func exists(path string) bool { _, err := os.Lstat(path); return err == nil }
+
+func TestLoginsComeAndGo(t *testing.T) {
+	e := newEnv(t)
+	e.order(e.claim("c-a", 1), e.claim("c-b", 2))
+	e.step()
+	if string(e.statusJSON()) != `[{"claim":"c-a","host_key":"public"},{"claim":"c-b","host_key":"public"}]` {
+		t.Errorf("%s", e.statusJSON())
+	}
+	e.put("1")
+	e.step()
+	if e.sys.starts != 2 {
+		t.Errorf("started %d", e.sys.starts)
+	}
+
+	// Another claim gets nothing of the last one's
+	e.order(e.claim("c-c", 1), e.claim("c-b", 2))
+	e.step()
+	if exists(e.file("1")) || e.sys.up[1] != "c-c" || e.sys.up[2] != "c-b" {
+		t.Errorf("%+v", e.sys.up)
+	}
+	e.order()
+	e.step()
+	if len(e.sys.up) != 0 || exists(filepath.Join(e.cfg.Dir, "1")) || exists(filepath.Join(e.cfg.RunDir, "2")) || string(e.statusJSON()) != "[]" {
+		t.Errorf("left something: %+v %s", e.sys.up, e.statusJSON())
+	}
+}
+
+func TestRestartKeepsLogins(t *testing.T) {
+	e := newEnv(t)
+	e.order(e.claim("c-a", 1))
+	e.step()
+	e.put("1")
+	if err := os.Remove(e.cfg.Orders); err != nil {
+		t.Fatal(err)
+	}
+	e.restart(e.cfg)
+	e.readOrders() // the agent has none yet
+	e.step()
+	if e.sys.starts != 1 || !exists(e.file("1")) || string(e.statusJSON()) != `[{"claim":"c-a","host_key":"public"}]` {
+		t.Errorf("starts %d, %s", e.sys.starts, e.statusJSON())
+	}
+	e.sys.up = map[int]string{} // a reboot
+	e.step()
+	if e.sys.starts != 2 || !exists(e.file("1")) {
+		t.Errorf("starts %d", e.sys.starts)
+	}
+	// The hub isn't needed for the end of a claim
+	e.at = e.at.Add(time.Hour)
+	e.step()
+	if len(e.sys.up) != 0 || exists(e.file("1")) {
+		t.Error("a claim goes on after its end")
+	}
+}
+
+func TestRenewed(t *testing.T) {
+	e := newEnv(t)
+	o := e.claim("c-a", 1)
+	e.order(o)
+	e.step()
+	o.Expires, o.Keys = o.Expires.Add(time.Hour), []string{"ssh-ed25519 BBBB"}
+	e.order(o)
+	e.step()
+	e.at = e.at.Add(90 * time.Minute)
+	e.step()
+	keys, _ := os.ReadFile(filepath.Join(e.cfg.RunDir, "1", "authorized_keys"))
+	if e.sys.starts != 1 || len(e.sys.up) != 1 || string(keys) != "ssh-ed25519 BBBB\n" {
+		t.Errorf("%d %v %s", e.sys.starts, e.sys.up, keys)
+	}
+}
+
+func TestFailedStart(t *testing.T) {
+	e := newEnv(t)
+	e.sys.failing = true
+	e.order(e.claim("c-a", 1))
+	if e.reconcile(1) == nil || e.status[1].Error == "" {
+		t.Errorf("%s", e.statusJSON())
+	}
+	e.sys.failing = false
+	e.step()
+	if e.status[1].HostKey == "" || e.status[1].Error != "" {
+		t.Errorf("%s", e.statusJSON())
+	}
+}
+
+func TestBadOrders(t *testing.T) {
+	e := newEnv(t)
+	for name, change := range map[string]func(*report.Order){
+		"ID": func(o *report.Order) { o.Claim = "c-a/../b" }, "newline": func(o *report.Order) { o.Claim = "c-a\nPermitRootLogin yes" },
+		"slot": func(o *report.Order) { o.Slot = 3 }, "no slot": func(o *report.Order) { o.Slot = 0 },
+		"threads": func(o *report.Order) { o.Threads = 0 }, "memory": func(o *report.Order) { o.MemoryMB = 0 },
+		"key": func(o *report.Order) { o.Keys = []string{"ssh-ed25519 AAAA\nssh-ed25519 BBBB"} }, "too long": func(o *report.Order) { o.Expires = e.at.Add(48 * time.Hour) },
+	} {
+		o := e.claim("c-a", 1)
+		change(&o)
+		if e.check(o) == nil {
+			t.Errorf("%s: took %+v", name, o)
+		}
+	}
+	// Neither a broken file nor somebody else's is an order to end everything
+	e.order(e.claim("c-a", 1))
+	if err := os.WriteFile(e.cfg.Orders, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e.readOrders()
+	if len(e.orders) != 1 {
+		t.Error("lost the orders")
+	}
+	if err := errors.Join(os.Remove(e.cfg.Orders), os.Symlink("/etc/passwd", e.cfg.Orders)); err != nil {
+		t.Fatal(err)
+	}
+	e.readOrders()
+	if len(e.orders) != 1 {
+		t.Error("followed a symlink")
+	}
+}

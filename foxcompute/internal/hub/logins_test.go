@@ -1,0 +1,83 @@
+package hub
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/FoxDenHome/core/foxcompute/internal/report"
+)
+
+func withLogins(l ...report.Login) func(*report.Report) {
+	return func(r *report.Report) {
+		r.Meta.Logins, r.Meta.LoginPort, r.Logins = 2, 2300, l
+	}
+}
+
+func TestLogins(t *testing.T) {
+	e := newEnv(t)
+	e.RefreshKeys()
+	e.machine("a", 16, 64, withLogins())
+	orders := func(hash string) report.Orders {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+		defer cancel()
+		o, err := e.Orders(ctx, agentToken, "a", hash)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return o
+	}
+	none := orders("")
+	if none.Hash == "" || len(none.Claims) != 0 {
+		t.Errorf("%+v", none)
+	}
+	key := "ssh-ed25519 BBBB"
+	one, err := e.Claim("t", "agent", "test", Want{Threads: 2, MemoryGB: 1.5}, 60, true, key+" me@here\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	two := e.claimOK(Want{Threads: 1, MemoryGB: 1})
+	three := e.claimOK(Want{Threads: 1, MemoryGB: 1})
+	if one.Slot != 1 || two.Slot != 2 || three.State != ClaimQueued {
+		t.Errorf("%+v %+v %+v", one, two, three)
+	}
+	o := orders(none.Hash)
+	if len(o.Claims) != 2 || o.Claims[0].Claim != one.ID || o.Claims[0].MemoryMB != 1536 || !o.Claims[0].Expires.Equal(one.Expires) ||
+		strings.Join(o.Claims[0].Keys, ",") != "ssh-ed25519 AAAA,"+key || len(o.Claims[1].Keys) != 1 {
+		t.Errorf("%+v", o)
+	}
+
+	if g := e.granted(one); g.SSH != "" || !strings.Contains(g.Next, "wait_for_claim") {
+		t.Errorf("a login that isn't there yet: %+v", g)
+	}
+	e.machine("a", 16, 64, withLogins(report.Login{Claim: one.ID, HostKey: "ssh-ed25519 HOST"}, report.Login{Claim: two.ID, Error: "broken"}))
+	if c, err := e.WaitClaim(context.Background(), "t", one.ID); err != nil || c.State != ClaimActive {
+		t.Errorf("%+v %v", c, err)
+	}
+	if g := e.granted(one); g.SSH != "ssh -p 2301 -o HostKeyAlias="+one.ID+" foxcompute-1@a.example" || g.KnownHosts != one.ID+" ssh-ed25519 HOST" || g.Run != "" {
+		t.Errorf("%+v", g)
+	}
+	if g := e.granted(two); g.SSH != "" || !strings.Contains(g.Next, "broken") {
+		t.Errorf("%+v", g)
+	}
+
+	// Disabling it ends them on the machine, too
+	e.set("a", false, Quiet{})
+	if o := orders(o.Hash); len(o.Claims) != 0 {
+		t.Errorf("%+v", o)
+	}
+
+	if _, err := e.Orders(context.Background(), "wrong", "a", ""); err == nil {
+		t.Error("orders without the token")
+	}
+	if _, err := e.Orders(context.Background(), agentToken, "unknown", ""); err == nil {
+		t.Error("an unknown machine is told to end everything")
+	}
+	for _, bad := range []string{"nonsense", `command="x" ssh-ed25519 AAAA`, "ssh-ed25519 AAAA\nssh-ed25519 BBBB", "ssh-ed25519 AA;AA"} {
+		if _, err := e.Claim("t", "agent", "test", Want{Threads: 1, MemoryGB: 1}, 0, true, bad); err == nil {
+			t.Errorf("took the key %q", bad)
+		}
+	}
+}

@@ -1,0 +1,188 @@
+# The hub, an agent and foxcompute-logins on one machine, with an agent (Claude) that
+# claims it and logs in: nix build ./nix#foxcompute.tests.logins -L (needs KVM, not in CI)
+{ pkgs }:
+let
+  hubConfig = pkgs.writers.writeJSON "hub.json" {
+    listen_admin = "127.0.0.1:8180";
+    listen_machine = "127.0.0.1:8181";
+    public_url = "http://127.0.0.1:8180";
+    state_file = "/var/lib/hub/state.json";
+    agent_dir = "/var/empty";
+    agent_token_file = "${pkgs.writeText "token" "secret"}";
+    kanidm_url = "http://127.0.0.1:1"; # so only the key of the claim can log in
+    ssh_users = [ "someone" ];
+    limits = {
+      servers = 1;
+      hours = 1;
+      hourly_price = 1;
+      request_price = 1;
+    };
+  };
+  meta = pkgs.writers.writeJSON "meta.json" {
+    claimable = true;
+    ssh = "127.0.0.1";
+    logins = 2;
+    login_port = 2300;
+    priority = 1;
+  };
+  image = pkgs.dockerTools.buildImage {
+    name = "test";
+    tag = "latest";
+    copyToRoot = [ pkgs.busybox ];
+  };
+in
+pkgs.testers.runNixOSTest {
+  name = "foxcompute-logins";
+  nodes.m =
+    { lib, ... }:
+    {
+      imports = [ ../../modules/nixos/services/foxcompute-logins.nix ];
+      options.foxDen.services.foxcompute-agent.enable = lib.mkOption { default = true; };
+      config = {
+        foxDen.services.foxcompute-agent.logins.count = 2;
+        virtualisation.cores = 4;
+        virtualisation.memorySize = 2048;
+        boot.kernel.sysctl."vm.panic_on_oom" = lib.mkForce 0;
+        services.openssh.enable = true;
+        networking.nftables.enable = true;
+        environment.systemPackages = [ pkgs.jq ];
+        virtualisation.podman.enable = true;
+        systemd.services = {
+          hub = {
+            wantedBy = [ "multi-user.target" ];
+            serviceConfig = {
+              ExecStart = "${pkgs.foxcompute.hub}/bin/foxcompute-hub -config ${hubConfig}";
+              StateDirectory = "hub";
+            };
+          };
+          foxcompute-agent = {
+            wantedBy = [ "multi-user.target" ];
+            after = [ "hub.service" ];
+            serviceConfig = {
+              ExecStart = "${pkgs.foxcompute}/bin/foxcompute-agent -hub http://127.0.0.1:8181 -token-file ${pkgs.writeText "token" "secret"} -meta ${meta} -disks /nix -orders /run/foxcompute-agent/orders.json -logins /run/foxcompute-logins/status.json";
+              DynamicUser = true;
+              RuntimeDirectory = "foxcompute-agent";
+              Restart = "always";
+            };
+          };
+          # Uses all of the CPU
+          busy.serviceConfig.ExecStart = "${pkgs.bash}/bin/bash -c 'for i in 1 2 3 4; do while :; do :; done & done; wait'";
+        };
+      };
+    };
+  testScript = ''
+    import json, shlex, time
+
+    m.wait_for_unit("multi-user.target")
+    m.wait_for_open_port(8181)
+    m.succeed("mkdir -p /root/.ssh; ssh-keygen -q -t ed25519 -N ''' -f /root/.ssh/id_ed25519")
+    key = m.succeed("cat /root/.ssh/id_ed25519.pub").strip()
+    admin = "curl -sf -H 'X-Preferred-Username: me' http://127.0.0.1:8180/api"
+    token = json.loads(m.succeed(f"{admin}/tokens -d '{{\"name\":\"test\"}}'"))["token"]
+    m.wait_until_succeeds(f"{admin}/state | jq -e '.nodes[0].online'")
+
+    def mcp(tool, **args):
+        body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": args}})
+        out = json.loads(m.succeed(
+            f"curl -sf http://127.0.0.1:8181/mcp -H 'Authorization: Bearer {token}' -H 'Content-Type: application/json' "
+            f"-H 'Accept: application/json, text/event-stream' -d {shlex.quote(body)}"))["result"]
+        assert not out.get("isError"), out
+        return out["structuredContent"]
+
+    def claim(memory=0.5, minutes=60, threads=1):
+        start = time.time()
+        g = mcp("claim_compute", agent="a", purpose="p", threads=threads, memory_gb=memory, minutes=minutes, ssh_key=key)
+        assert "ssh" in g, g
+        print(f"RESULT login after {time.time() - start:.1f}s: {g['ssh']}")
+        m.succeed(f"echo {shlex.quote(g['known_hosts'])} >> /root/.ssh/known_hosts")
+        return g
+
+    def sh(g, command):
+        return g["ssh"].replace("ssh ", "ssh -n -o BatchMode=yes -o StrictHostKeyChecking=yes ", 1) + " " + shlex.quote(command)
+
+    def gone(user, uid):
+        m.wait_until_fails(f"pgrep -U {uid}", timeout=30)
+        m.wait_until_fails(f"test -e /nix/foxcompute/{user[-1]}", timeout=30)
+
+    one = claim(threads=2)
+    with subtest("the login"):
+        out = m.succeed(sh(one, "id; pwd; nproc; nice; cat /proc/self/cgroup /proc/self/oom_score_adj; echo $XDG_RUNTIME_DIR $FOXCOMPUTE_CLAIM; nix --version; df --output=fstype,target /tmp /dev/shm; nix --extra-experimental-features nix-command config show cores"))
+        print("RESULT", out)
+        for want in ["uid=60801(foxcompute-1)", "/nix/foxcompute/1/home", "/foxcompute.slice/foxcompute-claim-1.service", one["claim"]["id"], "nix (Nix)"]:
+            assert want in out, want
+        m.succeed("echo hi > /root/file", f"</dev/null scp {one['ssh'].replace('ssh -p', '-P').rsplit(' ', 1)[0]} -o BatchMode=yes /root/file {one['ssh'].rsplit(' ', 1)[1]}:", sh(one, "grep hi file"))
+        m.succeed(sh(one, "nix-store --add file"))
+
+    with subtest("what it can't do"):
+        two = claim()
+        m.fail(sh(two, "ls /nix/foxcompute/1/home"))
+        m.fail(sh(two, "cat /run/foxcompute-logins/1/host_key"))
+        m.fail(sh(two, "touch /nix/foxcompute/x"))
+        m.fail(sh(two, "ls /root || ls /home"))
+        m.fail(sh(two, "systemd-run --user true || systemd-run true || busctl list"))
+        m.fail(sh(two, "echo max > /sys/fs/cgroup/foxcompute.slice/foxcompute-claim-2.service/memory.max"))
+        m.fail(sh(two, "echo $$ > /sys/fs/cgroup/user.slice/cgroup.procs"))
+        m.succeed(sh(two, "mkdir -m 700 .ssh && ssh-keygen -q -t ed25519 -N ''' -f .ssh/k && cat .ssh/k.pub > .ssh/authorized_keys"))
+        m.fail(sh(two, "ssh -o StrictHostKeyChecking=no -o BatchMode=yes -i .ssh/k foxcompute-2@127.0.0.1 true"))
+        # the other claim's login, with a key of this one
+        m.fail(sh(two, "ssh -p 2301 -o StrictHostKeyChecking=no -o BatchMode=yes -i .ssh/k foxcompute-1@127.0.0.1 true"))
+        m.fail(sh(two, "head -c 1G /dev/zero | tail"))
+        m.succeed(sh(two, "true"))  # only that was killed
+
+    with subtest("rootless containers"):
+        print("RESULT podman", m.succeed(sh(two, "PATH=/run/wrappers/bin:$PATH; podman load -q -i ${image} && podman run --rm --network=none localhost/test:latest /bin/sh -c 'id -u; echo from a container' 2>&1")))
+        m.succeed(sh(two, "PATH=/run/wrappers/bin:$PATH; podman run -d --network=none localhost/test:latest /bin/sleep 7777"))
+        m.succeed("pgrep -f '^/bin/sleep 7777'", "grep -q foxcompute.slice /proc/$(pgrep -of '^/bin/sleep 7777')/cgroup")
+
+    with subtest("restarting everything of ours keeps the logins"):
+        m.succeed(sh(one, "nohup sleep 9999 >/dev/null 2>&1 &"))
+        m.systemctl("restart foxcompute-logins foxcompute-agent hub")
+        m.sleep(15)
+        m.succeed("pgrep -U 60801 sleep", sh(one, "test -e file"))
+
+    with subtest("everything else goes first"):
+        def used(cgroup):
+            return int(m.succeed(f"grep usage_usec /sys/fs/cgroup/{cgroup}/cpu.stat").split()[1])
+        m.succeed(sh(one, "for i in 1 2; do nohup sh -c \"while :; do :; done\" >/dev/null 2>&1 & done"))
+        m.succeed("systemctl start busy")
+        m.sleep(3)
+        a, b = used("foxcompute.slice"), used("system.slice/busy.service")
+        m.sleep(10)
+        a, b = used("foxcompute.slice") - a, used("system.slice/busy.service") - b
+        m.succeed("systemctl stop busy")
+        print(f"RESULT share of the CPU: {100 * a / (a + b):.1f}%")
+        assert a < 0.05 * (a + b)
+
+    with subtest("nothing is left"):
+        m.succeed(sh(one, "setsid nohup sleep 9999 >/dev/null 2>&1 & echo x > /tmp/left; echo x > /dev/shm/left; ipcmk -M 1000"))
+        # files and processes of subordinate UIDs
+        m.succeed(sh(one, "PATH=/run/wrappers/bin:$PATH unshare --user --map-auto --map-root-user sh -c 'mkdir -m 700 d && touch d/f && chown -R 1234 d && (setsid nohup sleep 8888 >/dev/null 2>&1 &)'"))
+        print("RESULT", m.succeed("ls -ln /nix/foxcompute/1/home"))
+        m.succeed("pgrep -f 'sleep 8888'")
+        mcp("release_claim", claim_id=one["claim"]["id"])
+        gone("foxcompute-1", 60801)
+        m.fail("pgrep -f 'sleep 8888'")
+        m.fail("ls /tmp/left || ls /dev/shm/left")
+        assert "60801" not in m.succeed("ipcs -m -c") and "foxcompute-1" not in m.succeed("ipcs -m -c")
+        assert m.succeed("find / -xdev \\( -uid 60801 -o -uid +99999 \\) -not -path '/proc/*' 2>/dev/null; true").strip() == ""
+        m.fail(sh(one, "true"))
+        m.succeed(sh(two, "true"))
+        three = claim()
+        assert three["claim"]["slot"] == 1
+        m.fail(sh(three, "test -e file"))
+
+    with subtest("disabling the machine ends them"):
+        host = m.succeed("hostname").strip()
+        m.succeed(f"{admin}/nodes/{host}/settings -d '{{\"enabled\":false}}'")
+        gone("foxcompute-1", 60801)
+        gone("foxcompute-2", 60802)
+        m.fail("pgrep -f '^/bin/sleep 7777'")
+        m.succeed(f"{admin}/nodes/{host}/settings -d '{{\"enabled\":true}}'")
+
+    with subtest("a claim ends on time without the hub"):
+        claim(minutes=1)
+        m.succeed("systemctl stop hub")
+        m.sleep(75)
+        gone("foxcompute-1", 60801)
+  '';
+}

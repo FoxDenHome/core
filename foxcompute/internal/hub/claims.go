@@ -1,0 +1,345 @@
+package hub
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+)
+
+const (
+	maxClaim     = 24 * time.Hour
+	defaultClaim = 2 * time.Hour
+	// How long a claim may wait for room before it is dropped
+	maxQueue  = 12 * time.Hour // enough for a night of quiet hours
+	keepEnded = 24 * time.Hour
+	// Machines that haven't reported for this long are gone for good
+	forgetAfter = 30 * 24 * time.Hour
+)
+
+// Room is what claims can still get of a machine.
+type Room struct {
+	Threads  int     `json:"threads"`
+	MemoryGB float64 `json:"memory_gb"`
+	GPUs     int     `json:"gpus"`
+}
+
+func (h *Hub) claimsOn(node string) []*Claim {
+	var out []*Claim
+	for _, c := range h.st.Claims {
+		if c.State == ClaimActive && c.Node == node {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// room is what is left of a machine after its reserve and the claims on it.
+// Memory is also limited by what is really free: claims don't tell how much of
+// theirs is in use already, so this can only err on the safe side.
+func (h *Hub) room(n *Node) Room {
+	r := n.Report
+	out := Room{
+		Threads:  r.CPU.Threads - r.Meta.ReserveThreads,
+		MemoryGB: r.Memory.TotalGB - r.Meta.ReserveMemoryGB,
+		GPUs:     len(r.GPUs),
+	}
+	for _, c := range h.claimsOn(r.Hostname) {
+		if c.Want.Exclusive {
+			return Room{}
+		}
+		out.Threads -= c.Want.Threads
+		out.MemoryGB -= c.Want.MemoryGB
+		if c.Want.GPU {
+			out.GPUs--
+		}
+	}
+	out.MemoryGB = min(out.MemoryGB, r.Memory.AvailableGB)
+	return Room{max(0, out.Threads), max(0, out.MemoryGB), max(0, out.GPUs)}
+}
+
+// suits says why a machine could never take a claim, "" if it can.
+func (h *Hub) suits(n *Node, w Want, minutes int) string {
+	r := n.Report
+	switch {
+	case w.Node != "" && w.Node != r.Hostname:
+		return "not the machine asked for"
+	case !h.enabled(n):
+		return "is disabled"
+	case w.Arch != "" && w.Arch != r.CPU.Arch:
+		return "is " + r.CPU.Arch
+	case w.Threads > r.CPU.Threads-r.Meta.ReserveThreads:
+		return fmt.Sprintf("offers %d threads", max(0, r.CPU.Threads-r.Meta.ReserveThreads))
+	case w.MemoryGB > r.Memory.TotalGB-r.Meta.ReserveMemoryGB:
+		return fmt.Sprintf("offers %.0f GB of memory", max(0, r.Memory.TotalGB-r.Meta.ReserveMemoryGB))
+	case w.Level > r.CPU.Level:
+		return fmt.Sprintf("is x86-64-v%d", r.CPU.Level)
+	case w.KVM && !r.System.KVM:
+		return "has no KVM"
+	}
+	for _, f := range w.Features {
+		if !slices.Contains(r.CPU.Features, f) {
+			return "lacks " + f
+		}
+	}
+	for _, t := range w.Tools {
+		if !slices.Contains(r.System.Tools, t) {
+			return "has no " + t
+		}
+	}
+	if w.GPU {
+		best := -1.0
+		for _, g := range r.GPUs {
+			best = max(best, g.VRAMGB)
+		}
+		if best < w.VRAMGB || len(r.GPUs) == 0 {
+			return "has no such GPU"
+		}
+	}
+	longest := h.settings(r.Hostname).Quiet.longest(h.cfg.Now())
+	if longest > 0 && time.Duration(minutes)*time.Minute > longest {
+		return fmt.Sprintf("is open for %d minutes at a time, between quiet hours", int(longest.Minutes()))
+	}
+	return ""
+}
+
+// blocked says why a machine that suits can't take the claim now, "" if it can.
+func (h *Hub) blocked(n *Node, w Want, minutes int) string {
+	r := n.Report
+	if why := h.closed(n); why != "" {
+		return why
+	}
+	if at := h.closesAt(r.Hostname); !at.IsZero() && h.cfg.Now().Add(time.Duration(minutes)*time.Minute).After(at) {
+		return "quiet hours start at " + at.Format(time.RFC3339) + ", before the claim would end"
+	}
+	if !h.online(n) {
+		return "offline"
+	}
+	if r.System.OnBattery {
+		return "on battery"
+	}
+	on := h.claimsOn(r.Hostname)
+	if r.Meta.Logins > 0 && h.freeSlot(n) == 0 {
+		return "no login left"
+	}
+	if w.Exclusive && len(on) > 0 {
+		return "has other claims"
+	}
+	room := h.room(n)
+	switch {
+	case w.Threads > room.Threads:
+		return fmt.Sprintf("%d threads left", room.Threads)
+	case w.MemoryGB > room.MemoryGB:
+		return fmt.Sprintf("%.1f GB of memory left", room.MemoryGB)
+	case w.GPU && room.GPUs == 0:
+		return "GPU taken"
+	}
+	if w.DiskGB > 0 {
+		best := 0.0
+		for _, d := range r.Disks {
+			if d.FS != "tmpfs" {
+				best = max(best, d.FreeGB)
+			}
+		}
+		if best < w.DiskGB {
+			return fmt.Sprintf("%.0f GB of disk left", best)
+		}
+	}
+	return ""
+}
+
+// score prefers machines that are fast, new and idle.
+func (h *Hub) score(n *Node) float64 {
+	r := n.Report
+	idle := float64(h.room(n).Threads) * (1 - r.Load.CPUPercent/100)
+	age := 1.0
+	if r.CPU.Year > 0 {
+		age = 1 + max(0, float64(r.CPU.Year-2014))/10
+	}
+	return (1 + idle) * age * r.Meta.Priority
+}
+
+func (h *Hub) pick(w Want, minutes int) *Node {
+	var best *Node
+	var bestScore float64
+	for _, n := range h.st.Nodes {
+		if h.suits(n, w, minutes) != "" || h.blocked(n, w, minutes) != "" {
+			continue
+		}
+		if s := h.score(n); best == nil || s > bestScore ||
+			(s == bestScore && n.Report.Hostname < best.Report.Hostname) {
+			best, bestScore = n, s
+		}
+	}
+	return best
+}
+
+// schedule ends what is over and gives queued claims room, the oldest first. A
+// claim that doesn't fit doesn't hold up smaller ones behind it. h.mu is held.
+func (h *Hub) schedule() (changed bool) {
+	now := h.cfg.Now().UTC()
+	for _, c := range h.st.Claims {
+		if (c.State == ClaimActive || c.State == ClaimQueued) && !now.Before(c.Expires) {
+			c.State, c.Ended, changed = ClaimExpired, now, true
+		}
+	}
+	changed = h.closeClaims(now) || changed
+	for _, c := range h.st.Claims {
+		if c.State != ClaimQueued {
+			continue
+		}
+		if n := h.pick(c.Want, c.Minutes); n != nil {
+			c.Slot = h.freeSlot(n)
+			c.State, c.Node = ClaimActive, n.Report.Hostname
+			c.Expires = now.Add(time.Duration(c.Minutes) * time.Minute)
+			changed = true
+		}
+	}
+	for name, n := range h.st.Nodes {
+		if now.Sub(n.Seen) > forgetAfter {
+			delete(h.st.Nodes, name)
+			changed = true
+		}
+	}
+	count := len(h.st.Claims) + len(h.st.Notes)
+	h.st.Claims = slices.DeleteFunc(h.st.Claims, func(c *Claim) bool {
+		return !c.Ended.IsZero() && now.Sub(c.Ended) > keepEnded
+	})
+	h.st.Notes = slices.DeleteFunc(h.st.Notes, func(n *Note) bool { return !now.Before(n.Expires) })
+	return changed || count != len(h.st.Claims)+len(h.st.Notes)
+}
+
+// Tick ends expired claims when nobody reports.
+func (h *Hub) Tick() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.schedule() {
+		h.saveOrLog()
+	}
+}
+
+// Claim asks for part of a machine. If there's no room it is queued, unless no
+// machine could ever take it.
+func (h *Hub) Claim(token, agent, purpose string, w Want, minutes int, queue bool, sshKey string) (Claim, error) {
+	if w.Threads < 1 || w.MemoryGB <= 0 {
+		return Claim{}, errors.New("say how many threads and how much memory you need")
+	}
+	if strings.TrimSpace(purpose) == "" || strings.TrimSpace(agent) == "" {
+		return Claim{}, errors.New("say who you are and what it is for: other agents and people read it")
+	}
+	if minutes <= 0 {
+		minutes = int(defaultClaim.Minutes())
+	}
+	minutes = min(minutes, int(maxClaim.Minutes()))
+	if sshKey != "" {
+		if sshKey = plainKey(sshKey); sshKey == "" {
+			return Claim{}, errors.New("ssh_key isn't the content of a public key file")
+		}
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.schedule()
+	var never, notNow []string
+	for name, n := range h.st.Nodes {
+		if why := h.suits(n, w, minutes); why != "" {
+			never = append(never, name+" "+why)
+		} else if why := h.blocked(n, w, minutes); why != "" {
+			notNow = append(notNow, name+": "+why)
+		}
+	}
+	slices.Sort(never)
+	slices.Sort(notNow)
+	n := h.pick(w, minutes)
+	if n == nil && len(notNow) == 0 {
+		return Claim{}, fmt.Errorf("no machine can do that (%s); ask for less, or see search_offers", strings.Join(never, ", "))
+	}
+	if n == nil && !queue {
+		return Claim{}, fmt.Errorf("no room now (%s)", strings.Join(notNow, ", "))
+	}
+	now := h.cfg.Now().UTC()
+	c := &Claim{
+		ID: newID("c"), Token: token, Agent: short(agent), Purpose: short(purpose),
+		Want: w, State: ClaimQueued, Minutes: minutes, Created: now, Expires: now.Add(maxQueue), SSHKey: sshKey,
+	}
+	h.st.Claims = append(h.st.Claims, c)
+	h.schedule() // it is the last in the queue, but whatever it fits on is free
+	return *c, h.save()
+}
+
+func (h *Hub) claim(token, id string) (*Claim, error) {
+	for _, c := range h.st.Claims {
+		if c.ID == id && (token == "" || c.Token == token) {
+			return c, nil
+		}
+	}
+	return nil, fmt.Errorf("no claim %q of yours", id)
+}
+
+// Renew makes an active claim last this long from now on.
+func (h *Hub) Renew(token, id string, minutes int) (Claim, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.schedule()
+	c, err := h.claim(token, id)
+	if err != nil {
+		return Claim{}, err
+	}
+	if c.State != ClaimActive {
+		return *c, fmt.Errorf("the claim is %s (%s); stop what runs there, and make a new one if you need more", c.State, cmp.Or(c.Message, "its time was up"))
+	}
+	if minutes <= 0 {
+		minutes = c.Minutes
+	}
+	minutes = min(minutes, int(maxClaim.Minutes()))
+	c.Expires = h.cfg.Now().UTC().Add(time.Duration(minutes) * time.Minute)
+	h.schedule() // not into quiet hours
+	return *c, h.save()
+}
+
+// Release ends a claim. An empty token is a person, who may end anyone's.
+func (h *Hub) Release(token, id string) (Claim, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	c, err := h.claim(token, id)
+	if err != nil {
+		return Claim{}, err
+	}
+	if c.State == ClaimActive || c.State == ClaimQueued {
+		c.State, c.Ended = ClaimReleased, h.cfg.Now().UTC()
+		h.schedule()
+	}
+	return *c, h.save()
+}
+
+// WaitClaim returns once the claim can be used or is over, or ctx is done.
+func (h *Hub) WaitClaim(ctx context.Context, token, id string) (Claim, error) {
+	return wait(ctx, h, func() (Claim, bool, error) {
+		c, err := h.claim(token, id)
+		if err != nil {
+			return Claim{}, true, err
+		}
+		l := h.login(c)
+		return *c, c.State != ClaimQueued && (c.State != ClaimActive || c.Slot == 0 || l.HostKey != "" || l.Error != ""), nil
+	})
+}
+
+// wait calls look after every change until it says it's done.
+func wait[T any](ctx context.Context, h *Hub, look func() (T, bool, error)) (T, error) {
+	for {
+		h.mu.Lock()
+		v, done, err := look()
+		changed := h.changed
+		h.mu.Unlock()
+		if done || err != nil {
+			return v, err
+		}
+		select {
+		case <-ctx.Done():
+			return v, nil
+		case <-changed:
+		}
+	}
+}
