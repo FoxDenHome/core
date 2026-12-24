@@ -26,6 +26,8 @@ in
         storms = "push";
         death = "keep";
         fighting = false;
+        # Everyone may fly about unseen and look
+        spectating = true;
       };
     };
 
@@ -46,6 +48,8 @@ in
         fighting = true;
         hostiles = true;
         ravages = "everything";
+        # Only ops may
+        spectating = false;
         # Hours until loose bits nobody has touched are gone
         debris = 24;
       };
