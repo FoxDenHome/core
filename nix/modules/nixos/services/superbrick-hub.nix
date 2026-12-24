@@ -31,50 +31,6 @@ let
     '';
   };
 
-  # Up to 0.2.5 it was called the master server, in its folders too: moves
-  # them, with the accounts, their key and the certificate. This can go once
-  # it has run
-  fromMaster = pkgs.writeShellApplication {
-    name = "superbrick-hub-from-master";
-    text = ''
-      for unit in superbrick-master http-superbrick-master; do
-        if systemctl is-active --quiet "$unit"; then
-          echo "$unit is still running" >&2
-          exit 1
-        fi
-      done
-
-      # DynamicUser keeps the folders in private/, with links to them
-      move() {
-        if [ -d "/var/lib/private/$1" ]; then
-          # Fails if there is one already: which has the accounts is not
-          # for this to say
-          mv -vT --no-clobber "/var/lib/private/$1" "/var/lib/private/$2"
-          [ ! -e "/var/lib/private/$1" ]
-        fi
-        if [ -L "/var/lib/$1" ]; then
-          rm "/var/lib/$1"
-        fi
-      }
-      move superbrick-master superbrick-hub
-      move foxden/http-superbrick-master foxden/http-superbrick-hub
-
-      # The database last: without it the rest is not looked for
-      for file in key db-wal db-shm db; do
-        old="/var/lib/private/superbrick-hub/master"
-        new="/var/lib/private/superbrick-hub/hub"
-        case "$file" in
-          key) old="$old-key" new="$new-key" ;;
-          *) old="$old.$file" new="$new.$file" ;;
-        esac
-        if [ -e "$old" ]; then
-          mv -vT --no-clobber "$old" "$new"
-          [ ! -e "$old" ]
-        fi
-      done
-    '';
-  };
-
   args = lib.escapeShellArgs (
     [
       # Passkeys are tied to this host name: changing it locks everyone out
@@ -101,6 +57,12 @@ let
     ]) svcConfig.ownServers
   );
 
+  # (Not for `superbrick-invite`, which has no need of the token.) %d is where
+  # systemd puts it
+  issuesArgs = lib.optionalString (
+    svcConfig.issues != null
+  ) " --issues ${lib.escapeShellArg svcConfig.issues} --issues-token %d/issues-token";
+
   inviteCli = pkgs.writeShellScriptBin "superbrick-invite" ''
     exec ${lib.getExe pkgs.superbrick-hub} ${args} --invite
   '';
@@ -114,6 +76,16 @@ in
       description = ''
         Where browsers get the game's large files instead: it has to have
         /game/ and /sounds/ from here (cdn/foxden-cdn.vcl).
+      '';
+    };
+    issues = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      example = "https://git.foxden.network/FoxDen/SuperBrick-reports";
+      description = ''
+        A repository on a Forgejo in which to file what players report, too.
+        Takes a token with the scope write:issue, as the secret
+        superbrick-issues-token.
       '';
     };
     ownServers = lib.mkOption {
@@ -164,29 +136,11 @@ in
           ];
         };
 
-        systemd.services.superbrick-hub-from-master = rec {
-          before = [
-            "superbrick-hub.service"
-            "http-superbrick-hub.service"
-          ];
-          # Neither starts, to make folders of its own, unless this worked
-          requiredBy = before;
-          unitConfig.RequiresMountsFor = [
-            "/var/lib/private"
-            "/var/lib/foxden"
-          ];
-          serviceConfig = {
-            Type = "oneshot";
-            RemainAfterExit = true;
-            ExecStart = lib.getExe fromMaster;
-          };
-        };
-
         systemd.services.superbrick-hub = {
           confinement.packages = [ pkgs.superbrick-web ];
 
           serviceConfig = {
-            ExecStart = "${lib.getExe pkgs.superbrick-hub} ${args}";
+            ExecStart = "${lib.getExe pkgs.superbrick-hub} ${args}${issuesArgs}";
             DynamicUser = true;
             StateDirectory = "superbrick-hub";
             StateDirectoryMode = "0700";
@@ -199,6 +153,13 @@ in
           wantedBy = [ "multi-user.target" ];
         };
       }
+      (lib.mkIf (svcConfig.issues != null) {
+        sops.secrets.superbrick-issues-token = config.lib.foxDen.sops.mkIfAvailable {
+          restartUnits = [ "superbrick-hub.service" ];
+        };
+        systemd.services.superbrick-hub.serviceConfig.LoadCredential =
+          config.lib.foxDen.sops.mkIfAvailable "issues-token:${config.sops.secrets.superbrick-issues-token.path}";
+      })
       (lib.mkIf (svcConfig.cdn != null) {
         # On each new version, and daily, as Fastly drops what's rarely used
         systemd.services.superbrick-warm-cdn = {

@@ -10,7 +10,7 @@ let
 in
 {
   # SuperBrick worlds for those with an account at bricks.doridian.net. The
-  # master server there (icefox) lists these as its `ownServers` has them
+  # hub there (icefox) lists these as its `ownServers` has them
   foxDen.services.superbrick-server = {
     bricks1 = {
       enable = true;
@@ -44,6 +44,10 @@ in
         storms = "damage";
         death = "drop";
         fighting = true;
+        hostiles = true;
+        ravages = "everything";
+        # Hours until loose bits nobody has touched are gone
+        debris = 24;
       };
     };
   };

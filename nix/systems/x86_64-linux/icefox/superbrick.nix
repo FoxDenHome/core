@@ -10,6 +10,7 @@ in
     host = "bricks";
     registration = false;
     cdn = "https://cdn.foxden.network";
+    issues = "https://git.foxden.network/FoxDen/SuperBrick-reports";
     # On bengalfox
     ownServers = [
       "bricks1.doridian.net:4433"

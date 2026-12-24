@@ -19,7 +19,7 @@ let
       inherit (cfg) description rules port;
       name = cfg.serverName;
       max_players = cfg.maxPlayers;
-      # The master server sees it at a private address, no use to players
+      # The hub sees it at a private address, no use to players
       address = "${services.getFirstFQDN config cfg}:${toString cfg.port}";
       # Browsers only find servers on the public list, as that has the hash of
       # their certificate
