@@ -146,6 +146,7 @@ def arguments() -> argparse.Namespace:
     p.add_argument("--limit-cpu", type=float, metavar="THREADS", help="most you may use while they're idle (default: 1.5 times --cpu)")
     p.add_argument("--limit-ram", type=float, metavar="GB", help="most you may use while nobody else needs it (default: 1.25 times --ram)")
     p.add_argument("-n", "--node", help="this machine, instead of the best one")
+    p.add_argument("-u", "--untrusted", action="store_true", help="for code you don't trust: with the internet, but without the LAN and the machine's localhost")
     p.add_argument("--no-queue", action="store_true", help="fail if there's no room, instead of waiting for it")
     p.add_argument("-k", "--key", type=Path, metavar="FILE", help="log in with this SSH key (its .pub file), instead of one made for the claim")
     p.add_argument("-p", "--purpose", default="manual session", help="what it's for, which others see")
@@ -197,6 +198,8 @@ def want(args: argparse.Namespace, public_key: str) -> dict[str, object]:
     }
     if args.gpu or args.vram is not None:
         body["gpu"] = True
+    if args.untrusted:
+        body["untrusted"] = True
     for name, value in (
         ("vram_gb", args.vram),
         ("limit_threads", args.limit_cpu),

@@ -2,7 +2,9 @@ package logins
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os/exec"
 	"os/user"
@@ -15,7 +17,9 @@ import (
 	"github.com/FoxDenHome/core/foxcompute/internal/report"
 )
 
-func unit(slot int) string { return fmt.Sprintf("foxcompute-claim-%d", slot) }
+func unit(slot int) string    { return fmt.Sprintf("foxcompute-claim-%d", slot) }
+func netUnit(slot int) string { return fmt.Sprintf("foxcompute-net-%d", slot) }
+func sshUnit(slot int) string { return fmt.Sprintf("foxcompute-ssh-%d", slot) }
 
 type systemd struct{ cfg Config }
 
@@ -35,11 +39,11 @@ func (s systemd) ids(slot int) (uid, gid int, err error) {
 // busy with itself, or systemctl was killed along with us, as we are being restarted.
 func (s systemd) running(slot int) (bool, error) {
 	name := unit(slot) + ".service"
-	out, err := exec.Command("systemctl", "show", "--property=ActiveState", "--value", name).Output()
+	state, err := show(name, "ActiveState")
 	if err != nil {
-		return false, fmt.Errorf("looking whether %s runs: %w", name, err)
+		return false, err
 	}
-	switch state := strings.TrimSpace(string(out)); state {
+	switch state {
 	case "active", "reloading":
 		return true, nil
 	case "":
@@ -49,14 +53,31 @@ func (s systemd) running(slot int) (bool, error) {
 	}
 }
 
-// stop returns once no process of the unit is left.
+// stop returns once no process of the claim is left.
 func (s systemd) stop(slot int) error {
-	name := unit(slot) + ".service"
-	out, err := exec.Command("systemctl", "show", "--property=LoadState", "--value", name).Output()
-	if err != nil {
-		return fmt.Errorf("looking for %s: %w", name, err)
+	for _, name := range []string{sshUnit(slot) + ".socket", sshUnit(slot) + ".service", netUnit(slot) + ".service", unit(slot) + ".service"} {
+		if err := stopUnit(name); err != nil {
+			return err
+		}
 	}
-	if strings.TrimSpace(string(out)) == "not-found" {
+	return disconnect(slot)
+}
+
+// show is a property of a unit.
+func show(name, property string) (string, error) {
+	out, err := exec.Command("systemctl", "show", "--property="+property, "--value", name).Output()
+	if err != nil {
+		return "", fmt.Errorf("asking systemd about %s: %w", name, err)
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+func stopUnit(name string) error {
+	state, err := show(name, "LoadState")
+	if err != nil {
+		return err
+	}
+	if state == "not-found" {
 		return nil
 	}
 	return command("systemctl", "stop", name)
@@ -92,6 +113,14 @@ func (s systemd) limitAll(memoryMB int) error {
 }
 
 func (s systemd) start(slot int, o report.Order) error {
+	if o.Untrusted && (s.cfg.Pasta == "" || s.cfg.SocketProxy == "") {
+		return errors.New("untrusted claims aren't set up on this machine")
+	}
+	if o.Untrusted {
+		if err := s.network(slot); err != nil {
+			return err
+		}
+	}
 	name := fmt.Sprint(s.cfg.User, slot)
 	dir := filepath.Join(s.cfg.Dir, fmt.Sprint(slot))
 	args := []string{
@@ -127,18 +156,22 @@ func (s systemd) start(slot int, o report.Order) error {
 		// Not ProtectKernelTunables and the like, which put mounts over parts of /proc: the
 		// kernel then refuses containers a /proc of their own. Nor NoNewPrivileges, which
 		// breaks newuidmap, and so rootless containers.
-	}, s.gpu(o), s.cfg.Properties) {
+	}, s.gpu(o), s.cfg.Properties, s.untrusted(slot, o)) {
 		args = append(args, "--property="+p)
 	}
 	args = append(args, "--", s.cfg.SSHD, "-D", "-e", "-f", filepath.Join(s.cfg.RunDir, fmt.Sprint(slot), "sshd_config"))
 	if err := command("systemd-run", args...); err != nil {
 		return err
 	}
+	if o.Untrusted {
+		if err := s.proxy(slot); err != nil {
+			return err
+		}
+	}
 	var err error
 	for range 50 {
-		var c net.Conn
-		if c, err = net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", s.cfg.Port+slot), time.Second); err == nil {
-			return c.Close()
+		if err = greeted(fmt.Sprintf("127.0.0.1:%d", s.cfg.Port+slot)); err == nil {
+			return nil
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
@@ -153,6 +186,27 @@ const hostSockets = "-/run/dbus -/run/systemd/private -/run/systemd/machine" +
 	" -/run/systemd/io.systemd.FactoryReset -/run/systemd/io.systemd.ManagedOOM" +
 	" -/run/docker.sock -/run/containerd -/run/podman -/run/libvirt -/run/cups -/run/avahi-daemon -/run/pcscd -/run/udisks2" +
 	" -/run/rpcbind.sock -/run/secrets -/run/secrets.d -/run/credentials"
+
+// greeted says whether an SSH server answers. A connection isn't enough, as the proxy of
+// untrusted claims takes any.
+func greeted(addr string) error {
+	c, err := net.DialTimeout("tcp", addr, time.Second)
+	if err != nil {
+		return err
+	}
+	defer c.Close() //nolint:errcheck
+	if err := c.SetDeadline(time.Now().Add(2 * time.Second)); err != nil {
+		return err
+	}
+	b := make([]byte, 4)
+	if _, err := io.ReadFull(c, b); err != nil {
+		return err
+	}
+	if string(b) != "SSH-" {
+		return fmt.Errorf("something else is on %s", addr)
+	}
+	return nil
+}
 
 func (s systemd) hostKey(file string) error {
 	return command("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "", "-f", file)

@@ -34,6 +34,7 @@ func main() {
 	pciIDs := flag.String("pci-ids", "/usr/share/misc/pci.ids", "pci.ids, for GPU names")
 	nvidiaSMI := flag.String("nvidia-smi", "", "path of nvidia-smi")
 	ordersFile := flag.String("orders", "", "file to write the claims that need a login to")
+	untrusted := flag.Bool("untrusted", false, "foxcompute-logins can keep claims off the network here")
 	loginsFile := flag.String("logins", "", "file foxcompute-logins writes what became of them to")
 	once := flag.Bool("print", false, "print one report and exit")
 	flag.Parse()
@@ -60,6 +61,7 @@ func main() {
 	collectOne := func() report.Report {
 		r := c.Collect(ctx)
 		r.Meta = meta
+		r.Meta.Untrusted = *untrusted
 		if b, err := os.ReadFile(*loginsFile); err == nil {
 			if err := json.Unmarshal(b, &r.Logins); err != nil {
 				slog.Error("reading the logins", "err", err)

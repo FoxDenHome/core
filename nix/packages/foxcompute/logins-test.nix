@@ -34,6 +34,29 @@ let
 in
 pkgs.testers.runNixOSTest {
   name = "foxcompute-logins";
+  # The internet, with a resolver
+  nodes.internet = {
+    networking.interfaces.eth1.ipv4.addresses = [
+      {
+        address = "203.0.113.2";
+        prefixLength = 24;
+      }
+      {
+        address = "1.1.1.1";
+        prefixLength = 32;
+      }
+    ];
+    networking.firewall.enable = false;
+    services.dnsmasq = {
+      enable = true;
+      resolveLocalQueries = false;
+      settings.address = "/site.example/203.0.113.2";
+    };
+    systemd.services.web = {
+      wantedBy = [ "multi-user.target" ];
+      serviceConfig.ExecStart = "${pkgs.python3}/bin/python3 -m http.server -d /var/empty 80";
+    };
+  };
   nodes.m =
     { lib, ... }:
     {
@@ -54,6 +77,22 @@ pkgs.testers.runNixOSTest {
           pkgs.python3
         ];
         virtualisation.podman.enable = true;
+        nix.settings.experimental-features = [ "nix-command" ];
+        networking.interfaces.eth1.ipv4.addresses = [
+          {
+            address = "203.0.113.1";
+            prefixLength = 24;
+          }
+        ];
+        networking.defaultGateway = {
+          address = "203.0.113.2";
+          interface = "eth1";
+        };
+        # A service of the host that listens everywhere
+        systemd.services.web = {
+          wantedBy = [ "multi-user.target" ];
+          serviceConfig.ExecStart = "${pkgs.python3}/bin/python3 -m http.server -d /var/empty 8282";
+        };
         # What claims mustn't see, though any user of the host may
         systemd.tmpfiles.rules = [
           "d /nix/persist 0755 root root -"
@@ -71,7 +110,7 @@ pkgs.testers.runNixOSTest {
             wantedBy = [ "multi-user.target" ];
             after = [ "hub.service" ];
             serviceConfig = {
-              ExecStart = "${pkgs.foxcompute}/bin/foxcompute-agent -hub http://127.0.0.1:8181 -token-file ${pkgs.writeText "token" "secret"} -meta ${meta} -nvidia-smi ${pkgs.writeShellScript "nvidia-smi" "echo 'Fake, 1024, 0, 0'"} -disks /nix -orders /run/foxcompute-agent/orders.json -logins /run/foxcompute-logins/status.json";
+              ExecStart = "${pkgs.foxcompute}/bin/foxcompute-agent -hub http://127.0.0.1:8181 -token-file ${pkgs.writeText "token" "secret"} -meta ${meta} -nvidia-smi ${pkgs.writeShellScript "nvidia-smi" "echo 'Fake, 1024, 0, 0'"} -disks /nix -orders /run/foxcompute-agent/orders.json -logins /run/foxcompute-logins/status.json -untrusted";
               DynamicUser = true;
               RuntimeDirectory = "foxcompute-agent";
               Restart = "always";
@@ -85,6 +124,7 @@ pkgs.testers.runNixOSTest {
   testScript = ''
     import json, shlex, time
 
+    start_all()
     m.wait_for_unit("multi-user.target")
     m.wait_for_open_port(8181)
     m.succeed("mkdir -p /root/.ssh; ssh-keygen -q -t ed25519 -N ''' -f /root/.ssh/id_ed25519")
@@ -264,6 +304,48 @@ pkgs.testers.runNixOSTest {
         m.fail("ls -d /tmp/foxcompute-*")
         # The API's documentation
         m.succeed("curl -sf http://127.0.0.1:8181/v1/openapi.json | jq -e '.paths[\"/v1/claims\"].post'")
+
+    with subtest("untrusted claims have the internet, and nothing else"):
+        internet.wait_for_open_port(80)
+        lan = internet.succeed("ip -4 -o addr show eth1 | grep -o '192.168[0-9.]*' | head -1").strip()
+        get = "curl -s -o /dev/null --max-time 4 http://"
+        local = ["127.0.0.1:8282", "127.0.0.1:8181", "203.0.113.1:8282", lan]
+        for host in local:
+            m.succeed(sh(two, get + host))
+        bad = claim(memory=0.3, untrusted=True)
+        assert bad["claim"]["slot"] == 3
+        for host in [*local, "10.0.2.2:8282", "10.0.2.15:8282"]:
+            m.fail(sh(bad, get + host))
+        # by address, by name, and over UDP
+        m.succeed(sh(bad, get + "203.0.113.2"), sh(bad, get + "site.example"))
+        print("RESULT", m.succeed(sh(bad, "ip addr; cat /etc/resolv.conf; ls -la /run /run/foxcompute-logins")))
+        # not with a network it is root of, either
+        m.fail(sh(bad, "unshare -Ur sh -c 'ip addr add 192.168.1.77/24 dev eth1 || ip route add default via 127.0.0.1'"))
+        # nor through the host's services
+        m.succeed(sh(two, "nix store info --store daemon"))
+        m.fail(sh(bad, "nix store info --store daemon"))
+        m.fail(sh(bad, "ls /run/nscd || ls /run/systemd || ls /nix/var/nix/daemon-socket"))
+        m.fail(sh(bad, "${pkgs.python3}/bin/python3 -c 'import socket; socket.socket(socket.AF_VSOCK)'"))
+        m.fail(sh(bad, "ping -c1 -W2 " + lan))
+        # What it is for works
+        m.succeed(sh(bad, "id -un | grep foxcompute-3; test -w $XDG_RUNTIME_DIR; getent passwd foxcompute-3"))
+        print("RESULT", m.succeed(sh(bad, "nix store add /etc/hostname && nix store info && ls ~/.nix-store")))
+        print("RESULT podman", m.succeed(sh(bad, "podman load -q -i ${image} && podman run --rm localhost/test:latest /bin/sh -c 'wget -q -O /dev/null http://203.0.113.2/ && echo container has the internet' 2>&1")))
+        m.fail(sh(bad, "podman run --rm localhost/test:latest wget -T 4 -q -O /dev/null http://" + lan))
+        # It stays that way over a restart of ours, and ends like the others
+        m.systemctl("restart foxcompute-logins")
+        m.sleep(8)
+        m.succeed(sh(bad, get + "site.example"))
+        m.fail(sh(bad, get + "127.0.0.1:8282"))
+        mcp("release_claim", claim_id=bad["claim"]["id"])
+        gone("foxcompute-3", 60803)
+        m.fail("test -e /run/netns/foxcompute-3")
+        assert m.succeed("systemctl list-units --all --no-legend 'foxcompute-net-*' 'foxcompute-ssh-*'").strip() == ""
+        # Without the filter there is no network at all
+        m.fail("${pkgs.foxcompute}/bin/foxcompute-logins -check-blocked")
+        out_ = m.succeed(f"{script} --untrusted -- '{get}site.example && echo through the script' </dev/null")
+        assert "through the script" in out_
+        gone("foxcompute-3", 60803)
 
     with subtest("disabling the machine leaves them, until they are ended"):
         host = m.succeed("hostname").strip()

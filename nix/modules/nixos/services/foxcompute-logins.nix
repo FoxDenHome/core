@@ -62,6 +62,11 @@ in
       default = 2300;
       description = "Login N has the SSH port N above this one";
     };
+    untrusted = lib.mkOption {
+      type = bool;
+      default = true;
+      description = "Take claims for untrusted code, which are kept off the host's network and the LAN";
+    };
     dir = lib.mkOption {
       type = str;
       # / is in memory
@@ -112,6 +117,7 @@ in
       path = [
         config.programs.ssh.package
         config.systemd.package
+        pkgs.iproute2 # for the networks of untrusted claims
       ];
       serviceConfig = {
         # The logins are units of their own, and stay when this restarts
@@ -129,6 +135,7 @@ in
             "-gpu-groups"
             "render,video"
           ]
+          + lib.optionalString cfg.untrusted " -pasta ${pkgs.passt}/bin/pasta -socket-proxy ${config.systemd.package}/lib/systemd/systemd-socket-proxyd"
           + lib.concatMapStrings (p: " -property ${lib.escapeShellArg p}") properties;
         Restart = "always";
         RestartSec = 5;
@@ -155,6 +162,7 @@ in
         ];
         RestrictAddressFamilies = [
           "AF_INET"
+          "AF_NETLINK" # the host's own addresses
           "AF_UNIX"
         ];
         RestrictNamespaces = true;

@@ -18,10 +18,12 @@ type Order struct {
 	CPULimitPercent int `json:"cpu_limit_percent,omitempty"`
 	// OOMScoreAdjust is lower the more it requested, so that when claims run out of
 	// memory together, those beyond their requests are killed first
-	OOMScoreAdjust int       `json:"oom_score_adjust,omitempty"`
-	GPU            bool      `json:"gpu,omitempty"`
-	Expires        time.Time `json:"expires"`
-	Keys           []string  `json:"keys"` // SSH public keys that may log in
+	OOMScoreAdjust int  `json:"oom_score_adjust,omitempty"`
+	GPU            bool `json:"gpu,omitempty"`
+	// Untrusted keeps it off the host's network and the LAN
+	Untrusted bool      `json:"untrusted,omitempty"`
+	Expires   time.Time `json:"expires"`
+	Keys      []string  `json:"keys"` // SSH public keys that may log in
 }
 
 // Orders are all of a machine's. Claims that aren't in there are over.
@@ -37,4 +39,7 @@ type Login struct {
 	Claim   string `json:"claim"`
 	HostKey string `json:"host_key,omitempty"` // set once one can log in
 	Error   string `json:"error,omitempty"`
+	// Untrusted confirms Order's. A foxcompute-logins that doesn't know it would make a
+	// login like any other.
+	Untrusted bool `json:"untrusted,omitempty"`
 }

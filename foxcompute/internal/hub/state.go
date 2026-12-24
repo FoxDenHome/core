@@ -55,6 +55,7 @@ type Want struct {
 	Features      []string `json:"features,omitempty" jsonschema:"CPU features needed, as list_compute spells them, such as avx512f, sha_ni or amx_tile"`
 	KVM           bool     `json:"kvm,omitempty" jsonschema:"you need to run VMs"`
 	Tools         []string `json:"tools,omitempty" jsonschema:"tools the machine must have, as list_compute names them, such as nix or podman"`
+	Untrusted     bool     `json:"untrusted,omitempty" jsonschema:"for code you don't trust: the login has the internet, but neither the LAN nor the machine's localhost and Nix daemon. Not all machines can do it"`
 	Exclusive     bool     `json:"exclusive,omitempty" jsonschema:"no other claims on the machine meanwhile, for benchmarks"`
 }
 

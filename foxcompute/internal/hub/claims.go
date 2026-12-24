@@ -76,6 +76,8 @@ func (h *Hub) suits(n *Node, w Want, minutes int) string {
 		return fmt.Sprintf("is x86-64-v%d", r.CPU.Level)
 	case w.KVM && !r.System.KVM:
 		return "has no KVM"
+	case w.Untrusted && !r.Meta.Untrusted:
+		return "can't keep untrusted claims off its network"
 	}
 	for _, f := range w.Features {
 		if !slices.Contains(r.CPU.Features, f) {

@@ -206,6 +206,7 @@ in
               "-logins"
               "/run/foxcompute-logins/status.json"
             ]
+            ++ lib.optional (agentConfig.logins.enable && agentConfig.logins.untrusted) "-untrusted"
             ++ lib.optionals nvidia [
               "-nvidia-smi"
               "${lib.getBin config.hardware.nvidia.package}/bin/nvidia-smi"

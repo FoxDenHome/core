@@ -27,8 +27,18 @@ func main() {
 		cfg.Properties = append(cfg.Properties, p)
 		return nil
 	})
+	flag.StringVar(&cfg.Pasta, "pasta", "", "path of pasta, for untrusted claims")
+	flag.StringVar(&cfg.SocketProxy, "socket-proxy", "", "path of systemd-socket-proxyd, for untrusted claims")
+	checkBlocked := flag.Bool("check-blocked", false, "only check that this process can't reach the host's localhost")
 	groups := flag.String("gpu-groups", "", "comma-separated groups for claims of a GPU")
 	flag.Parse()
+	if *checkBlocked {
+		if err := logins.CheckBlocked(); err != nil {
+			slog.Error("untrusted claims", "err", err)
+			os.Exit(1)
+		}
+		return
+	}
 	cfg.Status = cfg.RunDir + "/status.json"
 	if *groups != "" {
 		cfg.GPUGroups = strings.Split(*groups, ",")

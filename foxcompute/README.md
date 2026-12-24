@@ -30,6 +30,7 @@ add to a `CLAUDE.md`, unless you want it used without being asked.
 ./claim.py --cpu 8 --ram 16 --time 2h          # a shell on the best machine
 ./claim.py --cpu 4 --ram 8 --gpu --node bengalfox
 ./claim.py --cpu 16 --ram 32 -- nix build ...  # a command instead
+./claim.py --untrusted                         # for code you don't trust: internet, but no LAN
 ```
 
 It takes a token from the admin page, in `~/.config/foxcompute/token` or `$FOXCOMPUTE_TOKEN`.
@@ -162,11 +163,12 @@ A claim gets what builds, tests, containers and VMs need, and as little else as 
   `PrivateUsers`, `RestrictNamespaces`, `ProtectKernelTunables`, `SystemCallArchitectures`,
   `MemoryDenyWriteExecute`, `LockPersonality`.
 
-What it doesn't do, so **it isn't enough for code you really don't trust**:
+What it doesn't do:
 
 - Claims share the host's network: they reach what listens on its `localhost`, and all
-  the LAN that it does.
-- They share its kernel, and user namespaces, `/dev/kvm` and GPU drivers are a lot of it to attack.
+  the LAN that it does. For code you don't trust, make them [untrusted](#untrusted-claims).
+- All of them share its kernel, and user namespaces, `/dev/kvm` and GPU drivers are a lot of
+  it to attack. Run what may be hostile in a VM in an untrusted claim.
 - The disk space a claim uses has no limit.
 - Agents can still log in as you, if they have your SSH key. They are told not to.
 - Nix builds run in the Nix daemon: limited to the claim's threads, but neither to its memory
@@ -176,6 +178,26 @@ On machines without NixOS, `internal/hub/install.sh` sets up what `foxcompute-lo
 does here, so change both. A machine that makes no logins can't be claimed.
 
 `nix build ./nix#foxcompute.tests.logins -L` tests all of it in a VM (needs KVM, not in CI).
+
+## Untrusted claims
+
+A claim with `untrusted` (`claim.py --untrusted`) has the internet, but neither the LAN nor
+the host's `localhost`:
+
+- It has a network namespace of its own. [pasta](https://passt.top) carries its connections
+  out, in a unit whose `IPAddressDeny` drops what goes to private addresses or the host's own.
+  It is IPv4 only, with public resolvers, so it doesn't see names of the LAN.
+- SSH comes in through `systemd-socket-proxyd`, so logging in works as for any claim.
+- Of `/run` it only has what it needs, and so no sockets of the host's services.
+- It can't use the host's Nix daemon, whose fixed-output builds have the host's network.
+  `nix` uses a store in its home instead, and builds count towards the claim's limits.
+- If the network can't be made, or the kernel doesn't filter, there is no login. The hub only hands
+  one out once the machine confirms that it is untrusted.
+
+Only NixOS hosts do this, except icefox, whose services have public addresses that
+such a claim would reach (`foxDen.services.foxcompute-agent.logins.untrusted`). Other
+machines, rented servers too, don't get these claims. At home, it can still reach what everyone on
+the internet can reach there.
 
 ## Switching machines off, and quiet hours
 

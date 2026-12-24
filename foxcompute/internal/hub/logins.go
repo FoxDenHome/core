@@ -120,6 +120,9 @@ func (h *Hub) login(c *Claim) report.Login {
 	if n := h.st.Nodes[c.Node]; n != nil {
 		for _, l := range n.Report.Logins {
 			if l.Claim == c.ID {
+				if c.Want.Untrusted && l.HostKey != "" && !l.Untrusted {
+					return report.Login{Claim: c.ID, Error: "the machine didn't keep it off its network"}
+				}
 				return l
 			}
 		}
@@ -160,7 +163,7 @@ func (h *Hub) Orders(ctx context.Context, secret, node, hash string) (report.Ord
 				Claim: c.ID, Slot: c.Slot, Threads: c.Want.Threads, MemoryMB: memoryMB(c),
 				MemoryMaxMB: min(limit, 2*memoryMB(c)), MemoryLimitMB: limit,
 				CPULimitPercent: int(threadLimit(n, c) * 100), OOMScoreAdjust: oomScoreAdjust(n, c),
-				GPU: c.Want.GPU, Expires: c.Expires, Keys: keys,
+				GPU: c.Want.GPU, Untrusted: c.Want.Untrusted, Expires: c.Expires, Keys: keys,
 			})
 		}
 		slices.SortFunc(o.Claims, func(a, b report.Order) int { return cmp.Compare(a.Slot, b.Slot) })

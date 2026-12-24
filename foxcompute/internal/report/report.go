@@ -37,6 +37,8 @@ type Meta struct {
 	// none. Number N is the user foxcompute-N, on port LoginPort+N.
 	Logins    int `json:"logins,omitempty"`
 	LoginPort int `json:"login_port,omitempty"`
+	// Untrusted says that it can keep claims off its network.
+	Untrusted bool `json:"untrusted,omitempty"`
 }
 
 type CPU struct {

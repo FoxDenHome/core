@@ -51,6 +51,9 @@ type Config struct {
 	GPUGroups []string
 	// Properties are more of the claims' units, for what depends on the host.
 	Properties []string
+	// Pasta and SocketProxy (systemd-socket-proxyd) make the network of untrusted
+	// claims, which are refused without them.
+	Pasta, SocketProxy string
 }
 
 // system is what tests replace.
@@ -233,7 +236,7 @@ func (m *Manager) reconcile(slot int) error {
 	wanted = wanted && m.now().Before(want.Expires)
 
 	_, err = os.Lstat(m.slotDir(slot))
-	if err == nil && (cur == nil || !wanted || want.Claim != cur.Claim) {
+	if err == nil && (cur == nil || !wanted || want.Claim != cur.Claim || want.Untrusted != cur.Untrusted) {
 		m.set(slot, nil)
 		if err := m.clean(slot); err != nil {
 			return err
@@ -252,7 +255,7 @@ func (m *Manager) reconcile(slot int) error {
 	}
 	if running && !m.ready(want.Claim, slot) { // we were restarted, the login wasn't
 		if key, err := m.publicKey(slot); err == nil {
-			m.set(slot, &report.Login{Claim: want.Claim, HostKey: key})
+			m.set(slot, &report.Login{Claim: want.Claim, HostKey: key, Untrusted: want.Untrusted})
 		} else {
 			running = false
 		}
@@ -282,7 +285,7 @@ func (m *Manager) reconcile(slot int) error {
 		m.set(slot, &report.Login{Claim: want.Claim, Error: "the login could not be made; a person has to look at the logs of foxcompute-logins there"})
 		return err
 	}
-	m.set(slot, &report.Login{Claim: want.Claim, HostKey: hostKey})
+	m.set(slot, &report.Login{Claim: want.Claim, HostKey: hostKey, Untrusted: want.Untrusted})
 	slog.Info("login ready", "slot", slot, "claim", want.Claim)
 	return nil
 }
@@ -419,6 +422,12 @@ func (m *Manager) setUp(slot int, o report.Order, fresh bool) (hostKey string, e
 	}
 	// The builds run in the Nix daemon, outside of the claim's limits
 	nix := fmt.Sprintf("cores = %d\nmax-jobs = 1\n", o.Threads)
+	if o.Untrusted {
+		nix += untrustedNix(home)
+		if err := writeFile(filepath.Join(run, "resolv.conf"), []byte(untrustedResolvers), 0o644, 0); err != nil {
+			return "", err
+		}
+	}
 	if err := writeFile(filepath.Join(run, "nix.conf"), []byte(nix), 0o640, gid); err != nil {
 		return "", err
 	}
@@ -442,7 +451,11 @@ func (m *Manager) sshdConfig(slot int, o report.Order) string {
 	if m.cfg.Path != "" {
 		path = " PATH=" + m.cfg.Path
 	}
-	return fmt.Sprintf(`Port %d
+	listen := ""
+	if o.Untrusted { // the proxy is the only way in
+		listen = "ListenAddress 127.0.0.1\n"
+	}
+	return fmt.Sprintf(`%sPort %d
 HostKey %s/host_key
 AuthorizedKeysFile %s/authorized_keys
 AllowUsers %s%d
@@ -458,7 +471,7 @@ ClientAliveCountMax 10
 MaxSessions 100
 Subsystem sftp internal-sftp
 SetEnv FOXCOMPUTE_CLAIM=%s OMP_NUM_THREADS=%d NIX_USER_CONF_FILES=%s/nix.conf XDG_RUNTIME_DIR=/run/%s%s
-`, m.cfg.Port+slot, run, run, m.cfg.User, slot, o.Claim, o.Threads, run, unit(slot), path)
+`, listen, m.cfg.Port+slot, run, run, m.cfg.User, slot, o.Claim, o.Threads, run, unit(slot), path)
 }
 
 func writeFile(path string, b []byte, mode os.FileMode, gid int) error {

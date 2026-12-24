@@ -177,3 +177,29 @@ func TestLogins(t *testing.T) {
 		}
 	}
 }
+
+func TestUntrusted(t *testing.T) {
+	e := newEnv(t)
+	e.machine("a", 16, 64, nil)
+	w := Want{Threads: 1, MemoryGB: 1, Untrusted: true}
+	if _, err := e.Claim("t", "agent", "test", w, 0, true, ""); err == nil {
+		t.Error("a machine that can't do it took the claim")
+	}
+	logins := func(l ...report.Login) {
+		e.machine("a", 16, 64, func(r *report.Report) { r.Meta.Untrusted, r.Logins = true, l })
+	}
+	logins()
+	c := e.claimOK(w)
+	if o, err := e.Orders(context.Background(), agentToken, "a", ""); err != nil || !o.Claims[0].Untrusted {
+		t.Errorf("%+v %v", o, err)
+	}
+	// It has to confirm it, or nobody gets the login
+	logins(report.Login{Claim: c.ID, HostKey: "ssh-ed25519 HOST"})
+	if g := e.granted(c); g.SSH != "" || g.Problem == "" {
+		t.Errorf("%+v", g)
+	}
+	logins(report.Login{Claim: c.ID, HostKey: "ssh-ed25519 HOST", Untrusted: true})
+	if g := e.granted(c); g.SSH == "" || g.Problem != "" {
+		t.Errorf("%+v", g)
+	}
+}

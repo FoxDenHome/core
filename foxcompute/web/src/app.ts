@@ -11,6 +11,7 @@ interface Want {
 	limit_threads?: number;
 	limit_memory_gb?: number;
 	gpu?: boolean;
+	untrusted?: boolean;
 	exclusive?: boolean;
 	node?: string;
 }
@@ -214,7 +215,7 @@ function bar(label: string, used: number, total: number, text: string): HTMLElem
 function claimText(c: Claim): string {
 	const w = c.want;
 	const upTo = (limit: number | undefined, request: number): string => (limit === undefined || limit <= request ? "" : ` (up to ${Number(limit.toFixed(1))})`);
-	return `${w.threads}${upTo(w.limit_threads, w.threads)} threads, ${w.memory_gb}${upTo(w.limit_memory_gb, w.memory_gb)} GB${w.gpu === true ? ", GPU" : ""}${w.exclusive === true ? ", exclusive" : ""}`;
+	return `${w.threads}${upTo(w.limit_threads, w.threads)} threads, ${w.memory_gb}${upTo(w.limit_memory_gb, w.memory_gb)} GB${w.gpu === true ? ", GPU" : ""}${w.exclusive === true ? ", exclusive" : ""}${w.untrusted === true ? ", untrusted" : ""}`;
 }
 
 function claimItem(c: Claim, until: string): HTMLElement {

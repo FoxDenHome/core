@@ -29,6 +29,7 @@ Before heavy work (big builds, test suites, fuzzing, benchmarks, training) anywh
    When the claim ends, whatever the reason, all its processes are killed and its files are deleted, so copy results out as you go. Push from where you were started: there are no credentials there, and don't put any there.
    Builds with nix run in the machine's Nix daemon, limited to the threads you requested but not to your memory.
    GPUs can only be used by claims made with gpu: true, which share all GPUs of the machine. It can't be added later. list_compute shows who has it, and how busy the GPUs are.
+   For code you don't trust, claim with untrusted: true. That login has the internet, but not the LAN, the machine's localhost, or its Nix daemon: nix works with a store in the home there. It isn't a VM: the kernel is the machine's.
    You are not root, on rented servers neither. All machines have Nix for tools that are missing: nix shell nixpkgs#cmake -c ...
 4. renew_claim if it takes longer, release_claim when done. A machine that is "closed" is disabled or in quiet hours, as someone may sleep next to it: it takes no new claims, so leave it alone unless you have one there already. That one goes on until it ends, but can't be renewed. Release only claims you made, by the ID you got: other agents may share your token.
 

@@ -266,6 +266,35 @@ func TestGPU(t *testing.T) {
 	}
 }
 
+func TestUntrusted(t *testing.T) {
+	e := newEnv(t)
+	o := e.claim("c-a", 1)
+	e.order(o)
+	e.step()
+	if e.status[1].Untrusted {
+		t.Error("says it is off the network, which it isn't")
+	}
+	// Made by an older version that didn't know about it
+	o.Untrusted = true
+	e.order(o)
+	e.step()
+	if e.sys.starts != 2 || !e.status[1].Untrusted {
+		t.Errorf("starts %d, %+v", e.sys.starts, e.status[1])
+	}
+	e.restart(e.cfg)
+	e.order(o)
+	e.step()
+	if e.sys.starts != 2 || !e.status[1].Untrusted {
+		t.Errorf("after a restart: starts %d, %+v", e.sys.starts, e.status[1])
+	}
+	if err := (systemd{}).start(1, o); err == nil {
+		t.Error("started without a way to keep it off the network")
+	}
+	if len((systemd{}).untrusted(1, e.claim("c-a", 1))) != 0 {
+		t.Error("changes other claims")
+	}
+}
+
 func TestFailedStart(t *testing.T) {
 	e := newEnv(t)
 	e.sys.failing = true
