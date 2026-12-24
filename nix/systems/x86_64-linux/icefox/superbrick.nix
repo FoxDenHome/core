@@ -5,7 +5,7 @@ in
 {
   # SuperBrick in the browser, and its accounts (/account). A closed alpha:
   # an account takes an invite, which `superbrick-invite` prints (as root)
-  foxDen.services.superbrick-master = {
+  foxDen.services.superbrick-hub = {
     enable = true;
     host = "bricks";
     registration = false;
