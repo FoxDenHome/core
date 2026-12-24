@@ -186,7 +186,7 @@ func (h *Hub) schedule() (changed bool) {
 			c.State, c.Ended, changed = ClaimExpired, now, true
 		}
 	}
-	changed = h.closeClaims(now) || changed
+	changed = h.endLost(now) || changed
 	for _, c := range h.st.Claims {
 		if c.State != ClaimQueued {
 			continue
@@ -278,7 +278,7 @@ func (h *Hub) claim(token, id string) (*Claim, error) {
 	return nil, fmt.Errorf("no claim %q of yours", id)
 }
 
-// Renew makes an active claim last this long from now on.
+// Renew makes an active claim last this long from now on, but not into quiet hours.
 func (h *Hub) Renew(token, id string, minutes int) (Claim, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -294,8 +294,22 @@ func (h *Hub) Renew(token, id string, minutes int) (Claim, error) {
 		minutes = c.Minutes
 	}
 	minutes = min(minutes, int(maxClaim.Minutes()))
-	c.Expires = h.cfg.Now().UTC().Add(time.Duration(minutes) * time.Minute)
-	h.schedule() // not into quiet hours
+	if n := h.st.Nodes[c.Node]; n != nil {
+		if why := h.closed(n); why != "" {
+			return *c, fmt.Errorf("%s is closed (%s), so the claim can't be renewed; it still lasts until %s", c.Node, why, c.Expires.Format(time.RFC3339))
+		}
+	}
+	expires := h.cfg.Now().UTC().Add(time.Duration(minutes) * time.Minute)
+	if at := h.closesAt(c.Node); !at.IsZero() && expires.After(at) {
+		// A claim from before the hours were set may last longer already
+		if expires.After(c.Expires) {
+			expires = c.Expires
+		}
+		if expires.Before(at) {
+			expires = at
+		}
+	}
+	c.Expires = expires
 	return *c, h.save()
 }
 

@@ -17,9 +17,9 @@ type NodeView struct {
 	Description string    `json:"description,omitempty"`
 	SSH         string    `json:"ssh,omitempty" jsonschema:"its address; how to log in is in the answer to a claim"`
 	Tags        []string  `json:"tags,omitempty"`
-	Claimable   bool      `json:"claimable" jsonschema:"false: disabled, don't use it"`
-	Closed      string    `json:"closed,omitempty" jsonschema:"why nobody may use it now"`
-	ClosesAt    time.Time `json:"closes_at,omitzero" jsonschema:"when quiet hours start; everything has to be stopped by then"`
+	Claimable   bool      `json:"claimable" jsonschema:"false: disabled, takes no new claims"`
+	Closed      string    `json:"closed,omitempty" jsonschema:"why it takes no new claims now; those on it go on until they end"`
+	ClosesAt    time.Time `json:"closes_at,omitzero" jsonschema:"when quiet hours start; claims have to fit in before, and can't be renewed beyond"`
 	Quiet       Quiet     `json:"quiet_hours,omitzero"`
 	Free        Room      `json:"free" jsonschema:"what a claim can still get"`
 
@@ -116,8 +116,10 @@ func (h *Hub) granted(c Claim) Granted {
 	}
 	end := c.Expires.Format(time.RFC3339)
 	quiet := ""
-	if at := h.closesAt(c.Node); !at.IsZero() {
-		quiet = fmt.Sprintf(" No claim there lasts longer than %s, when quiet hours start.", at.Format(time.RFC3339))
+	if why := h.closed(n); why != "" {
+		quiet = fmt.Sprintf(" The machine is closed to new claims (%s): this one goes on until it ends, but can't be renewed.", why)
+	} else if at := h.closesAt(c.Node); !at.IsZero() {
+		quiet = fmt.Sprintf(" It can't be renewed beyond %s, when quiet hours start.", at.Format(time.RFC3339))
 	}
 	login := h.login(&c)
 	switch {

@@ -92,7 +92,7 @@ It takes the SSH keys that `sshUsers` have in Kanidm, and the `ssh_key` given wi
   `CPUWeight=idle`: they only get CPU time nothing else wants. (`nice` can't do that, it only
   counts within a cgroup.) They are also last for the disk, where it has an I/O scheduler,
   and the first to be killed if memory runs out.
-- When the claim ends, by itself, on the admin page or for quiet hours, the unit is stopped,
+- When the claim ends, by itself, or on the admin page, the unit is stopped,
   which kills everything in it, and the home, `/tmp` and `/dev/shm` are deleted. The host
   does that on time even if the hub can't be reached.
 
@@ -118,14 +118,15 @@ does here, so change both. A machine that makes no logins can't be claimed.
 
 Both are set per machine on the admin page, and kept by the hub:
 
-- **Disable** takes a machine away from agents, and ends the claims on it. **Enable** also
+- **Disable** keeps a machine from getting new claims. **Enable** also
   works for a host whose `foxcompute.nix` has `claimable = false`: that is only the default.
-- **Quiet hours** are for machines that someone sleeps next to: times during which agents
-  may not use it, on all or some weekdays, in the time zone of the browser they were set
-  in. Claims end before they start, and a claim that wouldn't be done by then waits until
-  they are over.
+- **Quiet hours** are for machines that someone sleeps next to: times during which it
+  takes no new claims, on all or some weekdays, in the time zone of the browser they were
+  set in. A claim that wouldn't be done before they start waits until they are over, and
+  one that runs can't be renewed beyond their start.
 
-Either way, what agents run there in their logins is killed.
+Either way, claims that are on the machine already go on until the end they had, but can't
+be renewed while it is closed. End them on the admin page if they have to stop now.
 
 ## Renting servers
 

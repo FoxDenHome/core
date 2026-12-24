@@ -15,7 +15,7 @@ type Settings struct {
 	Quiet   Quiet `json:"quiet,omitzero"`
 }
 
-// Quiet is when no agent may use a machine, as someone sleeps next to it.
+// Quiet is when a machine takes no claims, as someone sleeps next to it.
 type Quiet struct {
 	Zone  string  `json:"zone,omitempty" jsonschema:"time zone of the hours"`
 	Hours []Hours `json:"hours,omitempty"`
@@ -146,7 +146,7 @@ func (h *Hub) enabled(n *Node) bool {
 	return *s.Enabled && (claimable || n.Rental == "")
 }
 
-// closed says why agents may not use a machine now, "" if they may.
+// closed says why a machine takes no claims now, "" if it does.
 func (h *Hub) closed(n *Node) string {
 	if n.Report.Meta.Logins == 0 {
 		return "it makes no logins for claims, so nobody can work there"
@@ -168,7 +168,7 @@ func (h *Hub) closesAt(node string) time.Time {
 	return time.Time{}
 }
 
-// SetNode is a person's say about a machine. It ends claims that don't fit it.
+// SetNode is a person's say about a machine. Claims that are on it already stay.
 func (h *Hub) SetNode(name string, s Settings) error {
 	if err := s.Quiet.check(); err != nil {
 		return err
@@ -186,18 +186,17 @@ func (h *Hub) SetNode(name string, s Settings) error {
 	return h.save()
 }
 
-// closeClaims ends claims on machines that are closed, and has the others end
-// when quiet hours start.
-func (h *Hub) closeClaims(now time.Time) (changed bool) {
+// endLost ends claims whose login is gone or about to be: the machine makes none
+// any more, or is a rented server that is being deleted. Claims on a machine that
+// is disabled or in quiet hours go on until they end; a person can end them.
+func (h *Hub) endLost(now time.Time) (changed bool) {
 	for _, c := range h.st.Claims {
 		n := h.st.Nodes[c.Node]
 		if c.State != ClaimActive || n == nil {
 			continue
 		}
-		if why := h.closed(n); why != "" {
-			c.State, c.Ended, c.Message, changed = ClaimExpired, now, c.Node+": "+why, true
-		} else if at := h.closesAt(c.Node); !at.IsZero() && at.Before(c.Expires) {
-			c.Expires, changed = at, true
+		if m := n.Report.Meta; m.Logins == 0 || (n.Rental != "" && !m.Claimable) {
+			c.State, c.Ended, c.Message, changed = ClaimExpired, now, c.Node+": "+h.closed(n), true
 		}
 	}
 	return changed

@@ -83,8 +83,12 @@ func TestEnableDisable(t *testing.T) {
 	e.machine("a", 8, 8, nil)
 	c := e.claimOK(Want{Threads: 1, MemoryGB: 1})
 	e.set("a", false, Quiet{})
-	if got := e.claimNow(c.ID); got.State != ClaimExpired || got.Message != "a: disabled" {
-		t.Errorf("%+v", got)
+	e.Tick()
+	if got := e.claimNow(c.ID); got.State != ClaimActive || !got.Expires.Equal(c.Expires) {
+		t.Errorf("disabling ended or changed a claim: %+v", got)
+	}
+	if _, err := e.Renew("t", c.ID, 300); err == nil || !e.claimNow(c.ID).Expires.Equal(c.Expires) {
+		t.Errorf("renewed on a disabled machine: %v", err)
 	}
 	e.open(e.cfg.StateFile) // it stays so
 	e.machine("a", 8, 8, nil)
@@ -95,6 +99,10 @@ func TestEnableDisable(t *testing.T) {
 	e.set("laptop", true, Quiet{})
 	if c := e.claimOK(Want{Threads: 1, MemoryGB: 1}); c.Node != "laptop" {
 		t.Errorf("a person's word doesn't count over the config: %+v", c)
+	}
+	e.machine("a", 8, 8, func(r *report.Report) { r.Meta.Logins = 0 })
+	if got := e.claimNow(c.ID); got.State != ClaimExpired {
+		t.Errorf("a claim without a login goes on: %+v", got)
 	}
 }
 
@@ -108,8 +116,8 @@ func TestClaimsKeepQuietHours(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.set("a", true, night())
-	if got := e.claimNow(early.ID); got.State != ClaimActive || !got.Expires.Equal(quietAt) {
-		t.Errorf("a claim from before goes on into the night: %+v", got)
+	if got := e.claimNow(early.ID); got.State != ClaimActive || !got.Expires.Equal(early.Expires) {
+		t.Errorf("quiet hours changed a claim from before: %+v", got)
 	}
 	e.machine("a", 8, 8, func(r *report.Report) {
 		r.Logins = []report.Login{{Claim: early.ID, HostKey: "ssh-ed25519 HOST"}}
@@ -117,7 +125,14 @@ func TestClaimsKeepQuietHours(t *testing.T) {
 	if g := e.granted(e.claimNow(early.ID)); !strings.Contains(g.Next, "quiet hours") {
 		t.Errorf("%+v", g)
 	}
-	if c, err := e.Renew("t", early.ID, 300); err != nil || !c.Expires.Equal(quietAt) {
+	if c, err := e.Renew("t", early.ID, 300); err != nil || !c.Expires.Equal(early.Expires) {
+		t.Errorf("renewed further into the night: %+v %v", c, err)
+	}
+	short, err := e.Claim("t", "agent", "test", Want{Threads: 1, MemoryGB: 1}, 30, true, "")
+	if err != nil || short.State != ClaimActive {
+		t.Fatalf("%+v %v", short, err)
+	}
+	if c, err := e.Renew("t", short.ID, 300); err != nil || !c.Expires.Equal(quietAt) {
 		t.Errorf("renewed into the night: %+v %v", c, err)
 	}
 	late, err := e.Claim("t", "agent", "test", Want{Threads: 1, MemoryGB: 1}, 90, true, "")
@@ -128,6 +143,14 @@ func TestClaimsKeepQuietHours(t *testing.T) {
 		t.Error("queued a claim that is longer than any day")
 	}
 	e.now = quietAt
+	e.Tick()
+	if got := e.claimNow(early.ID); got.State != ClaimActive {
+		t.Errorf("quiet hours ended a claim from before: %+v", got)
+	}
+	if _, err := e.Renew("t", early.ID, 300); err == nil {
+		t.Error("renewed in quiet hours")
+	}
+	e.now = early.Expires
 	e.Tick()
 	if got := e.claimNow(early.ID); got.State != ClaimExpired {
 		t.Errorf("%+v", got)

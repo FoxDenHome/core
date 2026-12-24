@@ -27,7 +27,7 @@ Before heavy work (big builds, test suites, fuzzing, benchmarks, training) anywh
    When the claim ends, whatever the reason, all its processes are killed and its files are deleted, so copy results out as you go. Push from where you were started: there are no credentials there, and don't put any there.
    Builds with nix run in the machine's Nix daemon, limited to your threads but not to your memory.
    You are not root, on rented servers neither. All machines have Nix for tools that are missing: nix shell nixpkgs#cmake -c ...
-4. renew_claim if it takes longer, release_claim when done. A machine that is "closed" is disabled or in quiet hours, as someone may sleep next to it: leave it alone. Release only claims you made, by the ID you got: other agents may share your token.
+4. renew_claim if it takes longer, release_claim when done. A machine that is "closed" is disabled or in quiet hours, as someone may sleep next to it: it takes no new claims, so leave it alone unless you have one there already. That one goes on until it ends, but can't be renewed. Release only claims you made, by the ID you got: other agents may share your token.
 
 If our own machines won't do, search_offers and request_server ask a person to approve renting one, by the hour. Our own machines are free, so prefer them. End rented servers with end_server when you're done: they cost money until then, and their disks go with them.
 
@@ -216,7 +216,7 @@ func (h *Hub) mcpServer() *mcp.Server {
 			}
 			return h.granted(c), nil
 		})
-	tool(s, "renew_claim", "Keep an active claim for longer.", write,
+	tool(s, "renew_claim", "Keep an active claim for longer. Not on a machine that is closed, nor into its quiet hours.", write,
 		func(_ context.Context, token string, in renewIn) (Granted, error) {
 			c, err := h.Renew(token, in.ClaimID, in.Minutes)
 			if err != nil {

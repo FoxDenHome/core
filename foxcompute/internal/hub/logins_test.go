@@ -103,8 +103,16 @@ func TestLogins(t *testing.T) {
 		t.Error("a claim on a machine that makes no logins")
 	}
 
-	// Disabling it ends them on the machine, too
+	// Disabling it leaves them, until a person ends them
 	e.set("a", false, Quiet{})
+	if o := orders(""); len(o.Claims) != 2 {
+		t.Errorf("%+v", o)
+	}
+	for _, c := range []Claim{one, two} {
+		if _, err := e.Release("", c.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if o := orders(o.Hash); len(o.Claims) != 0 {
 		t.Errorf("%+v", o)
 	}

@@ -300,7 +300,7 @@ function editQuiet(m: Machine): Promise<void> {
 	});
 	dialog.replaceChildren(
 		el("h3", "", `Quiet hours of ${m.name}`),
-		el("p", "small dim", `Agents may not use it then, and have to be done before. Days are those the hours start on. Times are in ${zone}.`),
+		el("p", "small dim", `It takes no new claims then, and those made before have to fit in before. Claims that are on it already go on until they end, or you end them. Days are those the hours start on. Times are in ${zone}.`),
 		rows, problem, el("div", "row", ok, more, cancel));
 	dialog.showModal();
 	return Promise.resolve();
@@ -336,7 +336,7 @@ function machine(m: Machine): HTMLElement {
 		claims.length === 0 ? null : el("ul", "", ...claims.map((x) => claimItem(x, "until"))),
 		el("div", "row",
 			button(m.claimable ? "Disable" : "Enable", "small", () => save(m, !m.claimable, quiet),
-				m.claimable && claims.length > 0 ? `Disable ${m.name}? This ends ${claims.length} claim(s) on it, kills what they run and deletes their files.` : ""),
+				m.claimable && claims.length > 0 ? `Disable ${m.name}? The ${claims.length} claim(s) on it go on until they end, or you end them.` : ""),
 			button("Quiet hours", "small", () => editQuiet(m))));
 }
 
