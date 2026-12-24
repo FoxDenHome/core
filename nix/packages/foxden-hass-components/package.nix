@@ -103,7 +103,7 @@ let
       owner = "alandtse";
       domain = "tesla_custom";
       # renovate: datasource=github-tags depName=alandtse/tesla versioning=pep440
-      version = "3.29.0";
+      version = "3.30.0";
       src = fetchFromGitHub {
         inherit owner;
         repo = "tesla";
