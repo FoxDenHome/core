@@ -52,7 +52,7 @@ let
   # localthings 0.41.0 (what the live entries were made with) wants >=0.1.25
   smartthings-local = py.smartthings-local.overridePythonAttrs (old: rec {
     # renovate: datasource=github-tags depName=QuiteYellow/SmartThings-Local versioning=pep440
-    version = "0.1.27";
+    version = "0.1.29";
     src = fetchFromGitHub {
       owner = "QuiteYellow";
       repo = "SmartThings-Local";
