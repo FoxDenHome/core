@@ -16,9 +16,10 @@ func withLogins(l ...report.Login) func(*report.Report) {
 	}
 }
 
-func TestMemoryBurst(t *testing.T) {
+func TestLimits(t *testing.T) {
 	e := newEnv(t)
 	e.machine("a", 16, 20, func(r *report.Report) { r.Meta.ReserveMemoryGB = 4 })
+	const gb = 1024
 	check := func(want ...int) {
 		t.Helper()
 		o, err := e.Orders(context.Background(), agentToken, "a", "")
@@ -27,25 +28,72 @@ func TestMemoryBurst(t *testing.T) {
 		}
 		var got []int
 		for _, c := range o.Claims {
-			got = append(got, c.MemoryMaxMB)
+			got = append(got, c.MemoryLimitMB)
+			if c.MemoryMaxMB > 2*c.MemoryMB || c.MemoryMaxMB > c.MemoryLimitMB {
+				t.Errorf("an older foxcompute-logins refuses %+v", c)
+			}
 		}
-		if !slices.Equal(got, want) {
-			t.Errorf("%v, not %v", got, want)
-		}
-	}
-	e.claimOK(Want{Threads: 1, MemoryGB: 8})
-	check(10 * 1024)
-	// 2 of 16 GB are left for both
-	two := e.claimOK(Want{Threads: 1, MemoryGB: 6})
-	check(8*1024*16/14, 6*1024*16/14)
-	three := e.claimOK(Want{Threads: 1, MemoryGB: 2})
-	check(8*1024, 6*1024, 2*1024)
-	for _, c := range []Claim{two, three} {
-		if _, err := e.Release("t", c.ID); err != nil {
-			t.Fatal(err)
+		if !slices.Equal(got, want) || o.MemoryMB != 16*gb {
+			t.Errorf("%v, not %v (of %d)", got, want, o.MemoryMB)
 		}
 	}
-	check(10 * 1024)
+	one := e.claimOK(Want{Threads: 1, MemoryGB: 8})
+	if one.Want.LimitThreads != 1.5 || one.Want.LimitMemoryGB != 10 {
+		t.Errorf("%+v", one.Want)
+	}
+	check(10 * gb)
+	// Both can have what nobody requested, but nothing that somebody did
+	e.claimOK(Want{Threads: 1, MemoryGB: 2, LimitThreads: 100, LimitMemoryGB: 100})
+	check(10*gb, 8*gb)
+	three := e.claimOK(Want{Threads: 14, MemoryGB: 6, LimitThreads: 14, LimitMemoryGB: 6})
+	if three.State != ClaimActive {
+		t.Errorf("limits take room: %+v", three)
+	}
+	check(8*gb, 2*gb, 6*gb)
+	o, err := e.Orders(context.Background(), agentToken, "a", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range [][2]int{{150, 500}, {1600, 875}, {1400, 625}} {
+		if c := o.Claims[i]; c.CPULimitPercent != want[0] || c.OOMScoreAdjust != want[1] {
+			t.Errorf("%+v, not %v", c, want)
+		}
+	}
+	if c := e.claimOK(Want{Threads: 1, MemoryGB: 1}); c.State != ClaimQueued {
+		t.Errorf("requested twice: %+v", c)
+	} else if _, err := e.Release("t", c.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Release("t", three.ID); err != nil {
+		t.Fatal(err)
+	}
+	check(10*gb, 8*gb)
+	for _, w := range []Want{{Threads: 2, MemoryGB: 1, LimitThreads: 1}, {Threads: 1, MemoryGB: 2, LimitMemoryGB: 1}, {Threads: 1, MemoryGB: 1, LimitMemoryGB: -1}} {
+		if _, err := e.Claim("t", "agent", "test", w, 0, true, ""); err == nil {
+			t.Errorf("took %+v", w)
+		}
+	}
+}
+
+// Memory a claim uses beyond its request is still there for others to request.
+func TestBurstsLockNobodyOut(t *testing.T) {
+	e := newEnv(t)
+	e.machine("a", 16, 64, nil)
+	e.claimOK(Want{Threads: 1, MemoryGB: 8, LimitMemoryGB: 64})
+	using := func(claim, available float64) {
+		e.machine("a", 16, 64, func(r *report.Report) {
+			r.Memory.AvailableGB, r.ClaimMemoryGB = available, map[int]float64{1: claim}
+		})
+	}
+	free := func() float64 { return e.Overview().Nodes[0].Free.MemoryGB }
+	using(50, 14)
+	if got := free(); got != 56 {
+		t.Errorf("%v GB free", got)
+	}
+	using(4, 14) // something else uses it
+	if got := free(); got != 14 {
+		t.Errorf("%v GB free", got)
+	}
 }
 
 func TestLogins(t *testing.T) {

@@ -1,6 +1,7 @@
 package logins
 
 import (
+	"cmp"
 	"fmt"
 	"net"
 	"os/exec"
@@ -61,17 +62,21 @@ func (s systemd) stop(slot int) error {
 	return command("systemctl", "stop", name)
 }
 
-// limits are what a claim gets, and how far it can go beyond what it reserved.
+// limits are how far a claim can go beyond what it requested.
 func limits(o report.Order) []string {
+	cpu := o.CPULimitPercent
+	if cpu == 0 { // from an older hub
+		cpu = o.Threads * 150
+	}
 	return []string{
-		// Half more than reserved while the CPU has nothing else to do. When claims
-		// compete, each gets a share by what it reserved.
-		fmt.Sprintf("CPUQuota=%d%%", o.Threads*150),
+		// While the CPU has nothing else to do. When claims compete, each gets a share
+		// by what it requested.
+		fmt.Sprintf("CPUQuota=%d%%", cpu),
 		fmt.Sprintf("CPUWeight=%d", min(o.Threads*10, 10000)),
 		// The hub says how much there is to spare. No MemoryHigh, which makes what goes
 		// beyond it crawl instead of fail, and no swap, which would get around the limit
 		// (and keep systemd busy when the limit is lowered).
-		fmt.Sprintf("MemoryMax=%dM", max(o.MemoryMB, o.MemoryMaxMB)),
+		fmt.Sprintf("MemoryMax=%dM", cmp.Or(o.MemoryLimitMB, o.MemoryMaxMB, o.MemoryMB)),
 		"MemorySwapMax=0",
 	}
 }
@@ -79,6 +84,11 @@ func limits(o report.Order) []string {
 // limit's settings go away with the unit, as that is a transient one.
 func (s systemd) limit(slot int, o report.Order) error {
 	return command("systemctl", append([]string{"set-property", "--runtime", unit(slot) + ".service"}, limits(o)...)...)
+}
+
+// limitAll is for what the limits of the claims add up to beyond what they can have.
+func (s systemd) limitAll(memoryMB int) error {
+	return command("systemctl", "set-property", "--runtime", "foxcompute.slice", fmt.Sprintf("MemoryMax=%dM", memoryMB))
 }
 
 func (s systemd) start(slot int, o report.Order) error {
@@ -96,7 +106,7 @@ func (s systemd) start(slot int, o report.Order) error {
 		// Behind everything else, along with the slice's weights
 		"Nice=19",
 		"IOSchedulingClass=idle",
-		"OOMScoreAdjust=1000",
+		fmt.Sprintf("OOMScoreAdjust=%d", cmp.Or(o.OOMScoreAdjust, 1000)),
 		"OOMPolicy=continue", // not the whole claim
 
 		// All of it goes at the end
@@ -114,7 +124,7 @@ func (s systemd) start(slot int, o report.Order) error {
 		"RuntimeDirectory=" + unit(slot),
 		"RuntimeDirectoryMode=0700",
 		"ProtectHome=yes",
-	}, s.groups(o)) {
+	}, s.gpu(o)) {
 		args = append(args, "--property="+p)
 	}
 	args = append(args, "--", s.cfg.SSHD, "-D", "-e", "-f", filepath.Join(s.cfg.RunDir, fmt.Sprint(slot), "sshd_config"))
@@ -136,8 +146,30 @@ func (s systemd) hostKey(file string) error {
 	return command("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "", "-f", file)
 }
 
-func (s systemd) groups(o report.Order) []string {
-	if !o.GPU || len(s.cfg.GPUGroups) == 0 {
+// Devices a claim can use without asking for a GPU, besides null, ptys and the like.
+var devices = []string{"/dev/kvm", "/dev/fuse", "/dev/net/tun", "/dev/vhost-net", "/dev/vhost-vsock"}
+
+// gpuDevices are hidden from claims without a GPU. What keeps them from using one is
+// that it isn't in devices, so it doesn't matter if this misses any.
+func gpuDevices() string {
+	paths := []string{"-/dev/dri", "-/dev/kfd", "-/dev/nvidiactl", "-/dev/nvidia-modeset", "-/dev/nvidia-uvm", "-/dev/nvidia-uvm-tools", "-/dev/nvidia-caps"}
+	for n := range 16 {
+		paths = append(paths, fmt.Sprintf("-/dev/nvidia%d", n))
+	}
+	return strings.Join(paths, " ")
+}
+
+// gpu gives a claim that asked for it all GPUs, and keeps the others from them: their
+// devices are often open to all users.
+func (s systemd) gpu(o report.Order) []string {
+	if !o.GPU {
+		out := []string{"DevicePolicy=closed", "InaccessiblePaths=" + gpuDevices()}
+		for _, d := range devices {
+			out = append(out, "DeviceAllow="+d+" rw")
+		}
+		return out
+	}
+	if len(s.cfg.GPUGroups) == 0 {
 		return nil
 	}
 	return []string{"SupplementaryGroups=" + strings.Join(s.cfg.GPUGroups, " ")}

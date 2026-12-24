@@ -21,7 +21,7 @@ type NodeView struct {
 	Closed      string    `json:"closed,omitempty" jsonschema:"why it takes no new claims now; those on it go on until they end"`
 	ClosesAt    time.Time `json:"closes_at,omitzero" jsonschema:"when quiet hours start; claims have to fit in before, and can't be renewed beyond"`
 	Quiet       Quiet     `json:"quiet_hours,omitzero"`
-	Free        Room      `json:"free" jsonschema:"what a claim can still get"`
+	Free        Room      `json:"free" jsonschema:"what a claim can still request; the limits of claims don't count"`
 
 	CPU    report.CPU    `json:"cpu"`
 	Memory report.Memory `json:"memory"`
@@ -132,7 +132,7 @@ func (h *Hub) granted(c Claim) Granted {
 	}
 	g.KnownHosts = c.ID + " " + login.HostKey
 	g.SSH = fmt.Sprintf("ssh -p %d -o HostKeyAlias=%s foxcompute-%d@%s", n.Report.Meta.LoginPort+c.Slot, c.ID, c.Slot, n.Report.Meta.SSH)
-	g.Next = fmt.Sprintf("Add the known_hosts line, log in, and work in the home, which is empty and only yours. You have %d threads and %g GB; tell your tools (-j), as nproc shows the whole machine. Going well beyond the memory gets processes killed. At %s, or when you release it, everything still running is killed and the home and /tmp are deleted: copy your results out before. renew_claim if it takes longer; release_claim as soon as you're done.%s",
-		c.Want.Threads, c.Want.MemoryGB, end, quiet)
+	g.Next = fmt.Sprintf("Add the known_hosts line, log in, and work in the home, which is empty and only yours. %d threads and %g GB are reserved for you; tell your tools (-j), as nproc shows the whole machine. While nobody else needs it, you may use up to %g threads and %.1f GB. Going beyond that memory gets processes killed, and so may anything beyond the %g GB when other claims need it. At %s, or when you release it, everything still running is killed and the home and /tmp are deleted: copy your results out before. renew_claim if it takes longer; release_claim as soon as you're done.%s",
+		c.Want.Threads, c.Want.MemoryGB, threadLimit(n, &c), float64(h.memoryLimitMB(n, &c))/1024, c.Want.MemoryGB, end, quiet)
 	return g
 }

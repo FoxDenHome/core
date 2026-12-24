@@ -16,6 +16,8 @@ type Report struct {
 	Load     Load      `json:"load"`
 	Top      []Unit    `json:"top_units,omitempty"`
 	Logins   []Login   `json:"logins,omitempty"`
+	// ClaimMemoryGB is what the claims use, by the number of their login
+	ClaimMemoryGB map[int]float64 `json:"claim_memory_gb,omitempty"`
 }
 
 // Meta is what the machine's config says about it, not what was measured.

@@ -67,19 +67,50 @@ func (h *Hub) freeSlot(n *Node) int {
 	return 0
 }
 
-// memoryBurst is how much more memory than claimed a claim may use, as a share of it.
-const memoryBurst = 0.25
+// Limits of claims that don't set any, as a multiple of what they request.
+const (
+	defaultLimitThreads = 1.5
+	defaultLimitMemory  = 1.25
+)
 
-// memoryMax is what a claim may use in MB: a bit more than it reserved, but only
-// of what no claim has. So all of them together never go beyond what the machine
-// offers, and what one of them reserved is there for it, whatever the others do.
-func (h *Hub) memoryMax(n *Node, c *Claim) int {
-	offered, claimed := n.Report.Memory.TotalGB-n.Report.Meta.ReserveMemoryGB, 0.0
-	for _, other := range h.claimsOn(n.Report.Hostname) {
-		claimed += other.Want.MemoryGB
+func (w Want) withLimits() Want {
+	if w.LimitThreads == 0 {
+		w.LimitThreads = float64(w.Threads) * defaultLimitThreads
 	}
-	share := min(memoryBurst, max(0, offered/claimed-1))
-	return max(memoryMB(c), int(c.Want.MemoryGB*(1+share)*1024))
+	if w.LimitMemoryGB == 0 {
+		w.LimitMemoryGB = w.MemoryGB * defaultLimitMemory
+	}
+	return w
+}
+
+// offeredMB is the memory all claims on a machine can have together.
+func offeredMB(n *Node) int {
+	return max(0, int((n.Report.Memory.TotalGB-n.Report.Meta.ReserveMemoryGB)*1024))
+}
+
+// memoryLimitMB is what a claim may use: its limit, but nothing that others
+// requested. What nobody did can be in the limits of several claims. If they all
+// want it at once, the machine kills what is beyond its request first.
+func (h *Hub) memoryLimitMB(n *Node, c *Claim) int {
+	left := offeredMB(n)
+	for _, other := range h.claimsOn(n.Report.Hostname) {
+		if other.ID != c.ID {
+			left -= memoryMB(other)
+		}
+	}
+	return max(memoryMB(c), int(min(c.Want.withLimits().LimitMemoryGB*1024, float64(left))))
+}
+
+// threadLimit is how many threads a claim may use while they are idle.
+func threadLimit(n *Node, c *Claim) float64 {
+	return max(float64(c.Want.Threads), min(c.Want.withLimits().LimitThreads, float64(n.Report.CPU.Threads)))
+}
+
+// oomScoreAdjust makes up for what a claim requested. The kernel adds the share of
+// the memory a process uses to it, so whoever is beyond its request by most comes
+// out on top. Never below 500, to stay ahead of the machine's own services.
+func oomScoreAdjust(n *Node, c *Claim) int {
+	return max(500, 1000-1000*memoryMB(c)/max(1, offeredMB(n)))
 }
 
 func memoryMB(c *Claim) int { return int(math.Ceil(c.Want.MemoryGB * 1024)) }
@@ -115,7 +146,7 @@ func (h *Hub) Orders(ctx context.Context, secret, node, hash string) (report.Ord
 			// Not an empty list, which would end what runs there
 			return report.Orders{}, true, errors.New("no such machine; it has to report first")
 		}
-		o := report.Orders{Claims: []report.Order{}}
+		o := report.Orders{MemoryMB: offeredMB(n), Claims: []report.Order{}}
 		for _, c := range h.claimsOn(node) {
 			if c.Slot == 0 {
 				continue
@@ -124,13 +155,16 @@ func (h *Hub) Orders(ctx context.Context, secret, node, hash string) (report.Ord
 			if c.SSHKey != "" && !slices.Contains(keys, c.SSHKey) {
 				keys = append(keys, c.SSHKey)
 			}
+			limit := h.memoryLimitMB(n, c)
 			o.Claims = append(o.Claims, report.Order{
-				Claim: c.ID, Slot: c.Slot, Threads: c.Want.Threads, MemoryMB: memoryMB(c), MemoryMaxMB: h.memoryMax(n, c),
+				Claim: c.ID, Slot: c.Slot, Threads: c.Want.Threads, MemoryMB: memoryMB(c),
+				MemoryMaxMB: min(limit, 2*memoryMB(c)), MemoryLimitMB: limit,
+				CPULimitPercent: int(threadLimit(n, c) * 100), OOMScoreAdjust: oomScoreAdjust(n, c),
 				GPU: c.Want.GPU, Expires: c.Expires, Keys: keys,
 			})
 		}
 		slices.SortFunc(o.Claims, func(a, b report.Order) int { return cmp.Compare(a.Slot, b.Slot) })
-		b, err := json.Marshal(o.Claims)
+		b, err := json.Marshal(o) // the hash is still empty
 		if err != nil {
 			return o, true, err
 		}

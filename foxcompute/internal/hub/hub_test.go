@@ -195,8 +195,8 @@ func TestPick(t *testing.T) {
 	if c := e.claimOK(Want{Threads: 1, MemoryGB: 1, GPU: true, VRAMGB: 20}); c.Node != "gpu" {
 		t.Errorf("picked %s for the GPU", c.Node)
 	}
-	if c := e.claimOK(Want{Threads: 1, MemoryGB: 1, GPU: true}); c.State != ClaimQueued {
-		t.Errorf("two claims got the same GPU: %+v", c)
+	if c := e.claimOK(Want{Threads: 1, MemoryGB: 1, GPU: true}); c.Node != "gpu" {
+		t.Errorf("claims don't share the GPU: %+v", c)
 	}
 	e.now = e.now.Add(2 * time.Minute) // nobody reports any more
 	if c := e.claimOK(Want{Threads: 1, MemoryGB: 1}); c.State != ClaimQueued {

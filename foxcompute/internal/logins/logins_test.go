@@ -18,7 +18,8 @@ type fake struct {
 	starts  int
 	failing bool
 	silent  bool  // systemd doesn't answer
-	limits  []int // MemoryMaxMB of each change
+	limits  []int // MemoryLimitMB of each change
+	all     []int // limits of all claims together
 }
 
 func (f *fake) start(slot int, o report.Order) error {
@@ -30,7 +31,14 @@ func (f *fake) start(slot int, o report.Order) error {
 	return nil
 }
 func (f *fake) limit(_ int, o report.Order) error {
-	f.limits = append(f.limits, o.MemoryMaxMB)
+	f.limits = append(f.limits, o.MemoryLimitMB)
+	return nil
+}
+func (f *fake) limitAll(memoryMB int) error {
+	if f.failing {
+		return errors.New("no")
+	}
+	f.all = append(f.all, memoryMB)
 	return nil
 }
 func (f *fake) stop(slot int) error { delete(f.up, slot); return nil }
@@ -176,16 +184,42 @@ func TestRenewed(t *testing.T) {
 func TestLimitsChange(t *testing.T) {
 	e := newEnv(t)
 	o := e.claim("c-a", 1)
-	o.MemoryMaxMB = 125
+	o.MemoryLimitMB = 325
 	e.order(o)
 	e.step()
 	e.put("1")
-	o.MemoryMaxMB = 110
+	o.MemoryLimitMB = 110
 	e.order(o)
 	e.step()
 	e.step()
 	if e.sys.starts != 1 || !exists(e.file("1")) || !slices.Equal(e.sys.limits, []int{110}) {
 		t.Errorf("starts %d, limits %v", e.sys.starts, e.sys.limits)
+	}
+}
+
+func TestLimitOfAll(t *testing.T) {
+	e := newEnv(t)
+	step := func(memoryMB int) {
+		t.Helper()
+		b, err := json.Marshal(report.Orders{MemoryMB: memoryMB})
+		if err = errors.Join(err, os.WriteFile(e.cfg.Orders, b, 0o600)); err != nil {
+			t.Fatal(err)
+		}
+		e.readOrders()
+		if err := e.limitAll(); (err != nil) != e.sys.failing {
+			t.Fatal(err)
+		}
+	}
+	step(0) // an older hub
+	e.sys.failing = true
+	step(1000)
+	e.sys.failing = false
+	step(1000)
+	step(1000)
+	step(0)
+	step(2000)
+	if !slices.Equal(e.sys.all, []int{1000, 2000}) {
+		t.Errorf("%v", e.sys.all)
 	}
 }
 
@@ -206,12 +240,26 @@ func TestNoAnswerEndsNothing(t *testing.T) {
 
 func TestLimits(t *testing.T) {
 	for want, o := range map[string]report.Order{
-		"CPUQuota=300% CPUWeight=20 MemoryMax=125M MemorySwapMax=0":       {Threads: 2, MemoryMB: 100, MemoryMaxMB: 125},
-		"CPUQuota=300000% CPUWeight=10000 MemoryMax=100M MemorySwapMax=0": {Threads: 2000, MemoryMB: 100}, // from an older hub
+		"CPUQuota=800% CPUWeight=20 MemoryMax=900M MemorySwapMax=0":       {Threads: 2, MemoryMB: 100, MemoryMaxMB: 200, MemoryLimitMB: 900, CPULimitPercent: 800},
+		"CPUQuota=300% CPUWeight=20 MemoryMax=125M MemorySwapMax=0":       {Threads: 2, MemoryMB: 100, MemoryMaxMB: 125}, // from an older hub
+		"CPUQuota=300000% CPUWeight=10000 MemoryMax=100M MemorySwapMax=0": {Threads: 2000, MemoryMB: 100},                // from an older hub
 	} {
 		if got := strings.Join(limits(o), " "); got != want {
 			t.Errorf("%s, not %s", got, want)
 		}
+	}
+}
+
+func TestGPU(t *testing.T) {
+	s := systemd{Config{GPUGroups: []string{"render", "video"}}}
+	if got := s.gpu(report.Order{GPU: true}); !slices.Equal(got, []string{"SupplementaryGroups=render video"}) {
+		t.Errorf("%v", got)
+	}
+	got := s.gpu(report.Order{})
+	if !slices.Contains(got, "DevicePolicy=closed") || slices.ContainsFunc(got, func(p string) bool {
+		return strings.HasPrefix(p, "SupplementaryGroups=") || (strings.HasPrefix(p, "DeviceAllow=") && (strings.Contains(p, "dri") || strings.Contains(p, "nvidia")))
+	}) {
+		t.Errorf("%v", got)
 	}
 }
 
@@ -236,6 +284,8 @@ func TestBadOrders(t *testing.T) {
 		"slot": func(o *report.Order) { o.Slot = 3 }, "no slot": func(o *report.Order) { o.Slot = 0 },
 		"threads": func(o *report.Order) { o.Threads = 0 }, "memory": func(o *report.Order) { o.MemoryMB = 0 },
 		"burst below": func(o *report.Order) { o.MemoryMaxMB = 99 }, "burst": func(o *report.Order) { o.MemoryMaxMB = 201 },
+		"limit below": func(o *report.Order) { o.MemoryLimitMB = 99 }, "limit": func(o *report.Order) { o.MemoryLimitMB = 1<<30 + 1 },
+		"CPU limit below": func(o *report.Order) { o.CPULimitPercent = 99 }, "OOM score": func(o *report.Order) { o.OOMScoreAdjust = -1000 },
 		"key": func(o *report.Order) { o.Keys = []string{"ssh-ed25519 AAAA\nssh-ed25519 BBBB"} }, "too long": func(o *report.Order) { o.Expires = e.at.Add(48 * time.Hour) },
 	} {
 		o := e.claim("c-a", 1)

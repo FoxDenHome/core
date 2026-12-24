@@ -55,6 +55,7 @@ func (c *Collector) Collect(ctx context.Context) report.Report {
 	r.System.VM = slices.Contains(r.CPU.Features, "hypervisor")
 	r.Load = c.load()
 	r.Top = c.top(now)
+	r.ClaimMemoryGB = claimMemory("/sys/fs/cgroup/foxcompute.slice")
 	c.lastTime = now
 	return r
 }
@@ -368,6 +369,29 @@ func pressure(what string) float64 {
 		}
 	}
 	return 0
+}
+
+// claimMemory is what each claim uses, without the page cache, as that isn't
+// missing from the available memory either.
+func claimMemory(slice string) map[int]float64 {
+	out := map[int]float64{}
+	files, _ := filepath.Glob(slice + "/foxcompute-claim-*.service/memory.stat")
+	for _, file := range files {
+		number := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(filepath.Dir(file)), "foxcompute-claim-"), ".service")
+		slot, err := strconv.Atoi(number)
+		if err != nil {
+			continue
+		}
+		var used uint64
+		for line := range strings.Lines(readString(file)) {
+			if f := strings.Fields(line); len(f) == 2 && (f[0] == "anon" || f[0] == "shmem") {
+				n, _ := strconv.ParseUint(f[1], 10, 64)
+				used += n
+			}
+		}
+		out[slot] = gb(used)
+	}
+	return out
 }
 
 // top finds the units using the most CPU and memory, from their cgroups.

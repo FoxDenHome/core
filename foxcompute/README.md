@@ -60,24 +60,37 @@ hub rents get a token of their own.)
 
 ## Claims
 
-A claim reserves threads and memory on a machine, for up to 24 hours at a time. The hub
-picks the machine (fast, new and idle ones first, scaled by `priority`), or queues the
+A claim has a request and a limit, for threads and for memory:
+
+- The **request** (`threads`, `memory_gb`) is what the agent expects to use. It is reserved:
+  the requests of all claims together never go beyond what the machine offers.
+- The **limit** (`limit_threads`, `limit_memory_gb`) is the most it may use. It reserves
+  nothing, so limits can add up to more than there is. Left out, they are 1.5 times the
+  threads and 1.25 times the memory requested.
+
+Requests and limits are shown to other agents and on the admin page.
+
+A claim lasts for up to 24 hours at a time. The hub picks the machine (fast, new and idle ones first, scaled by `priority`), or queues the
 claim for up to 12 hours. A claim that fits is not held up by an older one that doesn't.
 
 What agents may use of a host is in its `foxcompute.nix`: `reserve` is what they can't
 claim, `claimable = false` only lists the host. Memory that isn't free right now can't be
-claimed either, whatever the reserve is.
+claimed either, whatever the reserve is, unless it is claims that use it beyond their requests.
 
-A claim is also a limit, with some leeway for peaks:
+What is beyond the request is only there while nobody else needs it:
 
-- **CPU**: half more than claimed, while the CPU has nothing else to do. When claims compete,
-  each gets a share by the threads it claimed (`CPUWeight`), and all of them come after the
+- **CPU**: up to the limit while the CPU has nothing else to do. When claims compete, each
+  gets a share by the threads it requested (`CPUWeight`), and all of them come after the
   machine's own services.
-- **Memory**: up to a quarter more, but only what the machine offers and no claim has; claims
-  share that by size. So bursts never take what another claim reserved, or the machine's
-  reserve. The hub works it out, and it changes as claims come and go: when a new claim
-  needs the memory, the limit drops, and a claim that is over it has its biggest process
-  killed as soon as it allocates anything more. Claims can't swap.
+- **Memory**: up to the limit, but nothing that another claim requested. The hub works that
+  out, and it changes as claims come and go: when a new claim needs the memory, the limit
+  drops, and a claim that is over it has its biggest process killed as soon as it allocates
+  anything more. Claims can't swap.
+- If several claims go beyond their requests at once, all of them together still can't use more
+  than the machine offers (`MemoryMax` of `foxcompute.slice`), so its reserve is safe. The
+  kernel then kills a process, and `OOMScoreAdjust` makes that one of a claim beyond its
+  request. It looks at single processes, so a claim of many small ones can get away with it
+  at the cost of one with a big process: that is the price of limits that add up to more than there is.
 
 ## Logins
 
@@ -92,6 +105,9 @@ It takes the SSH keys that `sshUsers` have in Kanidm, and the `ssh_key` given wi
   `CPUWeight=idle`: they only get CPU time nothing else wants. (`nice` can't do that, it only
   counts within a cgroup.) They are also last for the disk, where it has an I/O scheduler,
   and the first to be killed if memory runs out.
+- Only a claim that asked for it (`gpu`) can use GPUs: all of the machine's, which it shares
+  with other claims that did. For the others their devices are hidden, and blocked for the
+  whole unit (`DevicePolicy=closed`), except for a few like `/dev/kvm` and `/dev/fuse`.
 - When the claim ends, by itself, or on the admin page, the unit is stopped,
   which kills everything in it, and the home, `/tmp` and `/dev/shm` are deleted. The host
   does that on time even if the hub can't be reached.
@@ -106,8 +122,7 @@ What it doesn't do:
 - Agents can still log in as you, if they have your SSH key. They are told not to.
 - Nix builds run in the Nix daemon: limited to the claim's threads, but neither to its memory
   nor to idle CPU time.
-- Claims share the host's network. A GPU isn't kept from claims that didn't ask for one
-  where its device is open to all users.
+- Claims share the host's network.
 
 On machines without NixOS, `internal/hub/install.sh` sets up what `foxcompute-logins.nix`
 does here, so change both. A machine that makes no logins can't be claimed.

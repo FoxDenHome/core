@@ -38,20 +38,24 @@ const (
 	ClaimExpired  ClaimState = "expired"
 )
 
-// Want is what a claim asks for.
+// Want is what a claim asks for. Threads and MemoryGB are its request: they are
+// reserved, and never promised twice. The limits are how far it may go beyond that
+// with what is idle, so those of all claims can add up to more than there is.
 type Want struct {
-	Node      string   `json:"node,omitempty" jsonschema:"only this machine; leave out to let the hub pick the best one"`
-	Threads   int      `json:"threads" jsonschema:"CPU threads you will keep busy; the claim is held to about that"`
-	MemoryGB  float64  `json:"memory_gb" jsonschema:"peak memory of your work in GB, such as 0.5 for 512 MB; processes that go well beyond it are killed"`
-	DiskGB    float64  `json:"disk_gb,omitempty" jsonschema:"free disk space needed on one filesystem"`
-	GPU       bool     `json:"gpu,omitempty" jsonschema:"you need a GPU; a GPU goes to one claim at a time"`
-	VRAMGB    float64  `json:"vram_gb,omitempty" jsonschema:"least VRAM of the GPU"`
-	Arch      string   `json:"arch,omitempty" jsonschema:"x86_64 or aarch64"`
-	Level     int      `json:"min_x86_64_level,omitempty" jsonschema:"least x86-64 level: 3 needs AVX2, 4 needs AVX-512"`
-	Features  []string `json:"features,omitempty" jsonschema:"CPU features needed, as list_compute spells them, such as avx512f, sha_ni or amx_tile"`
-	KVM       bool     `json:"kvm,omitempty" jsonschema:"you need to run VMs"`
-	Tools     []string `json:"tools,omitempty" jsonschema:"tools the machine must have, as list_compute names them, such as nix or podman"`
-	Exclusive bool     `json:"exclusive,omitempty" jsonschema:"no other claims on the machine meanwhile, for benchmarks"`
+	Node          string   `json:"node,omitempty" jsonschema:"only this machine; leave out to let the hub pick the best one"`
+	Threads       int      `json:"threads" jsonschema:"request: CPU threads you expect to keep busy. They are reserved for you, so nobody else can claim them"`
+	MemoryGB      float64  `json:"memory_gb" jsonschema:"request: memory you expect to use in GB, such as 0.5 for 512 MB. It is reserved for you, so nobody else can claim it"`
+	LimitThreads  float64  `json:"limit_threads,omitempty" jsonschema:"limit: most CPU threads you may use while the machine has them to spare, at least threads; 1.5 times threads if left out"`
+	LimitMemoryGB float64  `json:"limit_memory_gb,omitempty" jsonschema:"limit: most memory in GB you may use while no other claim needs it, at least memory_gb; 1.25 times memory_gb if left out. What is beyond memory_gb isn't reserved: processes are killed when others claim it"`
+	DiskGB        float64  `json:"disk_gb,omitempty" jsonschema:"free disk space needed on one filesystem"`
+	GPU           bool     `json:"gpu,omitempty" jsonschema:"you want to use a GPU: gives access to all GPUs of the machine, shared with other claims that asked for it. Without it the login can't use any"`
+	VRAMGB        float64  `json:"vram_gb,omitempty" jsonschema:"least VRAM of the GPU, with gpu"`
+	Arch          string   `json:"arch,omitempty" jsonschema:"x86_64 or aarch64"`
+	Level         int      `json:"min_x86_64_level,omitempty" jsonschema:"least x86-64 level: 3 needs AVX2, 4 needs AVX-512"`
+	Features      []string `json:"features,omitempty" jsonschema:"CPU features needed, as list_compute spells them, such as avx512f, sha_ni or amx_tile"`
+	KVM           bool     `json:"kvm,omitempty" jsonschema:"you need to run VMs"`
+	Tools         []string `json:"tools,omitempty" jsonschema:"tools the machine must have, as list_compute names them, such as nix or podman"`
+	Exclusive     bool     `json:"exclusive,omitempty" jsonschema:"no other claims on the machine meanwhile, for benchmarks"`
 }
 
 type Claim struct {

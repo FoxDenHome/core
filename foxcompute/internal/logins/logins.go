@@ -32,6 +32,9 @@ const (
 	// The hub's claims are at most a day long
 	longest    = 25 * time.Hour
 	retryAfter = 30 * time.Second
+
+	maxThreads  = 1 << 16
+	maxMemoryMB = 1 << 30
 )
 
 type Config struct {
@@ -52,6 +55,7 @@ type Config struct {
 type system interface {
 	start(slot int, o report.Order) error
 	limit(slot int, o report.Order) error // changes the limits of what runs
+	limitAll(memoryMB int) error          // of all claims together
 	stop(slot int) error
 	running(slot int) (bool, error)
 	ids(slot int) (uid, gid int, err error)
@@ -67,6 +71,9 @@ type Manager struct {
 	orders map[int]report.Order // by slot
 	known  bool                 // whether there were any orders since the start
 	status map[int]report.Login
+
+	// What all claims may use together, by the orders and as it is set. Only Run's.
+	memoryMB, limitedMB int
 }
 
 func New(cfg Config) *Manager {
@@ -99,8 +106,15 @@ func (m *Manager) Run(ctx context.Context) error {
 		})
 	}
 	var last []byte
+	var failed time.Time
 	for ctx.Err() == nil {
 		m.readOrders()
+		if m.now().Sub(failed) >= retryAfter {
+			if err := m.limitAll(); err != nil {
+				slog.Error("limiting all claims", "err", err)
+				failed = m.now()
+			}
+		}
 		if now := m.statusJSON(); !slices.Equal(now, last) {
 			if err := writeFile(m.cfg.Status, now, 0o644, 0); err != nil {
 				slog.Error("writing the status", "err", err)
@@ -148,6 +162,20 @@ func (m *Manager) readOrders() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.orders, m.known = orders, true
+	if o.MemoryMB > 0 && o.MemoryMB <= maxMemoryMB { // an older hub doesn't say
+		m.memoryMB = o.MemoryMB
+	}
+}
+
+func (m *Manager) limitAll() error {
+	if m.memoryMB == m.limitedMB {
+		return nil
+	}
+	if err := m.sys.limitAll(m.memoryMB); err != nil {
+		return err
+	}
+	m.limitedMB = m.memoryMB
+	return nil
 }
 
 var (
@@ -161,10 +189,16 @@ func (m *Manager) check(o report.Order) error {
 		return errors.New("bad claim ID")
 	case o.Slot < 1 || o.Slot > m.cfg.Slots:
 		return fmt.Errorf("no slot %d", o.Slot)
-	case o.Threads < 1 || o.Threads > 1<<16 || o.MemoryMB < 1 || o.MemoryMB > 1<<30:
+	case o.Threads < 1 || o.Threads > maxThreads || o.MemoryMB < 1 || o.MemoryMB > maxMemoryMB:
 		return errors.New("bad limits")
 	case o.MemoryMaxMB != 0 && (o.MemoryMaxMB < o.MemoryMB || o.MemoryMaxMB > 2*o.MemoryMB):
 		return errors.New("bad burst limit")
+	case o.MemoryLimitMB != 0 && (o.MemoryLimitMB < o.MemoryMB || o.MemoryLimitMB > maxMemoryMB):
+		return errors.New("bad memory limit")
+	case o.CPULimitPercent != 0 && (o.CPULimitPercent < 100*o.Threads || o.CPULimitPercent > 100*maxThreads):
+		return errors.New("bad CPU limit")
+	case o.OOMScoreAdjust != 0 && (o.OOMScoreAdjust < 500 || o.OOMScoreAdjust > 1000):
+		return errors.New("bad OOM score")
 	case o.Expires.Sub(m.now()) > longest:
 		return errors.New("lasts too long")
 	}
@@ -222,7 +256,7 @@ func (m *Manager) reconcile(slot int) error {
 		}
 	}
 	if running {
-		limited := cur.Threads == want.Threads && cur.MemoryMB == want.MemoryMB && cur.MemoryMaxMB == want.MemoryMaxMB
+		limited := slices.Equal(limits(*cur), limits(want))
 		if limited && slices.Equal(cur.Keys, want.Keys) && cur.Expires.Equal(want.Expires) {
 			return nil
 		}

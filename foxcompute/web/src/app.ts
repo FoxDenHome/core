@@ -4,11 +4,12 @@
 interface Room {
 	threads: number;
 	memory_gb: number;
-	gpus: number;
 }
 interface Want {
 	threads: number;
 	memory_gb: number;
+	limit_threads?: number;
+	limit_memory_gb?: number;
 	gpu?: boolean;
 	exclusive?: boolean;
 	node?: string;
@@ -212,7 +213,8 @@ function bar(label: string, used: number, total: number, text: string): HTMLElem
 
 function claimText(c: Claim): string {
 	const w = c.want;
-	return `${w.threads} threads, ${w.memory_gb} GB${w.gpu === true ? ", GPU" : ""}${w.exclusive === true ? ", exclusive" : ""}`;
+	const upTo = (limit: number | undefined, request: number): string => (limit === undefined || limit <= request ? "" : ` (up to ${Number(limit.toFixed(1))})`);
+	return `${w.threads}${upTo(w.limit_threads, w.threads)} threads, ${w.memory_gb}${upTo(w.limit_memory_gb, w.memory_gb)} GB${w.gpu === true ? ", GPU" : ""}${w.exclusive === true ? ", exclusive" : ""}`;
 }
 
 function claimItem(c: Claim, until: string): HTMLElement {
@@ -328,7 +330,7 @@ function machine(m: Machine): HTMLElement {
 			c.generation === undefined ? null : ` · ${c.generation}, ${c.year ?? ""}`),
 		...(m.gpus ?? []).map((g) => el("p", "small", `${g.name}${g.vram_gb === undefined ? "" : `, ${g.vram_gb} GB`}${g.busy_percent === undefined ? "" : `, ${g.busy_percent}% busy`}`)),
 		bar("CPU", m.load.cpu_percent, 100, `${m.load.cpu_percent}% busy`),
-		bar("Claimed", claimedThreads, c.threads, `${claimedThreads} of ${c.threads} threads`),
+		bar("Requested", claimedThreads, c.threads, `${claimedThreads} of ${c.threads} threads`),
 		bar("Memory", mem.total_gb - mem.available_gb, mem.total_gb, `${(mem.total_gb - mem.available_gb).toFixed(0)} of ${mem.total_gb.toFixed(0)} GB`),
 		el("p", "small dim", [kind, ...(m.disks ?? []).filter((d) => d.fs !== "tmpfs").map((d) => `${d.path}: ${d.free_gb.toFixed(0)} GB free`), m.system.os].filter((x) => x !== "").join(" · ")),
 		(m.top_units ?? []).length === 0 ? null : el("p", "small dim", `Busiest: ${(m.top_units ?? []).slice(0, 3).map((u) => `${u.name} (${u.cores_used} cores, ${u.memory_gb} GB)`).join(", ")}`),

@@ -41,6 +41,9 @@ pkgs.testers.runNixOSTest {
       options.foxDen.services.foxcompute-agent.enable = lib.mkOption { default = true; };
       config = {
         foxDen.services.foxcompute-agent.logins.count = 3;
+        # A GPU without hardware, open to all users
+        boot.kernelModules = [ "vgem" ];
+        services.udev.extraRules = ''SUBSYSTEM=="drm", KERNEL=="renderD*", MODE="0666"'';
         virtualisation.cores = 4;
         virtualisation.memorySize = 3072;
         boot.kernel.sysctl."vm.panic_on_oom" = lib.mkForce 0;
@@ -60,7 +63,7 @@ pkgs.testers.runNixOSTest {
             wantedBy = [ "multi-user.target" ];
             after = [ "hub.service" ];
             serviceConfig = {
-              ExecStart = "${pkgs.foxcompute}/bin/foxcompute-agent -hub http://127.0.0.1:8181 -token-file ${pkgs.writeText "token" "secret"} -meta ${meta} -disks /nix -orders /run/foxcompute-agent/orders.json -logins /run/foxcompute-logins/status.json";
+              ExecStart = "${pkgs.foxcompute}/bin/foxcompute-agent -hub http://127.0.0.1:8181 -token-file ${pkgs.writeText "token" "secret"} -meta ${meta} -nvidia-smi ${pkgs.writeShellScript "nvidia-smi" "echo 'Fake, 1024, 0, 0'"} -disks /nix -orders /run/foxcompute-agent/orders.json -logins /run/foxcompute-logins/status.json";
               DynamicUser = true;
               RuntimeDirectory = "foxcompute-agent";
               Restart = "always";
@@ -90,9 +93,9 @@ pkgs.testers.runNixOSTest {
         assert not out.get("isError"), out
         return out["structuredContent"]
 
-    def claim(memory=0.5, minutes=60, threads=1):
+    def claim(memory=0.5, minutes=60, threads=1, **limits):
         start = time.time()
-        g = mcp("claim_compute", agent="a", purpose="p", threads=threads, memory_gb=memory, minutes=minutes, ssh_key=key)
+        g = mcp("claim_compute", agent="a", purpose="p", threads=threads, memory_gb=memory, minutes=minutes, ssh_key=key, **limits)
         assert "ssh" in g, g
         print(f"RESULT login after {time.time() - start:.1f}s: {g['ssh']}")
         m.succeed(f"echo {shlex.quote(g['known_hosts'])} >> /root/.ssh/known_hosts")
@@ -130,6 +133,22 @@ pkgs.testers.runNixOSTest {
         m.fail(sh(two, "head -c 1G /dev/zero | tail"))
         m.succeed(sh(two, "true"))  # only that was killed
 
+    with subtest("GPUs only for claims that ask for them"):
+        m.succeed("test -c /dev/dri/renderD128", "stat -c %a /dev/dri/renderD128 | grep 666")
+        m.fail(sh(two, "ls /dev/dri"))
+        m.succeed(sh(two, "test -r /dev/fuse && : < /dev/fuse && : < /dev/net/tun"))
+        # not even through another node of the same device
+        major, minor = [int(n, 16) for n in m.succeed("stat -c '%t %T' /dev/dri/renderD128").split()]
+        m.succeed(f"mknod -m 666 /nix/foxcompute/2/home/gpu c {major} {minor}", "mknod -m 666 /nix/foxcompute/2/home/null c 1 3")
+        m.succeed("runuser -u foxcompute-2 -- sh -c ': < /nix/foxcompute/2/home/gpu'")
+        m.succeed(sh(two, ": < null"))
+        m.fail(sh(two, ": < gpu"))
+        gpu = claim(memory=0.1, gpu=True)
+        m.succeed(sh(gpu, ": < /dev/dri/renderD128"))
+        assert "render" in m.succeed(sh(gpu, "id"))
+        mcp("release_claim", claim_id=gpu["claim"]["id"])
+        gone("foxcompute-3", 60803)
+
     with subtest("limits, with some leeway"):
         def limits(slot):
             d = f"/sys/fs/cgroup/foxcompute.slice/foxcompute-claim-{slot}.service"
@@ -142,7 +161,8 @@ pkgs.testers.runNixOSTest {
         m.succeed(sh(two, "nohup sh -c 'head -c 580M /dev/zero | tail -c 580M | (sleep 7776; cat)' >/dev/null 2>&1 &"))
         m.sleep(5)
         m.succeed("pgrep -U 60802 -x tail")
-        extra = claim(memory=0.4)
+        # all that wasn't requested yet
+        extra = claim(memory=mcp("list_compute")["nodes"][0]["free"]["memory_gb"])
         m.sleep(3)
         assert 512 * mb <= int(limits(2)[3]) < 575 * mb, limits(2)
         # The kernel looks at the limit when something is allocated, and kills the biggest
@@ -195,13 +215,42 @@ pkgs.testers.runNixOSTest {
         assert limits(1)[0] == "150000", limits(1)  # not those of the last claim there
         m.fail(sh(three, "test -e file"))
 
-    with subtest("disabling the machine ends them"):
+    with subtest("disabling the machine leaves them, until they are ended"):
         host = m.succeed("hostname").strip()
         m.succeed(f"{admin}/nodes/{host}/settings -d '{{\"enabled\":false}}'")
+        m.sleep(5)
+        m.succeed(sh(two, "true"), sh(three, "true"))
+        for g in [two, three]:
+            m.succeed(f"{admin}/claims/{g['claim']['id']}/release -d '{{}}'")
         gone("foxcompute-1", 60801)
         gone("foxcompute-2", 60802)
         m.fail("pgrep -f '^/bin/sleep 7777'")
         m.succeed(f"{admin}/nodes/{host}/settings -d '{{\"enabled\":true}}'")
+
+    with subtest("limits add up to more than there is, requests are safe"):
+        def hold(g, mb):
+            m.succeed(sh(g, f"nohup sh -c 'head -c {mb}M /dev/zero | tail -c {mb}M | (sleep 7775; cat)' >/dev/null 2>&1 &"))
+            m.sleep(5)
+        def held(g):
+            return m.execute(f"pgrep -U {60800 + g['claim']['slot']} -x tail")[0] == 0
+        safe = claim(memory=0.6)
+        bursts = [claim(memory=0.1, limit_memory_gb=100, limit_threads=3) for _ in range(2)]
+        slots = [g["claim"]["slot"] for g in bursts]
+        m.sleep(3)
+        everything = int(m.succeed("cat /sys/fs/cgroup/foxcompute.slice/memory.max"))
+        print("RESULT", everything // mb, [limits(s) for s in slots])
+        assert sum(int(limits(s)[3]) for s in slots) + 614 * mb > everything
+        assert all(limits(s)[0] == "300000" for s in slots)
+        hold(safe, 500)
+        hold(bursts[0], 500)
+        assert held(safe) and held(bursts[0])
+        hold(bursts[1], 700)
+        print("RESULT", m.succeed("cat /sys/fs/cgroup/foxcompute.slice/memory.events"))
+        assert held(safe)
+        assert not (held(bursts[0]) and held(bursts[1]))
+        for g in [safe, *bursts]:
+            mcp("release_claim", claim_id=g["claim"]["id"])
+            gone(f"foxcompute-{g['claim']['slot']}", 60800 + g["claim"]["slot"])
 
     with subtest("a claim ends on time without the hub"):
         claim(minutes=1)

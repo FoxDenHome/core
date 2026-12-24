@@ -2,6 +2,9 @@ package collect
 
 import (
 	"context"
+	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -69,6 +72,21 @@ func TestParseNvidia(t *testing.T) {
 	g := parseNvidia("Tesla P4, 7680, 1024, 12\nbroken\n")
 	if len(g) != 1 || g[0].VRAMGB != 7.5 || *g[0].BusyPercent != 12 {
 		t.Errorf("%+v", g)
+	}
+}
+
+func TestClaimMemory(t *testing.T) {
+	dir := t.TempDir()
+	for name, stat := range map[string]string{
+		"foxcompute-claim-3.service": "anon 2147483648\nfile 9663676416\nkernel 5\nshmem 1073741824\nanon_thp 7",
+		"foxcompute-claim-x.service": "anon 2147483648",
+	} {
+		if err := errors.Join(os.Mkdir(filepath.Join(dir, name), 0o700), os.WriteFile(filepath.Join(dir, name, "memory.stat"), []byte(stat), 0o600)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := claimMemory(dir); len(got) != 1 || got[3] != 3 {
+		t.Errorf("%v", got)
 	}
 }
 

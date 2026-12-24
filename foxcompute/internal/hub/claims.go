@@ -24,7 +24,6 @@ const (
 type Room struct {
 	Threads  int     `json:"threads"`
 	MemoryGB float64 `json:"memory_gb"`
-	GPUs     int     `json:"gpus"`
 }
 
 func (h *Hub) claimsOn(node string) []*Claim {
@@ -37,28 +36,26 @@ func (h *Hub) claimsOn(node string) []*Claim {
 	return out
 }
 
-// room is what is left of a machine after its reserve and the claims on it.
-// Memory is also limited by what is really free: claims don't tell how much of
-// theirs is in use already, so this can only err on the safe side.
+// room is what is left of a machine after its reserve and what the claims on it
+// requested; their limits don't count. Memory is also limited by what is really
+// free, or used by claims beyond their requests, who have to give it back.
 func (h *Hub) room(n *Node) Room {
 	r := n.Report
 	out := Room{
 		Threads:  r.CPU.Threads - r.Meta.ReserveThreads,
 		MemoryGB: r.Memory.TotalGB - r.Meta.ReserveMemoryGB,
-		GPUs:     len(r.GPUs),
 	}
+	available := r.Memory.AvailableGB
 	for _, c := range h.claimsOn(r.Hostname) {
 		if c.Want.Exclusive {
 			return Room{}
 		}
 		out.Threads -= c.Want.Threads
 		out.MemoryGB -= c.Want.MemoryGB
-		if c.Want.GPU {
-			out.GPUs--
-		}
+		available += max(0, r.ClaimMemoryGB[c.Slot]-c.Want.MemoryGB)
 	}
-	out.MemoryGB = min(out.MemoryGB, r.Memory.AvailableGB)
-	return Room{max(0, out.Threads), max(0, out.MemoryGB), max(0, out.GPUs)}
+	out.MemoryGB = min(out.MemoryGB, available)
+	return Room{max(0, out.Threads), max(0, out.MemoryGB)}
 }
 
 // suits says why a machine could never take a claim, "" if it can.
@@ -134,8 +131,6 @@ func (h *Hub) blocked(n *Node, w Want, minutes int) string {
 		return fmt.Sprintf("%d threads left", room.Threads)
 	case w.MemoryGB > room.MemoryGB:
 		return fmt.Sprintf("%.1f GB of memory left", room.MemoryGB)
-	case w.GPU && room.GPUs == 0:
-		return "GPU taken"
 	}
 	if w.DiskGB > 0 {
 		best := 0.0
@@ -226,6 +221,10 @@ func (h *Hub) Tick() {
 func (h *Hub) Claim(token, agent, purpose string, w Want, minutes int, queue bool, sshKey string) (Claim, error) {
 	if w.Threads < 1 || w.MemoryGB <= 0 {
 		return Claim{}, errors.New("say how many threads and how much memory you need")
+	}
+	w = w.withLimits()
+	if w.LimitThreads < float64(w.Threads) || w.LimitMemoryGB < w.MemoryGB {
+		return Claim{}, errors.New("a limit can't be below what you request (threads, memory_gb)")
 	}
 	if strings.TrimSpace(purpose) == "" || strings.TrimSpace(agent) == "" {
 		return Claim{}, errors.New("say who you are and what it is for: other agents and people read it")

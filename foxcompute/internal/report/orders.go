@@ -8,17 +8,28 @@ type Order struct {
 	Slot     int    `json:"slot"` // which of the machine's logins, from 1
 	Threads  int    `json:"threads"`
 	MemoryMB int    `json:"memory_mb"`
-	// MemoryMaxMB is what it may use while no other claim needs it, at least MemoryMB
-	MemoryMaxMB int       `json:"memory_max_mb,omitempty"`
-	GPU         bool      `json:"gpu,omitempty"`
-	Expires     time.Time `json:"expires"`
-	Keys        []string  `json:"keys"` // SSH public keys that may log in
+	// MemoryMaxMB is MemoryLimitMB for a foxcompute-logins that doesn't know that one yet,
+	// and refuses more than twice MemoryMB
+	MemoryMaxMB int `json:"memory_max_mb,omitempty"`
+	// MemoryLimitMB is what it may use while other claims don't need what they
+	// requested, at least MemoryMB
+	MemoryLimitMB int `json:"memory_limit_mb,omitempty"`
+	// CPULimitPercent is what it may use while the CPU has it to spare; 100 is a thread
+	CPULimitPercent int `json:"cpu_limit_percent,omitempty"`
+	// OOMScoreAdjust is lower the more it requested, so that when claims run out of
+	// memory together, those beyond their requests are killed first
+	OOMScoreAdjust int       `json:"oom_score_adjust,omitempty"`
+	GPU            bool      `json:"gpu,omitempty"`
+	Expires        time.Time `json:"expires"`
+	Keys           []string  `json:"keys"` // SSH public keys that may log in
 }
 
 // Orders are all of a machine's. Claims that aren't in there are over.
 type Orders struct {
-	Hash   string  `json:"hash"`
-	Claims []Order `json:"claims"`
+	Hash string `json:"hash"`
+	// MemoryMB is what all claims together may use, whatever their limits are
+	MemoryMB int     `json:"memory_mb,omitempty"`
+	Claims   []Order `json:"claims"`
 }
 
 // Login is what became of an Order.
