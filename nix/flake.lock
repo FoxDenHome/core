@@ -320,16 +320,16 @@
         "nixpkgs": "nixpkgs_2"
       },
       "locked": {
-        "lastModified": 1798054802,
-        "narHash": "sha256-gjaJ2hEXtlbndqU0mI/31X8fBXTajkv9e1lJsADZoaw=",
-        "ref": "refs/tags/v0.2.1",
-        "rev": "515719b2fe4aabfdd6d0bed9299bf1256f07aecf",
-        "revCount": 373,
+        "lastModified": 1798068809,
+        "narHash": "sha256-IGxaQVN5o14baZ136Qy9zhFYs54qlEJbRlKiNeq0Nbw=",
+        "ref": "refs/tags/v0.2.2",
+        "rev": "3602756d998b49a5b0d9ef9e3a1a345fb9af9ece",
+        "revCount": 378,
         "type": "git",
         "url": "https://git.foxden.network/FoxDen/SuperBrick"
       },
       "original": {
-        "ref": "refs/tags/v0.2.1",
+        "ref": "refs/tags/v0.2.2",
         "type": "git",
         "url": "https://git.foxden.network/FoxDen/SuperBrick"
       }
