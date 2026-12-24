@@ -124,8 +124,9 @@ concurrency:
 
 jobs:
   deploy:
-    # Not `nix`: this is how a broken `nix` runner gets fixed
-    runs-on: ubuntu-26.04
+    # The hosts update themselves (nixos-update.service), so an update that restarts
+    # the runner this runs on still finishes, even though the job fails
+    runs-on: nix
     strategy:
       matrix:
         target:
