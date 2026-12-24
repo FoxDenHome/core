@@ -137,7 +137,7 @@ func TestLogins(t *testing.T) {
 	if c, err := e.WaitClaim(context.Background(), "t", one.ID); err != nil || c.State != ClaimActive {
 		t.Errorf("%+v %v", c, err)
 	}
-	if g := e.granted(one); g.SSH != "ssh -p 2301 -o HostKeyAlias="+one.ID+" foxcompute-1@a.example" || g.KnownHosts != one.ID+" ssh-ed25519 HOST" {
+	if g := e.granted(one); g.SSH != "ssh -p 2301 -o HostKeyAlias="+one.ID+" -o VerifyHostKeyDNS=no foxcompute-1@a.example" || g.KnownHosts != one.ID+" ssh-ed25519 HOST" {
 		t.Errorf("%+v", g)
 	}
 	if g := e.granted(two); g.SSH != "" || !strings.Contains(g.Next, "broken") || !strings.Contains(g.Problem, "broken") {

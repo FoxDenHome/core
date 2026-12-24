@@ -129,6 +129,9 @@ What is beyond the request is only there while nobody else needs it:
 
 A claim comes with a login made for it, on every machine: `ssh -p 2300+N foxcompute-N@host`.
 It takes the SSH keys that `sshUsers` have in Kanidm, and the `ssh_key` given with the claim.
+Its host key is made for the claim, too, so it never matches the host's SSHFP records: use the
+command and the `known_hosts` line from the hub, which turn that check off (`VerifyHostKeyDNS=no`)
+and check the key under the claim's ID (`HostKeyAlias`) instead.
 
 - The user is one of a pool (`foxDen.services.foxcompute-agent.logins`), with subordinate
   UIDs for rootless containers. The home is empty, and on `/nix`, as `/` is in memory.

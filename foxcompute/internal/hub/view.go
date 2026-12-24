@@ -134,7 +134,9 @@ func (h *Hub) granted(c Claim) Granted {
 		return g
 	}
 	g.KnownHosts = c.ID + " " + login.HostKey
-	g.SSH = fmt.Sprintf("ssh -p %d -o HostKeyAlias=%s foxcompute-%d@%s", n.Report.Meta.LoginPort+c.Slot, c.ID, c.Slot, n.Report.Meta.SSH)
+	// The SSHFP records of the machine are for its own SSH server: with VerifyHostKeyDNS on,
+	// ssh would warn that the host key changed, although the one in known_hosts matches
+	g.SSH = fmt.Sprintf("ssh -p %d -o HostKeyAlias=%s -o VerifyHostKeyDNS=no foxcompute-%d@%s", n.Report.Meta.LoginPort+c.Slot, c.ID, c.Slot, n.Report.Meta.SSH)
 	g.Next = fmt.Sprintf("Add the known_hosts line, log in, and work in the home, which is empty and only yours. %d threads and %g GB are reserved for you; tell your tools (-j), as nproc shows the whole machine. While nobody else needs it, you may use up to %g threads and %.1f GB. Going beyond that memory gets processes killed, and so may anything beyond the %g GB when other claims need it. At %s, or when you release it, everything still running is killed and the home and /tmp are deleted: copy your results out before. renew_claim if it takes longer; release_claim as soon as you're done.%s",
 		c.Want.Threads, c.Want.MemoryGB, threadLimit(n, &c), float64(h.memoryLimitMB(n, &c))/1024, c.Want.MemoryGB, end, quiet)
 	if c.Want.Untrusted {
