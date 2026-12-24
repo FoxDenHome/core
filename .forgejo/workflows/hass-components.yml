@@ -1,0 +1,26 @@
+# Builds Home Assistant's custom components (nix/packages/foxden-hass-components) as islandfox
+# gets them, which checks that we package the Python requirements their manifests pin: Renovate
+# bumps the components, but some of those (libdyson-rest, teslajsonpy) only move by hand.
+name: hass-components
+
+concurrency:
+  group: hass-components-${{ github.ref }}
+  cancel-in-progress: true
+
+on:
+  pull_request:
+    paths:
+      - '.forgejo/workflows/hass-components.yml'
+      - 'nix/packages/foxden-hass-components/**'
+      # Home Assistant and most of the requirements come from nixpkgs
+      - 'nix/flake.lock'
+
+jobs:
+  hass-components:
+    runs-on: nix
+    env:
+      NIX_CONFIG: access-tokens = github.com=${{ secrets.EXT_GITHUB_TOKEN }}
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@v7
+      - name: Build the components
+        run: nix build ./nix#nixosConfigurations.islandfox.pkgs.foxden-hass-components.all --no-link --keep-going -L

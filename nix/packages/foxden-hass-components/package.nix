@@ -20,12 +20,12 @@ let
   # pins, so it moves by hand when a hass_dyson bump fails to build.
   libdyson-rest = py.buildPythonPackage rec {
     pname = "libdyson-rest";
-    version = "0.17.2";
+    version = "0.18.0";
     pyproject = true;
     src = py.fetchPypi {
       pname = "libdyson_rest";
       inherit version;
-      hash = "sha256-/chxl2UbEn14GQZD1Ebtpji3CfkuEDnpbDBwxShXcKc=";
+      hash = "sha256-5iZxP/Id22ZtoXVqJq+dJaKwEu5g+n+WWrWknu6ZBeg=";
     };
     build-system = [ py.setuptools ];
     dependencies = with py; [
@@ -212,6 +212,9 @@ let
 in
 lib.recurseIntoAttrs components
 // {
+  # Everything above in one, for CI (.forgejo/workflows/hass-components.yml)
+  all = pkgs.linkFarmFromDrvs "foxden-hass-components" (lib.attrValues components);
+
   # What Renovate's hash regeneration builds, by the key of hashes/<key>.txt
   srcs = {
     quiteyellow-smartthings-local = smartthings-local.src;
