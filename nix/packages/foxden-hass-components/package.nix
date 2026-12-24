@@ -148,7 +148,7 @@ let
       owner = "cmgrayb";
       domain = "hass_dyson";
       # renovate: datasource=github-tags depName=cmgrayb/hass-dyson versioning=pep440
-      version = "0.40.1";
+      version = "0.41.0";
       src = fetchFromGitHub {
         inherit owner;
         repo = "hass-dyson";
