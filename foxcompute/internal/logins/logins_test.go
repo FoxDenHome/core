@@ -17,6 +17,7 @@ type fake struct {
 	up      map[int]string
 	starts  int
 	failing bool
+	silent  bool  // systemd doesn't answer
 	limits  []int // MemoryMaxMB of each change
 }
 
@@ -32,8 +33,13 @@ func (f *fake) limit(_ int, o report.Order) error {
 	f.limits = append(f.limits, o.MemoryMaxMB)
 	return nil
 }
-func (f *fake) stop(slot int) error               { delete(f.up, slot); return nil }
-func (f *fake) running(slot int) bool             { return f.up[slot] != "" }
+func (f *fake) stop(slot int) error { delete(f.up, slot); return nil }
+func (f *fake) running(slot int) (bool, error) {
+	if f.silent {
+		return false, errors.New("no answer")
+	}
+	return f.up[slot] != "", nil
+}
 func (f *fake) ids(int) (uid, gid int, err error) { return os.Getuid(), os.Getgid(), nil }
 func (f *fake) hostKey(file string) error {
 	return errors.Join(os.WriteFile(file, []byte("private"), 0o600), os.WriteFile(file+".pub", []byte("public\n"), 0o600))
@@ -180,6 +186,21 @@ func TestLimitsChange(t *testing.T) {
 	e.step()
 	if e.sys.starts != 1 || !exists(e.file("1")) || !slices.Equal(e.sys.limits, []int{110}) {
 		t.Errorf("starts %d, limits %v", e.sys.starts, e.sys.limits)
+	}
+}
+
+func TestNoAnswerEndsNothing(t *testing.T) {
+	e := newEnv(t)
+	e.order(e.claim("c-a", 1))
+	e.step()
+	e.sys.silent = true
+	if err := e.reconcile(1); err == nil {
+		t.Error("no error")
+	}
+	e.sys.silent = false
+	e.step()
+	if e.sys.starts != 1 || e.sys.up[1] != "c-a" {
+		t.Errorf("starts %d, up %v", e.sys.starts, e.sys.up)
 	}
 }
 

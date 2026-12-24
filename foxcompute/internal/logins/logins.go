@@ -53,7 +53,7 @@ type system interface {
 	start(slot int, o report.Order) error
 	limit(slot int, o report.Order) error // changes the limits of what runs
 	stop(slot int) error
-	running(slot int) bool
+	running(slot int) (bool, error)
 	ids(slot int) (uid, gid int, err error)
 	hostKey(file string) error // with the public one in file.pub
 }
@@ -208,7 +208,12 @@ func (m *Manager) reconcile(slot int) error {
 		m.set(slot, nil)
 		return nil
 	}
-	running := cur != nil && m.sys.running(slot)
+	running := false
+	if cur != nil {
+		if running, err = m.sys.running(slot); err != nil {
+			return err
+		}
+	}
 	if running && !m.ready(want.Claim, slot) { // we were restarted, the login wasn't
 		if key, err := m.publicKey(slot); err == nil {
 			m.set(slot, &report.Login{Claim: want.Claim, HostKey: key})

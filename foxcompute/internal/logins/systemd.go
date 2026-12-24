@@ -30,8 +30,22 @@ func (s systemd) ids(slot int) (uid, gid int, err error) {
 	return uid, gid, err
 }
 
-func (s systemd) running(slot int) bool {
-	return exec.Command("systemctl", "is-active", "--quiet", unit(slot)+".service").Run() == nil
+// running doesn't take no answer for a no, which would end a claim that runs: systemd may be
+// busy with itself, or systemctl was killed along with us, as we are being restarted.
+func (s systemd) running(slot int) (bool, error) {
+	name := unit(slot) + ".service"
+	out, err := exec.Command("systemctl", "show", "--property=ActiveState", "--value", name).Output()
+	if err != nil {
+		return false, fmt.Errorf("looking whether %s runs: %w", name, err)
+	}
+	switch state := strings.TrimSpace(string(out)); state {
+	case "active", "reloading":
+		return true, nil
+	case "":
+		return false, fmt.Errorf("systemd doesn't say whether %s runs", name)
+	default:
+		return false, nil
+	}
 }
 
 // stop returns once no process of the unit is left.
