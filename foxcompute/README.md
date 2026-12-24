@@ -37,7 +37,9 @@ everything, and `... | sudo bash -s -- --uninstall` removes it (but not Nix).
 If agents may work there, it installs Nix (the version our hosts have, with the same
 nixpkgs), and sets up the same [logins](#logins) as on NixOS: the users, the slice,
 `foxcompute-logins`, and an SSH server from nixpkgs. It opens their ports (2301 to 2316) in
-ufw or firewalld; any other firewall has to let them through, too.
+ufw or firewalld; any other firewall has to let them through, too. Where Nix was there
+before and only a group may use it (`nix-users`, with Ubuntu's own package), the users
+join that group.
 
 For a startup script of a server you make yourself, without questions:
 

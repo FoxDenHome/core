@@ -291,7 +291,8 @@ func system() report.System {
 		}
 	}
 	for tool, path := range map[string]string{
-		"nix":    "/nix/var/nix/daemon-socket/socket",
+		// Not the socket in it: with Debian's Nix, only a group that we aren't in sees that
+		"nix":    "/nix/var/nix/daemon-socket",
 		"docker": "/run/docker.sock",
 	} {
 		if _, err := os.Stat(path); err == nil {

@@ -163,6 +163,24 @@ make_users() {
 	reload_sshd
 }
 
+# Where Nix was installed before, only a group may use its daemon: Debian's and Ubuntu's own
+# package has nix-users for that
+let_into_nix() {
+	local sockets=/nix/var/nix/daemon-socket group="" slot
+	if [ -z "$(find "$sockets" -maxdepth 0 -perm -o=x)" ]; then
+		group=$(stat -c %G "$sockets")
+		case "$group" in
+		root | UNKNOWN) die "only root may use the Nix here: look at the permissions of $sockets" ;;
+		esac
+		for slot in $(seq "$count"); do
+			usermod --append --groups "$group" "foxcompute-$slot" || die "can't add foxcompute-$slot to $group"
+		done
+	fi
+	# As a claim does it: there is also allowed-users in nix.conf
+	runuser -u foxcompute-1 -- env HOME=/nonexistent NIX_REMOTE=daemon nix store info >/dev/null ||
+		die "the users of claims can't use the Nix here: look at allowed-users in /etc/nix/nix.conf"
+}
+
 # Ubuntu lets pasta, the network of rootless podman, only into /run/user, and the logins
 # have their runtime directory elsewhere
 allow_pasta() {
@@ -190,6 +208,7 @@ open_ports() {
 set_up_logins() {
 	install_nix
 	make_users
+	let_into_nix
 	open_ports
 	allow_pasta
 	download foxcompute-logins
@@ -328,7 +347,7 @@ TEXT
 	[[ $ssh =~ ^[A-Za-z0-9][A-Za-z0-9.:-]*$ ]] || die "that is not a host name or address (without a user): $ssh"
 	[[ $token =~ ^[[:graph:]]+$ ]] || die "that is not a token"
 	if [ "$claimable" = true ]; then
-		for cmd in tar xz useradd getent; do
+		for cmd in tar xz useradd usermod runuser getent; do
 			has "$cmd" || die "this needs $cmd"
 		done
 	fi
