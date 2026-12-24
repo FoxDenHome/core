@@ -89,13 +89,13 @@ let
         echo "Loading cached images of $repo"
         if ! docker load --quiet --input "$file"; then
           echo "Could not load $file, dropping it"
-          rm -f "$file"
+          rm -f "$file" || :
         fi
       fi
     done
     for file in "$imageCache"/*.tar; do
       if [ -f "$file" ] && [ -z "''${wantedFiles[$file]:-}" ]; then
-        rm -f "$file"
+        rm -f "$file" || :
       fi
     done
     imagesBefore="$(docker image ls --all --no-trunc --format '{{.ID}}')"
@@ -132,7 +132,10 @@ let
       args+=(--ephemeral)
     fi
 
-    ./config.sh "''${args[@]}"
+    # What config.sh does, without its check for libicu, which fails in images
+    # without it even though the runner works in invariant mode (above)
+    bash ./env.sh
+    ./bin/Runner.Listener configure "''${args[@]}"
     unset args RUNNER_URL RUNNER_NAME RUNNER_LABELS RUNNER_GROUP RUNNER_EPHEMERAL RUNNER_CACHED_IMAGES
 
     # Not exec'd, to save images once an ephemeral runner exits after its job.
@@ -206,12 +209,10 @@ let
     User = userName name;
     Group = userName name;
     WorkingDirectory = stateDir name;
-    # The cache comes from StateDirectory, not tmpfiles: stateDir is an
-    # impermanence bind mount that hides anything tmpfiles made beneath it.
-    StateDirectory = [
-      (userName name)
-      "${userName name}/cache"
-    ];
+    # The podman service makes the cache in it. Not listed here: the containers'
+    # user owns it (`:U`), so systemd would chown all of it back whenever an
+    # instance starts, taking it away from the running ones.
+    StateDirectory = userName name;
     PrivateTmp = true;
     Nice = 5;
   };
@@ -489,6 +490,9 @@ in
                     # every runner container started after a deploy.
                     LoadCredential = "token:${config.sops.secrets."github-runner-${name}".path}";
                     ExecStartPre = [
+                      # Not tmpfiles: stateDir is an impermanence bind mount that hides
+                      # anything tmpfiles made beneath it.
+                      "${pkgs.coreutils}/bin/mkdir -p ${stateDir name}/cache"
                       # Runtime state outlives the service's netns; start as if after a reboot.
                       "-${pkgs.findutils}/bin/find /run/user -mindepth 1 -delete"
                       "${pkgs.podman}/bin/podman --log-level=info system migrate"
