@@ -23,6 +23,10 @@ type NodeView struct {
 	Quiet       Quiet     `json:"quiet_hours,omitzero"`
 	Free        Room      `json:"free" jsonschema:"what a claim can still request; the limits of claims don't count"`
 	Reserve     Reserve   `json:"reserve" jsonschema:"what the machine keeps for its own services, which claims can't have"`
+	Priority    float64   `json:"priority" jsonschema:"scales how eagerly the hub picks it; 1 is normal"`
+	Untrusted   bool      `json:"untrusted" jsonschema:"whether it takes untrusted claims"`
+	// CanUntrusted is also true if people switched untrusted claims off
+	CanUntrusted bool `json:"can_untrusted" jsonschema:"whether it is able to keep untrusted claims off its network"`
 
 	CPU    report.CPU    `json:"cpu"`
 	Memory report.Memory `json:"memory"`
@@ -58,6 +62,7 @@ func (h *Hub) Overview() Overview {
 		v := NodeView{
 			Name: name, Online: h.online(n), LastSeen: now.Sub(n.Seen).Round(time.Second).String() + " ago",
 			Description: h.description(n), SSH: r.Meta.SSH, Claimable: h.enabled(n), Closed: h.closed(n), ClosesAt: h.closesAt(name), Quiet: h.settings(name).Quiet, Reserve: h.reserve(n),
+			Priority: h.priority(n), Untrusted: h.untrusted(n), CanUntrusted: r.Meta.CanUntrusted,
 			CPU: r.CPU, Memory: r.Memory, GPUs: r.GPUs, Disks: r.Disks, System: r.System, Load: r.Load, Top: r.Top,
 			Rental: n.Rental,
 		}

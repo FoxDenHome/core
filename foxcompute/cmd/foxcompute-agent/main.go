@@ -43,7 +43,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	meta := report.Meta{Claimable: true, Priority: 1}
+	var meta report.Meta
 	if *metaFile != "" {
 		b, err := os.ReadFile(*metaFile)
 		if err == nil {
@@ -63,7 +63,7 @@ func main() {
 	collectOne := func() report.Report {
 		r := c.Collect(ctx)
 		r.Meta = meta
-		r.Meta.Untrusted = *untrusted
+		r.Meta.CanUntrusted = *untrusted
 		if b, err := os.ReadFile(*loginsFile); err == nil {
 			if err := json.Unmarshal(b, &r.Logins); err != nil {
 				slog.Error("reading the logins", "err", err)

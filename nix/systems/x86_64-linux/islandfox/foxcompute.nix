@@ -14,9 +14,6 @@ in
         displayName = "foxcompute";
       };
     };
-    foxcompute-agent = {
-      priority = 0.5;
-    };
   };
 
   foxDen.hosts.hosts = {

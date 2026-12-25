@@ -167,6 +167,8 @@ func (h *Hub) AdminHandler() http.Handler {
 		// Of a machine
 		Description string   `json:"description"`
 		Reserve     *Reserve `json:"reserve"`
+		Priority    float64  `json:"priority"`
+		Untrusted   *bool    `json:"untrusted"`
 	}
 	post := func(path string, f func(r *http.Request, id string, d decision) (any, error)) {
 		mux.HandleFunc("POST /api/"+path, func(w http.ResponseWriter, r *http.Request) {
@@ -222,6 +224,23 @@ func (h *Hub) AdminHandler() http.Handler {
 		err := h.SetReserve(id, *d.Reserve)
 		if err == nil {
 			slog.Info("reserve set", "machine", id, "by", user(r), "threads", d.Reserve.Threads, "memory_gb", d.Reserve.MemoryGB)
+		}
+		return done, err
+	})
+	post("nodes/{id}/priority", func(r *http.Request, id string, d decision) (any, error) {
+		err := h.SetPriority(id, d.Priority)
+		if err == nil {
+			slog.Info("priority set", "machine", id, "by", user(r), "priority", d.Priority)
+		}
+		return done, err
+	})
+	post("nodes/{id}/untrusted", func(r *http.Request, id string, d decision) (any, error) {
+		if d.Untrusted == nil {
+			return nil, errors.New("untrusted has to be true or false")
+		}
+		err := h.SetUntrusted(id, *d.Untrusted)
+		if err == nil {
+			slog.Info("untrusted claims set", "machine", id, "by", user(r), "allowed", *d.Untrusted)
 		}
 		return done, err
 	})

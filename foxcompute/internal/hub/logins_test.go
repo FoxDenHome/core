@@ -187,9 +187,21 @@ func TestUntrusted(t *testing.T) {
 		t.Error("a machine that can't do it took the claim")
 	}
 	logins := func(l ...report.Login) {
-		e.machine("a", 16, 64, func(r *report.Report) { r.Meta.Untrusted, r.Logins = true, l })
+		e.machine("a", 16, 64, func(r *report.Report) { r.Meta.CanUntrusted, r.Logins = true, l })
 	}
 	logins()
+	if err := e.SetUntrusted("a", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Claim("t", "agent", "test", w, 0, true, ""); err == nil {
+		t.Error("claimed a machine where people don't want it")
+	}
+	if n := e.Overview().Nodes[0]; n.Untrusted || !n.CanUntrusted {
+		t.Errorf("%+v", n)
+	}
+	if err := e.SetUntrusted("a", true); err != nil {
+		t.Fatal(err)
+	}
 	c := e.claimOK(w)
 	if o, err := e.Orders(context.Background(), agentToken, "a", ""); err != nil || !o.Claims[0].Untrusted {
 		t.Errorf("%+v %v", o, err)

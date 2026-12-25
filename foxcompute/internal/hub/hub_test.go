@@ -91,7 +91,7 @@ func (e *env) open(file string) {
 
 func (e *env) machine(name string, threads int, memory float64, change func(*report.Report)) {
 	e.t.Helper()
-	r := report.Report{Hostname: name, Meta: report.Meta{Claimable: true, SSH: name + ".example", Priority: 1, Logins: 16, LoginPort: 2300}}
+	r := report.Report{Hostname: name, Meta: report.Meta{SSH: name + ".example", Logins: 16, LoginPort: 2300}}
 	r.CPU = report.CPU{Arch: "x86_64", Level: 3, Threads: threads, Year: 2020}
 	r.Memory = report.Memory{TotalGB: memory, AvailableGB: memory}
 	if change != nil {
@@ -199,7 +199,8 @@ func TestPick(t *testing.T) {
 	e.machine("busy", 32, 64, func(r *report.Report) { r.Load.CPUPercent = 95 })
 	e.machine("idle", 16, 64, nil)
 	e.machine("full", 64, 512, func(r *report.Report) { r.Memory.AvailableGB = 2 })
-	e.machine("private", 128, 512, func(r *report.Report) { r.Meta.Claimable = false })
+	e.machine("private", 128, 512, nil)
+	e.set("private", false, Quiet{})
 	e.machine("laptop", 128, 512, func(r *report.Report) { r.System.OnBattery = true })
 	e.machine("gpu", 4, 16, func(r *report.Report) { r.GPUs = []report.GPU{{Name: "x", VRAMGB: 24}} })
 	if c := e.claimOK(Want{Threads: 4, MemoryGB: 8}); c.Node != "idle" {
@@ -657,7 +658,7 @@ func TestDeleteMachine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	box := report.Report{Hostname: "box", Meta: report.Meta{Claimable: true, SSH: "192.0.2.7", Logins: 2, LoginPort: 2300}}
+	box := report.Report{Hostname: "box", Meta: report.Meta{SSH: "192.0.2.7", Logins: 2, LoginPort: 2300}}
 	box.CPU.Threads, box.Memory = 4, report.Memory{TotalGB: 8, AvailableGB: 8}
 	if err := e.Report(secret, box); err != nil {
 		t.Fatal(err)

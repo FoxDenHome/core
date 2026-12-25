@@ -150,9 +150,7 @@ TEXT
 	printf '%s\n' "$name" >"$config/name"
 	cat >"$config/meta.json" <<JSON
 {
-  "ssh": "$(address)",
-  "claimable": false,
-  "priority": 1
+  "ssh": "$(address)"
 }
 JSON
 	touch "$log"

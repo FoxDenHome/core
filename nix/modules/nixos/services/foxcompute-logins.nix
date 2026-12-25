@@ -62,11 +62,6 @@ in
       default = 2300;
       description = "Login N has the SSH port N above this one";
     };
-    untrusted = lib.mkOption {
-      type = bool;
-      default = true;
-      description = "Take claims for untrusted code, which are kept off the host's network and the LAN";
-    };
     dir = lib.mkOption {
       type = str;
       # / is in memory
@@ -134,8 +129,11 @@ in
             "${config.programs.ssh.package}/bin/sshd"
             "-gpu-groups"
             "render,video"
+            "-pasta"
+            "${pkgs.passt}/bin/pasta"
+            "-socket-proxy"
+            "${config.systemd.package}/lib/systemd/systemd-socket-proxyd"
           ]
-          + lib.optionalString cfg.untrusted " -pasta ${pkgs.passt}/bin/pasta -socket-proxy ${config.systemd.package}/lib/systemd/systemd-socket-proxyd"
           + lib.concatMapStrings (p: " -property ${lib.escapeShellArg p}") properties;
         Restart = "always";
         RestartSec = 5;

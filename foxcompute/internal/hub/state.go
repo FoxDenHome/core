@@ -460,9 +460,7 @@ func (h *Hub) Report(secret string, r report.Report) error {
 		n.Rental = rental.ID
 		n.Report.Hostname = rental.Name
 		n.Report.Meta = report.Meta{
-			SSH:       rental.IPv4,
-			Claimable: rental.State == RentalRunning && rental.IPv4 != "",
-			Priority:  1,
+			SSH: rental.IPv4,
 			// 0 if setting them up failed
 			Logins:    max(0, min(r.Meta.Logins, 99)),
 			LoginPort: r.Meta.LoginPort,
@@ -476,13 +474,10 @@ func (h *Hub) Report(secret string, r report.Report) error {
 	if unused != nil {
 		h.bind(unused, r.Hostname)
 	}
-	if n.Report.Meta.Priority <= 0 {
-		n.Report.Meta.Priority = 1
-	}
 	old := h.st.Nodes[n.Report.Hostname]
 	h.st.Nodes[n.Report.Hostname] = n
 	h.usage.report(n.Report, now)
-	if h.schedule() || unused != nil || old == nil || old.Report.Meta.Claimable != n.Report.Meta.Claimable ||
+	if h.schedule() || unused != nil || old == nil ||
 		!slices.Equal(old.Report.Logins, n.Report.Logins) {
 		h.saveOrLog()
 	}

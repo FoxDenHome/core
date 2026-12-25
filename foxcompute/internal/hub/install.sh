@@ -61,7 +61,7 @@ change_setting() { # NAME VALUE
 	sed -i -E 's#^([[:space:]]*"'"$1"'"[[:space:]]*:[[:space:]]*)("[^"]*"|[^",[:space:]]+)#\1'"$2"'#' /etc/foxcompute/meta.json
 }
 
-# Sets ssh, claimable and token to what was answered before. Only if it was for this hub:
+# Sets ssh, claimable (only this script uses it) and token to what was answered before. Only if it was for this hub:
 # no other may get the token
 previous_answers() {
 	[ -s /etc/foxcompute/token ] && [ -e /etc/foxcompute/meta.json ] || return 1
@@ -479,7 +479,6 @@ TEXT
 {
   "ssh": "$ssh",
   "claimable": $claimable,
-  "priority": 1,
   "logins": $logins,
   "login_port": $port
 }

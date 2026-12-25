@@ -49,11 +49,7 @@ let
   };
 
   agentMetaFile = pkgs.writers.writeJSON "foxcompute-agent.json" {
-    inherit (agentConfig)
-      ssh
-      claimable
-      priority
-      ;
+    inherit (agentConfig) ssh;
     logins = if agentConfig.logins.enable then agentConfig.logins.count else 0;
     login_port = agentConfig.logins.port;
   };
@@ -116,20 +112,10 @@ in
       default = "https://compute.foxden.network";
       description = "URL of the hub";
     };
-    claimable = lib.mkOption {
-      type = bool;
-      default = true;
-      description = "Let agents run work here; otherwise the host is only listed";
-    };
     ssh = lib.mkOption {
       type = str;
       default = "${hostName}.foxden.network";
       description = "Where agents ssh to";
-    };
-    priority = lib.mkOption {
-      type = number;
-      default = 1;
-      description = "Scales how eagerly the hub picks this host (1 is normal)";
     };
     disks = lib.mkOption {
       type = listOf str;
@@ -183,8 +169,8 @@ in
               "/run/foxcompute-agent/orders.json"
               "-logins"
               "/run/foxcompute-logins/status.json"
+              "-untrusted"
             ]
-            ++ lib.optional (agentConfig.logins.enable && agentConfig.logins.untrusted) "-untrusted"
             ++ lib.optionals nvidia [
               "-nvidia-smi"
               "${lib.getBin config.hardware.nvidia.package}/bin/nvidia-smi"

@@ -47,6 +47,9 @@ interface Machine {
 	quiet_hours?: Quiet;
 	free: Room;
 	reserve: Room;
+	priority: number;
+	untrusted: boolean;
+	can_untrusted: boolean;
 	cpu: { model: string; generation?: string; year?: number; cores: number; threads: number; sockets: number };
 	memory: { total_gb: number; available_gb: number; type?: string; speed_mts?: number };
 	gpus?: { name: string; vram_gb?: number; busy_percent?: number }[];
@@ -293,6 +296,22 @@ function editReserve(m: Machine): Promise<void> {
 	return Promise.resolve();
 }
 
+function editPriority(m: Machine): Promise<void> {
+	const priority = document.createElement("input");
+	priority.type = "number";
+	priority.min = "0.01";
+	priority.max = "100";
+	priority.step = "any";
+	priority.value = String(m.priority);
+	priority.setAttribute("aria-label", "Priority");
+	edit(`Priority of ${m.name}`, "How eagerly the hub picks it over others that fit, too: 1 is normal, less is for machines to spare.", priority,
+		async () => {
+			if (priority.value === "" || !priority.checkValidity()) throw new Error(priority.validationMessage === "" ? "Enter a number" : priority.validationMessage);
+			return call(`nodes/${encodeURIComponent(m.name)}/priority`, { priority: priority.valueAsNumber });
+		});
+	return Promise.resolve();
+}
+
 function editQuiet(m: Machine): Promise<void> {
 	const zone = m.quiet_hours?.zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
 	const rows = el("div", "");
@@ -371,7 +390,7 @@ function machine(m: Machine): HTMLElement {
 		bar("Memory", mem.total_gb - mem.available_gb, mem.total_gb, `${(mem.total_gb - mem.available_gb).toFixed(0)} of ${mem.total_gb.toFixed(0)} GB`),
 		el("p", "small dim", [kind, ...(m.disks ?? []).filter((d) => d.fs !== "tmpfs").map((d) => `${d.path}: ${d.free_gb.toFixed(0)} GB free`), m.system.os].filter((x) => x !== "").join(" · ")),
 		(m.top_units ?? []).length === 0 ? null : el("p", "small dim", `Busiest: ${(m.top_units ?? []).slice(0, 3).map((u) => `${u.name} (${u.cores_used} cores, ${u.memory_gb} GB)`).join(", ")}`),
-		el("p", "small dim", `Keeps ${m.reserve.threads} threads, ${m.reserve.memory_gb} GB for itself`),
+		el("p", "small dim", `Keeps ${m.reserve.threads} threads, ${m.reserve.memory_gb} GB for itself · priority ${m.priority}${m.can_untrusted ? ` · ${m.untrusted ? "takes" : "no"} untrusted claims` : ""}`),
 		(quiet.hours ?? []).length === 0 ? null : el("p", "small", `Quiet ${quietText(quiet)}${closing}`),
 		claims.length === 0 ? null : el("ul", "", ...claims.map((x) => claimItem(x, "until"))),
 		el("div", "row",
@@ -379,6 +398,9 @@ function machine(m: Machine): HTMLElement {
 				m.claimable && claims.length > 0 ? `Disable ${m.name}? The ${claims.length} claim(s) on it go on until they end, or you end them.` : ""),
 			button("Description", "small", () => editDescription(m)),
 			button("Reserve", "small", () => editReserve(m)),
+			button("Priority", "small", () => editPriority(m)),
+			m.can_untrusted ? button(m.untrusted ? "Refuse untrusted" : "Allow untrusted", "small", () => call(`nodes/${encodeURIComponent(m.name)}/untrusted`, { untrusted: !m.untrusted }),
+				m.untrusted ? "" : `Let ${m.name} take claims for untrusted code? They are kept off private addresses and its own, but reach every public one, also those of services on it.`) : null,
 			button("Quiet hours", "small", () => editQuiet(m)),
 			m.rental !== undefined ? null : button("Delete", "small", () => call(`nodes/${encodeURIComponent(m.name)}/delete`, {}),
 				`Delete ${m.name}?${claims.length > 0 ? ` This ends the ${claims.length} claim(s) on it.` : ""} To add it again, it needs a new token, unless it uses the one our machines share.`)));

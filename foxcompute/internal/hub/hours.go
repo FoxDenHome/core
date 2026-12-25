@@ -14,13 +14,17 @@ import (
 
 // Settings are what people set for a machine on the admin page.
 type Settings struct {
-	// Enabled overrides what the machine's config says (claimable), if set.
+	// Enabled is whether it takes claims. It does if unset.
 	Enabled *bool `json:"enabled,omitempty"`
 	Quiet   Quiet `json:"quiet,omitzero"`
 	// Description is what agents should know about the machine. SetDescription sets it, not SetNode.
 	Description string `json:"description,omitempty"`
 	// Reserve is unset until somebody changes it: see reserve. SetReserve sets it, not SetNode.
 	Reserve *Reserve `json:"reserve,omitempty"`
+	// Priority scales how eagerly the hub picks the machine, 0 is the normal 1. SetPriority sets it, not SetNode.
+	Priority float64 `json:"priority,omitempty"`
+	// NoUntrusted keeps untrusted claims away, also if the machine could take them. SetUntrusted sets it, not SetNode.
+	NoUntrusted bool `json:"no_untrusted,omitempty"`
 }
 
 // Reserve is what a machine keeps for its own services, which claims can't have.
@@ -174,13 +178,28 @@ func (h *Hub) enabled(n *Node) bool {
 	if n.Report.Meta.Logins == 0 {
 		return false // work without one would have no limits
 	}
-	claimable := n.Report.Meta.Claimable
-	s := h.settings(n.Report.Hostname)
-	if s.Enabled == nil {
-		return claimable
+	if s := h.settings(n.Report.Hostname); s.Enabled != nil && !*s.Enabled {
+		return false
 	}
-	// A rented server isn't claimable while it is being set up or deleted
-	return *s.Enabled && (claimable || n.Rental == "")
+	return n.Rental == "" || h.rentalUp(n)
+}
+
+// rentalUp is false while a rented server is being set up or deleted.
+func (h *Hub) rentalUp(n *Node) bool {
+	r := h.rental(n.Rental)
+	return r != nil && r.State == RentalRunning && n.Report.Meta.SSH != ""
+}
+
+func (h *Hub) priority(n *Node) float64 {
+	if p := h.settings(n.Report.Hostname).Priority; p > 0 {
+		return p
+	}
+	return 1
+}
+
+// untrusted says whether a machine takes claims for untrusted code.
+func (h *Hub) untrusted(n *Node) bool {
+	return n.Report.Meta.CanUntrusted && !h.settings(n.Report.Hostname).NoUntrusted
 }
 
 // closed says why a machine takes no claims now, "" if it does.
@@ -218,9 +237,9 @@ func (h *Hub) SetNode(name string, s Settings) error {
 	if h.st.Nodes[name] == nil {
 		return errors.New("no such machine")
 	}
-	old := h.settings(name)
-	s.Description, s.Reserve = old.Description, old.Reserve
-	h.st.Settings[name] = &s
+	all := h.settings(name)
+	all.Enabled, all.Quiet = s.Enabled, s.Quiet
+	h.st.Settings[name] = &all
 	h.schedule()
 	return h.save()
 }
@@ -263,26 +282,56 @@ func (h *Hub) SetReserve(name string, r Reserve) error {
 	return h.save()
 }
 
-// lostReserves are what our NixOS hosts had in their config. One that is updated before
-// the hub no longer reports it, and the old hub then keeps zeros.
-var lostReserves = map[string]Reserve{
-	"bengalfox": {Threads: 16, MemoryGB: 128},
-	"capefox":   {Threads: 2, MemoryGB: 8},
-	"fennec":    {Threads: 8, MemoryGB: 24},
-	"icefox":    {Threads: 8, MemoryGB: 27},
-	"islandfox": {Threads: 6, MemoryGB: 64},
+// SetPriority changes how eagerly the hub picks a machine.
+func (h *Hub) SetPriority(name string, priority float64) error {
+	if !(priority >= 0.01 && priority <= 100) {
+		return errors.New("a priority is between 0.01 and 100; 1 is normal")
+	}
+	return h.change(name, func(s *Settings) { s.Priority = priority })
 }
 
-// adoptMeta keeps the descriptions and reserves from when machines reported their own,
-// which a state file from then has in their last reports. The next save drops them there.
+// SetUntrusted changes whether a machine takes claims for untrusted code, if it can.
+// Those that are on it stay.
+func (h *Hub) SetUntrusted(name string, allowed bool) error {
+	return h.change(name, func(s *Settings) { s.NoUntrusted = !allowed })
+}
+
+func (h *Hub) change(name string, f func(*Settings)) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.st.Nodes[name] == nil {
+		return errors.New("no such machine")
+	}
+	s := h.settings(name)
+	f(&s)
+	h.st.Settings[name] = &s
+	h.schedule()
+	return h.save()
+}
+
+// nixSettings are what our NixOS hosts had in their config. Not taken from their last
+// reports, as one that is updated before the hub no longer says it there.
+var nixSettings = map[string]struct {
+	disabled, noUntrusted bool
+	priority              float64
+}{
+	"bengalfox": {},
+	"capefox":   {disabled: true},
+	"fennec":    {priority: 0.7},
+	"icefox":    {priority: 0.3, noUntrusted: true}, // its services have public addresses, which untrusted claims would reach
+	"islandfox": {priority: 0.5},
+}
+
+// adoptMeta keeps the settings from when machines reported their own, which a state
+// file from then has in their last reports. The next save drops them there.
 func (h *Hub) adoptMeta(state []byte) error {
 	var old struct {
 		Nodes map[string]struct {
 			Report struct {
 				Meta struct {
-					Description     string   `json:"description"`
-					ReserveThreads  *int     `json:"reserve_threads"`
-					ReserveMemoryGB *float64 `json:"reserve_memory_gb"`
+					Claimable *bool   `json:"claimable"` // always there then
+					Priority  float64 `json:"priority"`
+					Logins    int     `json:"logins"`
 				} `json:"meta"`
 			} `json:"report"`
 			Rental string `json:"rental"`
@@ -292,23 +341,25 @@ func (h *Hub) adoptMeta(state []byte) error {
 		return err
 	}
 	for name, n := range old.Nodes {
-		if n.Rental != "" {
+		m := n.Report.Meta
+		if n.Rental != "" || m.Claimable == nil {
 			continue
 		}
-		s, m := h.settings(name), n.Report.Meta
-		if s.Description == "" {
-			s.Description = m.Description
-		}
-		if s.Reserve == nil && m.ReserveThreads != nil && m.ReserveMemoryGB != nil {
-			r := Reserve{Threads: *m.ReserveThreads, MemoryGB: *m.ReserveMemoryGB}
-			if lost, ok := lostReserves[name]; ok && r == (Reserve{}) {
-				r = lost
+		was, ok := nixSettings[name]
+		if !ok {
+			// Without logins it can't be claimed anyway
+			was.disabled = !*m.Claimable && m.Logins > 0
+			if m.Priority != 1 {
+				was.priority = m.Priority
 			}
-			s.Reserve = &r
 		}
-		if s.Description != "" || s.Reserve != nil {
-			h.st.Settings[name] = &s
+		s := h.settings(name)
+		if s.Enabled == nil && was.disabled {
+			enabled := false
+			s.Enabled = &enabled
 		}
+		s.Priority, s.NoUntrusted = was.priority, was.noUntrusted
+		h.st.Settings[name] = &s
 	}
 	return nil
 }
@@ -350,7 +401,7 @@ func (h *Hub) endLost(now time.Time) (changed bool) {
 		if c.State != ClaimActive || n == nil {
 			continue
 		}
-		if m := n.Report.Meta; m.Logins == 0 || (n.Rental != "" && !m.Claimable) {
+		if m := n.Report.Meta; m.Logins == 0 || (n.Rental != "" && !h.rentalUp(n)) {
 			c.State, c.Ended, c.Message, changed = ClaimExpired, now, c.Node+": "+h.closed(n), true
 		}
 	}

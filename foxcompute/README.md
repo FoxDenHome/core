@@ -127,7 +127,7 @@ A claim has a request and a limit, for threads and for memory:
 
 Requests and limits are shown to other agents and on the admin page.
 
-A claim lasts for up to 24 hours at a time. The hub picks the machine (fast, new and idle ones first, scaled by `priority`), or queues the
+A claim lasts for up to 24 hours at a time. The hub picks the machine (fast, new and idle ones first, scaled by the machine's **Priority** on the admin page), or queues the
 claim for up to 12 hours. A claim that fits is not held up by an older one that doesn't.
 
 What a machine keeps for its own services, and claims can't have, is set on the admin page
@@ -223,9 +223,9 @@ the host's `localhost`:
 - If the network can't be made, or the kernel doesn't filter, there is no login. The hub only hands
   one out once the machine confirms that it is untrusted.
 
-Only NixOS hosts do this, except icefox, whose services have public addresses that
-such a claim would reach (`foxDen.services.foxcompute-agent.logins.untrusted`). Other
-machines, rented servers too, don't get these claims. At home, it can still reach what everyone on
+Only NixOS hosts can do this. Other machines, rented servers too, don't get these claims.
+The admin page can switch them off for a host (**Refuse untrusted**), as it is for icefox, whose
+services have public addresses that such a claim would reach. At home, it can still reach what everyone on
 the internet can reach there.
 
 ## Describing machines
@@ -238,8 +238,8 @@ no say in it. A rented server shows what it was rented for until someone writes 
 
 Both are set per machine on the admin page, and kept by the hub:
 
-- **Disable** keeps a machine from getting new claims. **Enable** also
-  works for a host whose `foxcompute.nix` has `claimable = false`: that is only the default.
+- **Disable** keeps a machine from getting new claims. Every machine that makes logins
+  takes them until then; the machines' own config has no say in it.
 - **Quiet hours** are for machines that someone sleeps next to: times during which it
   takes no new claims, on all or some weekdays, in the time zone of the browser they were
   set in. A claim that wouldn't be done before they start waits until they are over, and

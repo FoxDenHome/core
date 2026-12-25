@@ -3,6 +3,7 @@ package hub
 import (
 	"bytes"
 	"encoding/json"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -100,10 +101,9 @@ func TestEnableDisable(t *testing.T) {
 	if _, err := e.Claim("t", "agent", "test", Want{Threads: 1, MemoryGB: 1}, 0, true, ""); err == nil {
 		t.Error("claimed a disabled machine")
 	}
-	e.machine("laptop", 8, 8, func(r *report.Report) { r.Meta.Claimable = false })
-	e.set("laptop", true, Quiet{})
-	if c := e.claimOK(Want{Threads: 1, MemoryGB: 1}); c.Node != "laptop" {
-		t.Errorf("a person's word doesn't count over the config: %+v", c)
+	e.machine("new", 8, 8, nil)
+	if c := e.claimOK(Want{Threads: 1, MemoryGB: 1}); c.Node != "new" {
+		t.Errorf("a new machine takes no claims: %+v", c)
 	}
 	e.machine("a", 8, 8, func(r *report.Report) { r.Meta.Logins = 0 })
 	if got := e.claimNow(c.ID); got.State != ClaimExpired {
@@ -169,9 +169,8 @@ func TestClaimsKeepQuietHours(t *testing.T) {
 
 func TestDescription(t *testing.T) {
 	e := newEnv(t)
-	// As it was when machines reported their own
-	const old = `{"nodes":{"a":{"seen":"2026-12-23T12:00:00Z","report":{"hostname":"a","meta":{"description":"old a"}}},"b":{"seen":"2026-12-23T12:00:00Z","report":{"hostname":"b","meta":{"description":"old b"}}},
-		"r":{"seen":"2026-12-23T12:00:00Z","report":{"hostname":"r","meta":{"description":"rented for: x"}},"rental":"s-1"}},"settings":{"a":{"enabled":false}}}`
+	const old = `{"nodes":{"a":{"seen":"2026-12-23T12:00:00Z","report":{"hostname":"a"}},"b":{"seen":"2026-12-23T12:00:00Z","report":{"hostname":"b"}},
+		"r":{"seen":"2026-12-23T12:00:00Z","report":{"hostname":"r"},"rental":"s-1"}},"settings":{"a":{"enabled":false,"description":"old a"},"b":{"description":"old b"}}}`
 	if err := os.WriteFile(e.cfg.StateFile, []byte(old), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -234,10 +233,9 @@ func TestDescription(t *testing.T) {
 
 func TestReserve(t *testing.T) {
 	e := newEnv(t)
-	// As it was when machines reported their own. bengalfox was updated before the hub
-	const old = `{"nodes":{"a":{"seen":"2026-12-23T12:00:00Z","report":{"hostname":"a","cpu":{"threads":16},"memory":{"total_gb":64},"meta":{"reserve_threads":3,"reserve_memory_gb":5.5}}},
-		"zero":{"seen":"2026-12-23T12:00:00Z","report":{"hostname":"zero","cpu":{"threads":16},"memory":{"total_gb":64},"meta":{"reserve_threads":0,"reserve_memory_gb":0}}},
-		"bengalfox":{"seen":"2026-12-23T12:00:00Z","report":{"hostname":"bengalfox","meta":{"reserve_threads":0,"reserve_memory_gb":0}}}}}`
+	const old = `{"nodes":{"a":{"seen":"2026-12-23T12:00:00Z","report":{"hostname":"a","cpu":{"threads":16},"memory":{"total_gb":64}}},
+		"zero":{"seen":"2026-12-23T12:00:00Z","report":{"hostname":"zero","cpu":{"threads":16},"memory":{"total_gb":64}}}},
+		"settings":{"a":{"reserve":{"threads":3,"memory_gb":5.5}},"zero":{"reserve":{"threads":0,"memory_gb":0}}}}`
 	if err := os.WriteFile(e.cfg.StateFile, []byte(old), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -252,7 +250,6 @@ func TestReserve(t *testing.T) {
 	}
 	check("a", 3, 5.5)
 	check("zero", 0, 0)
-	check("bengalfox", 16, 128)
 
 	// One that nobody set
 	r := report.Report{Hostname: "new", CPU: report.CPU{Threads: 4}, Memory: report.Memory{TotalGB: 15.5}}
@@ -298,7 +295,7 @@ func TestReserve(t *testing.T) {
 	}
 	e.open(e.cfg.StateFile)
 	check("a", 0, 0)
-	check("bengalfox", 16, 128)
+	check("zero", 0, 0)
 
 	srv := httptest.NewServer(e.AdminHandler())
 	defer srv.Close()
@@ -315,4 +312,94 @@ func TestReserve(t *testing.T) {
 		}
 	}
 	check("a", 1, 2.5)
+}
+
+func TestAdoptMeta(t *testing.T) {
+	e := newEnv(t)
+	// As it was when machines reported their own. icefox was updated before the hub
+	const old = `{"nodes":{
+		"icefox":{"report":{"hostname":"icefox","meta":{"claimable":false,"priority":1,"logins":16}}},
+		"capefox":{"report":{"hostname":"capefox","meta":{"claimable":false,"priority":1,"logins":16}}},
+		"fennec":{"report":{"hostname":"fennec","meta":{"claimable":true,"priority":0.7,"logins":16}}},
+		"edited":{"report":{"hostname":"edited","meta":{"claimable":false,"priority":2,"logins":16}}},
+		"forced":{"report":{"hostname":"forced","meta":{"claimable":false,"priority":1,"logins":16}}}},
+		"settings":{"forced":{"enabled":true},"fennec":{"description":"d"}}}`
+	if err := os.WriteFile(e.cfg.StateFile, []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e.open(e.cfg.StateFile)
+	check := func(name string, enabled bool, priority float64, untrusted bool) {
+		t.Helper()
+		e.machine(name, 8, 8, func(r *report.Report) { r.Meta.CanUntrusted = true })
+		for _, n := range e.Overview().Nodes {
+			if n.Name == name && (n.Claimable != enabled || n.Priority != priority || n.Untrusted != untrusted) {
+				t.Errorf("%s: %v %v %v", name, n.Claimable, n.Priority, n.Untrusted)
+			}
+		}
+	}
+	check("icefox", true, 0.3, false)
+	check("capefox", false, 1, true)
+	check("fennec", true, 0.7, true)
+	check("edited", false, 2, true)
+	check("forced", true, 1, true)
+	if e.settings("fennec").Description != "d" {
+		t.Error("lost the description")
+	}
+
+	// What people set after that stays
+	e.set("capefox", true, Quiet{})
+	for name, p := range map[string]float64{"icefox": 1, "fennec": 3} {
+		if err := e.SetPriority(name, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := e.SetUntrusted("icefox", true); err != nil {
+		t.Fatal(err)
+	}
+	e.set("icefox", true, Quiet{}) // leaves the others alone
+	e.open(e.cfg.StateFile)
+	check("icefox", true, 1, true)
+	check("capefox", true, 1, true)
+	check("fennec", true, 3, true)
+	if c := e.claimOK(Want{Threads: 1, MemoryGB: 1}); c.Node != "fennec" {
+		t.Errorf("picked %s", c.Node)
+	}
+	for _, bad := range []float64{0, -1, 101, math.NaN()} {
+		if e.SetPriority("fennec", bad) == nil {
+			t.Errorf("took %v", bad)
+		}
+	}
+	if e.SetPriority("gone", 1) == nil || e.SetUntrusted("gone", true) == nil {
+		t.Error("took one for no machine")
+	}
+}
+
+func TestMachineSettingsAPI(t *testing.T) {
+	e := newEnv(t)
+	e.machine("a", 8, 8, func(r *report.Report) { r.Meta.CanUntrusted = true })
+	srv := httptest.NewServer(e.AdminHandler())
+	defer srv.Close()
+	for _, c := range []struct {
+		path, body string
+		ok         bool
+	}{
+		{"priority", `{"priority":0.5}`, true},
+		{"priority", `{}`, false},
+		{"untrusted", `{"untrusted":false}`, true},
+		{"untrusted", `{}`, false},
+	} {
+		req, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/nodes/a/"+c.path, strings.NewReader(c.body))
+		req.Header.Set("X-Preferred-Username", "me")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if (resp.StatusCode == http.StatusOK) != c.ok {
+			t.Errorf("%s %s: %d", c.path, c.body, resp.StatusCode)
+		}
+	}
+	if n := e.Overview().Nodes[0]; n.Priority != 0.5 || n.Untrusted || !n.Claimable {
+		t.Errorf("%+v", n)
+	}
 }

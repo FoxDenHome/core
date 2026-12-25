@@ -83,8 +83,8 @@ func (h *Hub) suits(n *Node, w Want, minutes int) string {
 		return fmt.Sprintf("is x86-64-v%d", r.CPU.Level)
 	case w.KVM && !r.System.KVM:
 		return "has no KVM"
-	case w.Untrusted && !r.Meta.Untrusted:
-		return "can't keep untrusted claims off its network"
+	case w.Untrusted && !h.untrusted(n):
+		return "takes no untrusted claims"
 	}
 	for _, f := range w.Features {
 		if !slices.Contains(r.CPU.Features, f) {
@@ -163,7 +163,7 @@ func (h *Hub) score(n *Node) float64 {
 	if r.CPU.Year > 0 {
 		age = 1 + max(0, float64(r.CPU.Year-2014))/10
 	}
-	return (1 + idle) * age * r.Meta.Priority
+	return (1 + idle) * age * h.priority(n)
 }
 
 func (h *Hub) pick(w Want, minutes int) *Node {

@@ -24,16 +24,13 @@ type Report struct {
 type Meta struct {
 	// SSH is the target to give to ssh.
 	SSH string `json:"ssh,omitempty"`
-	// Claimable is false for machines that are only listed.
-	Claimable bool `json:"claimable"`
-	// Priority scales how eagerly the hub picks this machine (1 is normal).
-	Priority float64 `json:"priority"`
 	// Logins is how many claims can have one at a time, 0 if the machine makes
 	// none. Number N is the user foxcompute-N, on port LoginPort+N.
 	Logins    int `json:"logins,omitempty"`
 	LoginPort int `json:"login_port,omitempty"`
-	// Untrusted says that it can keep claims off its network.
-	Untrusted bool `json:"untrusted,omitempty"`
+	// CanUntrusted says that it can keep claims off its network. Whether it takes
+	// such claims is up to the hub.
+	CanUntrusted bool `json:"can_untrusted,omitempty"`
 }
 
 type CPU struct {

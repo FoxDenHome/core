@@ -19,11 +19,9 @@ let
     };
   };
   meta = pkgs.writers.writeJSON "meta.json" {
-    claimable = true;
     ssh = "127.0.0.1";
     logins = 3;
     login_port = 2300;
-    priority = 1;
   };
   image = pkgs.dockerTools.buildImage {
     name = "test";
