@@ -41,7 +41,7 @@ func (e notFound) Error() string   { return string(e) }
 // op makes an operation of a function that gets the name of the caller's token.
 // What is in braces in the route is taken from there instead of the arguments.
 func op[In, Out any](name, route, description string, hints mcp.ToolAnnotations, f func(ctx context.Context, token string, in In) (Out, error)) operation {
-	in, out := schemaFor[In](), schemaFor[Out]()
+	in, out := schemaFor[In](), extensible(schemaFor[Out]())
 	resolved, err := in.Resolve(nil)
 	if err != nil {
 		panic(err)
@@ -52,7 +52,7 @@ func op[In, Out any](name, route, description string, hints mcp.ToolAnnotations,
 		name: name, method: method, path: path, description: description,
 		in: in, out: out, outName: strings.ToUpper(outName[:1]) + outName[1:],
 		addTool: func(s *mcp.Server) {
-			mcp.AddTool(s, &mcp.Tool{Name: name, Description: description, Annotations: &hints},
+			mcp.AddTool(s, &mcp.Tool{Name: name, Description: description, Annotations: &hints, OutputSchema: out},
 				func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, Out, error) {
 					token, err := tokenOf(req)
 					if err != nil {
@@ -84,6 +84,24 @@ func schemaFor[T any]() *jsonschema.Schema {
 	s, err := jsonschema.For[T](nil)
 	if err != nil {
 		panic(err) // the types are ours
+	}
+	return s
+}
+
+// extensible lets the objects in an answer have more fields than the schema knows. MCP
+// clients keep the schemas for as long as they are connected and refuse answers that don't
+// match, so every new field would break those that connected before the hub was updated.
+func extensible(s *jsonschema.Schema) *jsonschema.Schema {
+	if s == nil {
+		return nil
+	}
+	if a := s.AdditionalProperties; a != nil && a.Not != nil {
+		s.AdditionalProperties = nil
+	}
+	extensible(s.AdditionalProperties)
+	extensible(s.Items)
+	for _, p := range s.Properties {
+		extensible(p)
 	}
 	return s
 }

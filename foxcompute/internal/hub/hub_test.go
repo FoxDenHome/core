@@ -955,6 +955,17 @@ func TestMCP(t *testing.T) {
 	if err != nil || len(tools.Tools) != 11 {
 		t.Fatalf("%d tools, %v", len(tools.Tools), err)
 	}
+	for _, tool := range tools.Tools {
+		in, _ := json.Marshal(tool.InputSchema)
+		out, _ := json.Marshal(tool.OutputSchema)
+		if !strings.Contains(string(in), `"additionalProperties":false`) {
+			t.Errorf("%s takes arguments it doesn't know: %s", tool.Name, in)
+		}
+		// Clients that are connected would refuse the answers once there is a new field
+		if !strings.Contains(string(out), `"properties"`) || strings.Contains(string(out), `"additionalProperties":false`) {
+			t.Errorf("%s can't get new fields: %s", tool.Name, out)
+		}
+	}
 	if out, ok := call("list_compute", map[string]any{}); !ok || len(out["nodes"].([]any)) != 1 {
 		t.Errorf("list_compute: %v", out)
 	}
