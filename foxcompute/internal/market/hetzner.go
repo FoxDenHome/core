@@ -16,10 +16,11 @@ import (
 	"time"
 )
 
-// Hetzner rents dedicated servers, from its auction and the standard ones, over the
-// Robot webservice (https://robot.hetzner.com/doc/webservice/en.html). That isn't
+// Hetzner rents dedicated servers from its auction, over the Robot webservice
+// (https://robot.hetzner.com/doc/webservice/en.html). The standard ones all have a setup
+// fee, which is no good for a few hours, so they aren't offered. That isn't
 // Hetzner Cloud, whose API and accounts are separate. It has neither labels nor user
-// data, and most servers come with only a rescue system, so:
+// data, and the servers come with only a rescue system, so:
 //   - each server is ordered with an SSH key made for it, whose name has the request's ID.
 //     Orders tell the names of their keys, but are only listed for 30 days,
 //   - so the server's name is set to the same once it is handed over, and
@@ -148,7 +149,7 @@ func (p robotProduct) ipv4(location string) (robotPrice, bool) {
 	return robotPrice{}, false
 }
 
-// offer has what is the same for both kinds of servers. It is only one if the server
+// offer has all but the hardware. It is only one if the server
 // has no setup fee, is billed by the hour, and Install can work with it.
 func (p robotProduct) offer(plan, location, currency string, hourly, monthly, setup float64) (Offer, bool) {
 	ip, ok := p.ipv4(location)
@@ -180,12 +181,7 @@ func (p robotProduct) offer(plan, location, currency string, hourly, monthly, se
 	return o, true
 }
 
-var (
-	hetznerGPU    = regexp.MustCompile(`(?i)\b(nvidia|geforce|rtx)\b`)
-	hetznerMemory = regexp.MustCompile(`(?i)^(\d+) ?GB\b.*(DDR|RAM)`)
-	hetznerDisk   = regexp.MustCompile(`(?i)(\d+) ?x ([\d.,]+) ?(GB|TB)\b.*(SSD|HDD|NVMe|SATA)`)
-	hetznerCores  = regexp.MustCompile(`(?i)(\d+)[- ]cores?\b`)
-)
+var hetznerGPU = regexp.MustCompile(`(?i)\b(nvidia|geforce|rtx)\b`)
 
 func (h *Hetzner) Offers(ctx context.Context) ([]Offer, error) {
 	var currency struct {
@@ -194,15 +190,6 @@ func (h *Hetzner) Offers(ctx context.Context) ([]Offer, error) {
 	if err := h.do(ctx, http.MethodGet, "/order/currency", nil, &currency); err != nil {
 		return nil, err
 	}
-	auction, err := h.auction(ctx, currency.Currency)
-	if err != nil {
-		return nil, err
-	}
-	standard, err := h.standard(ctx, currency.Currency)
-	return append(auction, standard...), err
-}
-
-func (h *Hetzner) auction(ctx context.Context, currency string) ([]Offer, error) {
 	var list []struct {
 		Product struct {
 			robotProduct
@@ -224,7 +211,7 @@ func (h *Hetzner) auction(ctx context.Context, currency string) ([]Offer, error)
 	for _, e := range list {
 		p := e.Product
 		location, _, _ := strings.Cut(p.Datacenter, "-") // FSN1-DC5
-		o, ok := p.offer(hetznerAuction+strconv.FormatInt(p.ID, 10), location, currency, number(p.PriceHourly), number(p.Price), number(p.PriceSetup))
+		o, ok := p.offer(hetznerAuction+strconv.FormatInt(p.ID, 10), location, currency.Currency, number(p.PriceHourly), number(p.Price), number(p.PriceSetup))
 		if !ok {
 			continue
 		}
@@ -232,55 +219,6 @@ func (h *Hetzner) auction(ctx context.Context, currency string) ([]Offer, error)
 		out = append(out, o)
 	}
 	return out, nil
-}
-
-func (h *Hetzner) standard(ctx context.Context, currency string) ([]Offer, error) {
-	var list []struct {
-		Product struct {
-			robotProduct
-			ID     string       `json:"id"`
-			Prices []robotPrice `json:"prices"`
-		} `json:"product"`
-	}
-	if err := h.list(ctx, "/order/server/product", &list); err != nil {
-		return nil, err
-	}
-	var out []Offer
-	for _, e := range list {
-		p := e.Product
-		for _, price := range p.Prices {
-			o, ok := p.offer(p.ID, price.Location, currency, number(price.Price.HourlyGross), number(price.Price.Gross), number(price.Setup.Gross))
-			if !ok {
-				continue
-			}
-			o.describe(p.Description)
-			out = append(out, o)
-		}
-	}
-	return out, nil
-}
-
-// describe reads the hardware from the lines of text that are all there is about it.
-func (o *Offer) describe(lines []string) {
-	for i, line := range lines {
-		if i == 0 {
-			o.CPU, o.Threads = line, threadsOf(line)
-			if m := hetznerCores.FindStringSubmatch(line); m != nil && o.Threads == 0 && o.Arch == "aarch64" {
-				o.Threads, _ = strconv.Atoi(m[1])
-			}
-			continue
-		}
-		if m := hetznerMemory.FindStringSubmatch(line); m != nil && o.MemoryGB == 0 && line != o.GPU {
-			o.MemoryGB = number(m[1])
-		}
-		if m := hetznerDisk.FindStringSubmatch(line); m != nil && o.DiskGB == 0 {
-			size := number(strings.ReplaceAll(m[2], ",", "."))
-			if strings.EqualFold(m[3], "TB") {
-				size *= 1000
-			}
-			o.DiskGB = int(number(m[1]) * size)
-		}
-	}
 }
 
 type robotKey struct {
@@ -330,17 +268,17 @@ func (o robotOrder) server() Server {
 // orders are those of the last 30 days that the hub made.
 func (h *Hetzner) orders(ctx context.Context) ([]robotOrder, error) {
 	var out []robotOrder
-	for _, path := range []string{"/order/server_market/transaction", "/order/server/transaction"} {
-		var list []robotOrder
-		if err := h.list(ctx, path, &list); err != nil {
-			return nil, err
-		}
-		out = append(out, list...)
+	if err := h.list(ctx, "/order/server_market/transaction", &out); err != nil {
+		return nil, err
 	}
 	return slices.DeleteFunc(out, func(o robotOrder) bool { return o.request() == "" }), nil
 }
 
 func (h *Hetzner) Create(ctx context.Context, spec Spec) (Server, error) {
+	product, ok := strings.CutPrefix(spec.Offer.Plan, hetznerAuction)
+	if !ok {
+		return Server{}, &Refused{http.StatusBadRequest, "only servers from the auction are rented"}
+	}
 	// One that isn't listed as a server might still be ordered
 	orders, err := h.orders(ctx)
 	if err != nil {
@@ -372,20 +310,13 @@ func (h *Hetzner) Create(ctx context.Context, spec Spec) (Server, error) {
 
 	// No comment: with one, a person at Hetzner handles the order
 	form := url.Values{
-		"product_id":       {spec.Offer.Plan},
+		"product_id":       {product},
 		"authorized_key[]": {fingerprint(signer.PublicKey())},
 		"dist":             {hetznerRescue},
 		"addon[]":          {hetznerIPv4},
 	}
-	path := "/order/server/transaction"
-	if id, ok := strings.CutPrefix(spec.Offer.Plan, hetznerAuction); ok {
-		path = "/order/server_market/transaction"
-		form.Set("product_id", id)
-	} else {
-		form.Set("location", strings.ToUpper(spec.Offer.Location))
-	}
 	var o robotOrder
-	if err := h.do(ctx, http.MethodPost, path, form, &o); err != nil {
+	if err := h.do(ctx, http.MethodPost, "/order/server_market/transaction", form, &o); err != nil {
 		return Server{}, err
 	}
 	s := o.server()

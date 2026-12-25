@@ -6,7 +6,7 @@ import (
 )
 
 // Hetzner only names the CPU, not how many threads it has. These are the ones in its
-// dedicated servers and its auction; one that isn't here is offered with 0 threads.
+// auction, and in what may get there; one that isn't here is offered with 0 threads.
 var cpuThreads = map[string]int{
 	"core i5-12500": 12, "core i5-13500": 20,
 	"core i7-6700": 8, "core i7-6700k": 8, "core i7-7700": 8, "core i7-7700k": 8, "core i7-8700": 12, "core i7-8700k": 12,

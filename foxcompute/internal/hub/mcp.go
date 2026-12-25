@@ -221,7 +221,7 @@ func (h *Hub) operations() []operation {
 			func(_ context.Context, token string, in noteIn) (Note, error) {
 				return h.PostNote(token, in.Agent, in.Text, in.Hours)
 			}),
-		op("search_offers", "GET /v1/offers", "Search the servers that can be rented by the hour, without a setup fee: dedicated ones at Hetzner (its server auction, each there only once, and the standard ones), VMs and bare metal at Vultr. Rents nothing.",
+		op("search_offers", "GET /v1/offers", "Search the servers that can be rented by the hour, without a setup fee: dedicated ones from Hetzner's server auction (each there only once), VMs and bare metal at Vultr. Rents nothing.",
 			mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: &yes},
 			func(ctx context.Context, _ string, in searchIn) (searchOut, error) {
 				return h.search(ctx, in), nil

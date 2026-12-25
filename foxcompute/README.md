@@ -281,8 +281,8 @@ Hetzner's prices include VAT and the IPv4 address, Vultr's are without tax.
 
 ### Hetzner
 
-These are dedicated servers, from the [server auction](https://www.hetzner.com/sb/) and the
-standard ones that have no setup fee, over the
+These are dedicated servers from the [server auction](https://www.hetzner.com/sb/), not the
+standard ones, which all have a setup fee. They are rented over the
 [Robot webservice](https://robot.hetzner.com/doc/webservice/en.html). Hetzner Cloud is something
 else, with other accounts and API tokens, and isn't used.
 
@@ -296,13 +296,13 @@ else, with other accounts and API tokens, and isn't used.
   trying: look at it in Robot, as the server costs money until then.
 - Robot has no labels. A server is ordered with an SSH key called `foxcompute-` and the
   request's ID, and gets the same as its name. Don't rename it in Robot, or the hub loses it.
-- Most servers come with only the rescue system. The hub logs in there over SSH (with that key, and
+- The servers come with only the rescue system. The hub logs in there over SSH (with that key, and
   only if the host key is the one Robot tells) and has `installimage` put Ubuntu on it
   (`internal/market/rescue.sh`), striped over all of its fastest disks: **they have no redundancy.**
   If that goes wrong, look at `/root/foxcompute/log` in the rescue system, as root.
 - Robot only tells the CPU's name. `internal/market/cpus.go` knows how many threads they have; add
   new ones there, or searches for a number of threads don't find them.
-- It takes 20 orders a day of each kind. After three failed logins it blocks our address for 10 minutes, so the
+- It takes 20 orders a day. After three failed logins it blocks our address for 10 minutes, so the
   hub waits for 15 after the first.
 
 ## Development

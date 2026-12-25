@@ -66,21 +66,16 @@ func TestHetznerOffers(t *testing.T) {
 		"GET /order/currency": `{"currency":"EUR"}`,
 		"GET /order/server_market/product": `[
 			{"product":{"id":276112,"name":"SB34","description":["Intel Core i7-6700"],"dist":["Rescue system"],"cpu":"Intel Core i7-6700","memory_size":64,"hdd_size":512,"hdd_count":2,"datacenter":"FSN1-DC5","price":"70.0","price_hourly":"0.11","price_vat":"83.3","price_hourly_vat":"0.1300","price_setup_vat":"0.0000",` + ipv4Addon + `}},
-			{"product":{"id":2,"dist":["Rescue system"],"cpu":"Intel Core i7-6700","datacenter":"FSN1-DC5","price_hourly_vat":null,"price_setup_vat":"0.0000",` + ipv4Addon + `}}]`,
-		"GET /order/server/product": `[{"product":{"id":"AX42","name":"AX42","description":["AMD Ryzen™ 7 PRO 8700GE","64 GB DDR5 ECC RAM","2 x 512 GB NVMe SSD"],"dist":["Rescue system"],"prices":[
-			{"location":"FSN1","price":{"gross":"60","hourly_gross":"0.1"},"price_setup":{"gross":"39.0000"}},
-			{"location":"HEL1","price":{"gross":"60","hourly_gross":"0.1"},"price_setup":{"gross":"0.0000"}}],` + ipv4Addon + `}}]`,
+			{"product":{"id":2,"dist":["Rescue system"],"cpu":"Intel Core i7-6700","datacenter":"FSN1-DC5","price_hourly_vat":null,"price_setup_vat":"0.0000",` + ipv4Addon + `}},
+			{"product":{"id":3,"dist":["Rescue system"],"cpu":"Intel Core i7-6700","datacenter":"FSN1-DC5","price_hourly_vat":"0.1","price_setup_vat":"39.0000",` + ipv4Addon + `}}]`,
 	}}
 	offers, err := r.start(t).Offers(context.Background())
-	if err != nil || len(offers) != 2 { // not the one without a price by the hour, nor the one with a setup fee
+	if err != nil || len(offers) != 1 { // not the one without a price by the hour, nor the one with a setup fee
 		t.Fatalf("%+v %v", offers, err)
 	}
-	a, s := offers[0], offers[1]
+	a := offers[0]
 	if a.ID != "hetzner/auction-276112/fsn1" || a.Threads != 8 || a.DiskGB != 1024 || a.MemoryGB != 64 || a.PriceHourly < 0.1326 || a.PriceHourly > 0.1328 || a.Kind != "bare-metal" {
 		t.Errorf("%+v", a)
-	}
-	if s.ID != "hetzner/AX42/hel1" || s.Threads != 16 || s.DiskGB != 1024 || s.MemoryGB != 64 {
-		t.Errorf("%+v", s)
 	}
 }
 
@@ -121,6 +116,10 @@ func TestHetznerOrder(t *testing.T) {
 		t.Errorf("%+v %v", l, err)
 	}
 	var refused *Refused
+	if _, err := h.Create(ctx, Spec{RequestID: "r-2", Secret: "s", Offer: Offer{Plan: "AX42-1", Location: "fsn1"}}); !errors.As(err, &refused) {
+		t.Errorf("a server that isn't from the auction: %v", err)
+	}
+	refused = nil
 	if _, err := h.Create(ctx, spec); err == nil || errors.As(err, &refused) {
 		t.Errorf("ordered twice, or gave up on what is ordered: %v", err)
 	}
