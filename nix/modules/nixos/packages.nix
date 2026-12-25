@@ -70,6 +70,9 @@ let
             "test_search_added_in_last_month_timezone_behind"
           ];
         });
+        # nixpkgs now checks that pname is the name in the Python metadata, which is
+        # "deluge", not "deluge-gtk" (https://github.com/NixOS/nixpkgs/pull/607276)
+        deluge = prev.deluge.overridePythonAttrs { pname = "deluge"; };
         # Qt 6.12's QList::append has more overloads, so `{ ..., {} }` (the {} could
         # be a QString or a QList) no longer picks one. Name the type instead.
         openterface-qt = prev.openterface-qt.overrideAttrs (old: {
@@ -87,6 +90,10 @@ let
                 "test_run_njd_from_mecab_invalid_input_should_not_break_next_call"
               ];
             });
+            # Its aresponses pulls in pytest-asyncio 0.26, which doesn't work with pytest 9.2
+            tesla-wall-connector = pyPrev.tesla-wall-connector.override {
+              pytestCheckHook = pyFinal.pytest9_1CheckHook;
+            };
           })
         ];
       })
