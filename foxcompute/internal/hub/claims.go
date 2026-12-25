@@ -36,15 +36,18 @@ func (h *Hub) claimsOn(node string) []*Claim {
 	return out
 }
 
+// offers is what claims can have of a machine without any on it.
+func (h *Hub) offers(n *Node) Room {
+	keeps := h.reserve(n)
+	return Room{max(0, n.Report.CPU.Threads-keeps.Threads), max(0, n.Report.Memory.TotalGB-keeps.MemoryGB)}
+}
+
 // room is what is left of a machine after its reserve and what the claims on it
 // requested; their limits don't count. Memory is also limited by what is really
 // free, or used by claims beyond their requests, who have to give it back.
 func (h *Hub) room(n *Node) Room {
 	r := n.Report
-	out := Room{
-		Threads:  r.CPU.Threads - r.Meta.ReserveThreads,
-		MemoryGB: r.Memory.TotalGB - r.Meta.ReserveMemoryGB,
-	}
+	out := h.offers(n)
 	available := r.Memory.AvailableGB
 	for _, c := range h.claimsOn(r.Hostname) {
 		if c.Want.Exclusive {
@@ -60,7 +63,7 @@ func (h *Hub) room(n *Node) Room {
 
 // suits says why a machine could never take a claim, "" if it can.
 func (h *Hub) suits(n *Node, w Want, minutes int) string {
-	r := n.Report
+	r, offers := n.Report, h.offers(n)
 	switch {
 	case w.Node != "" && w.Node != r.Hostname:
 		return "not the machine asked for"
@@ -68,10 +71,10 @@ func (h *Hub) suits(n *Node, w Want, minutes int) string {
 		return "is disabled"
 	case w.Arch != "" && w.Arch != r.CPU.Arch:
 		return "is " + r.CPU.Arch
-	case w.Threads > r.CPU.Threads-r.Meta.ReserveThreads:
-		return fmt.Sprintf("offers %d threads", max(0, r.CPU.Threads-r.Meta.ReserveThreads))
-	case w.MemoryGB > r.Memory.TotalGB-r.Meta.ReserveMemoryGB:
-		return fmt.Sprintf("offers %.0f GB of memory", max(0, r.Memory.TotalGB-r.Meta.ReserveMemoryGB))
+	case w.Threads > offers.Threads:
+		return fmt.Sprintf("offers %d threads", offers.Threads)
+	case w.MemoryGB > offers.MemoryGB:
+		return fmt.Sprintf("offers %.0f GB of memory", offers.MemoryGB)
 	case w.Level > r.CPU.Level:
 		return fmt.Sprintf("is x86-64-v%d", r.CPU.Level)
 	case w.KVM && !r.System.KVM:

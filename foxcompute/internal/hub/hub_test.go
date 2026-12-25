@@ -100,6 +100,17 @@ func (e *env) machine(name string, threads int, memory float64, change func(*rep
 	if err := e.Report(agentToken, r); err != nil {
 		e.t.Fatal(err)
 	}
+	if e.settings(name).Reserve == nil {
+		e.keep(name, 0, 0)
+	}
+}
+
+// keep sets what a machine keeps for itself; nothing, for those of machine.
+func (e *env) keep(name string, threads int, memory float64) {
+	e.t.Helper()
+	if err := e.SetReserve(name, Reserve{threads, memory}); err != nil {
+		e.t.Fatal(err)
+	}
 }
 
 func (e *env) claimOK(w Want) Claim {
@@ -128,7 +139,8 @@ func (e *env) state(id string) RentalState {
 
 func TestClaimsShareAndQueue(t *testing.T) {
 	e := newEnv(t)
-	e.machine("a", 16, 64, func(r *report.Report) { r.Meta.ReserveThreads = 4 })
+	e.machine("a", 16, 64, nil)
+	e.keep("a", 4, 0)
 	first := e.claimOK(Want{Threads: 8, MemoryGB: 8})
 	if first.State != ClaimActive || first.Node != "a" {
 		t.Fatalf("%+v", first)

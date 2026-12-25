@@ -18,7 +18,8 @@ func withLogins(l ...report.Login) func(*report.Report) {
 
 func TestLimits(t *testing.T) {
 	e := newEnv(t)
-	e.machine("a", 16, 20, func(r *report.Report) { r.Meta.ReserveMemoryGB = 4 })
+	e.machine("a", 16, 20, nil)
+	e.keep("a", 0, 4)
 	const gb = 1024
 	check := func(want ...int) {
 		t.Helper()

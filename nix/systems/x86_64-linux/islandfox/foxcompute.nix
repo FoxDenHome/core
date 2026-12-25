@@ -15,12 +15,7 @@ in
       };
     };
     foxcompute-agent = {
-      tags = [ "server" ];
       priority = 0.5;
-      reserve = {
-        threads = 6;
-        memoryGB = 64;
-      };
     };
   };
 

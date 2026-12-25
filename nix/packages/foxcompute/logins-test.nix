@@ -22,7 +22,6 @@ let
     claimable = true;
     ssh = "127.0.0.1";
     logins = 3;
-    reserve_memory_gb = 1.3;
     login_port = 2300;
     priority = 1;
   };
@@ -132,6 +131,8 @@ pkgs.testers.runNixOSTest {
     admin = "curl -sf -H 'X-Preferred-Username: me' http://127.0.0.1:8180/api"
     token = json.loads(m.succeed(f"{admin}/tokens -d '{{\"name\":\"test\"}}'"))["token"]
     m.wait_until_succeeds(f"{admin}/state | jq -e '.nodes[0].online'")
+    machine_name = m.succeed("hostname").strip()
+    m.succeed(f"{admin}/nodes/{machine_name}/reserve -d '{{\"reserve\":{{\"threads\":0,\"memory_gb\":1.3}}}}'")
 
     def mcp(tool, **args):
         body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": args}})
@@ -348,8 +349,7 @@ pkgs.testers.runNixOSTest {
         gone("foxcompute-3", 60803)
 
     with subtest("disabling the machine leaves them, until they are ended"):
-        host = m.succeed("hostname").strip()
-        m.succeed(f"{admin}/nodes/{host}/settings -d '{{\"enabled\":false}}'")
+        m.succeed(f"{admin}/nodes/{machine_name}/settings -d '{{\"enabled\":false}}'")
         m.sleep(5)
         m.succeed(sh(two, "true"), sh(three, "true"))
         for g in [two, three]:
@@ -357,7 +357,7 @@ pkgs.testers.runNixOSTest {
         gone("foxcompute-1", 60801)
         gone("foxcompute-2", 60802)
         m.fail("pgrep -f '^/bin/sleep 7777'")
-        m.succeed(f"{admin}/nodes/{host}/settings -d '{{\"enabled\":true}}'")
+        m.succeed(f"{admin}/nodes/{machine_name}/settings -d '{{\"enabled\":true}}'")
 
     with subtest("limits add up to more than there is, requests are safe"):
         def hold(g, mb):

@@ -461,13 +461,6 @@ TEXT
 
 	download foxcompute-agent
 
-	# What the machine keeps for itself: a quarter, up to what our NixOS hosts keep
-	local threads memory
-	threads=$(($(nproc --all) / 4))
-	memory=$(awk '/^MemTotal:/ { print int($2 / 1048576 / 4) }' /proc/meminfo)
-	threads=$((threads > 2 ? 2 : threads))
-	memory=$((memory > 8 ? 8 : memory))
-
 	install -d -m 700 /etc/foxcompute
 	(umask 077 && printf '%s\n' "$token" >/etc/foxcompute/token)
 	chmod 600 /etc/foxcompute/token
@@ -480,13 +473,10 @@ TEXT
 		cat >/etc/foxcompute/meta.json <<JSON
 {
   "ssh": "$ssh",
-  "tags": [],
   "claimable": $claimable,
   "priority": 1,
   "logins": $logins,
-  "login_port": $port,
-  "reserve_threads": $threads,
-  "reserve_memory_gb": $memory
+  "login_port": $port
 }
 JSON
 	fi
@@ -547,8 +537,8 @@ UNIT
 
 	echo
 	echo "Done: $name reports to $hub"
-	echo "What it keeps for itself is in /etc/foxcompute/meta.json (then: systemctl restart"
-	echo "foxcompute-agent), its description on the hub's admin page. Logs: journalctl -u foxcompute-agent"
+	echo "What it keeps for itself and its description are set on the hub's admin page."
+	echo "Logs: journalctl -u foxcompute-agent"
 	if [ "$logins" -gt 0 ]; then
 		echo "Agents log in at $ssh, ports $ports: a firewall in front of it has to let them."
 	fi

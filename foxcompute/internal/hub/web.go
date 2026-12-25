@@ -147,7 +147,8 @@ func (h *Hub) AdminHandler() http.Handler {
 		Reason  string  `json:"reason"`
 		Name    string  `json:"name"`
 		// Of a machine
-		Description string `json:"description"`
+		Description string   `json:"description"`
+		Reserve     *Reserve `json:"reserve"`
 	}
 	post := func(path string, f func(r *http.Request, id string, d decision) (any, error)) {
 		mux.HandleFunc("POST /api/"+path, func(w http.ResponseWriter, r *http.Request) {
@@ -193,6 +194,16 @@ func (h *Hub) AdminHandler() http.Handler {
 		err := h.SetDescription(id, d.Description)
 		if err == nil {
 			slog.Info("machine described", "machine", id, "by", user(r))
+		}
+		return done, err
+	})
+	post("nodes/{id}/reserve", func(r *http.Request, id string, d decision) (any, error) {
+		if d.Reserve == nil {
+			return nil, errors.New("no reserve given")
+		}
+		err := h.SetReserve(id, *d.Reserve)
+		if err == nil {
+			slog.Info("reserve set", "machine", id, "by", user(r), "threads", d.Reserve.Threads, "memory_gb", d.Reserve.MemoryGB)
 		}
 		return done, err
 	})

@@ -83,16 +83,21 @@ func (w Want) withLimits() Want {
 	return w
 }
 
-// offeredMB is the memory all claims on a machine can have together.
-func offeredMB(n *Node) int {
-	return max(0, int((n.Report.Memory.TotalGB-n.Report.Meta.ReserveMemoryGB)*1024))
+// offeredMB is the memory all claims on a machine can have together: never less than
+// they requested, which may be from before someone raised the reserve.
+func (h *Hub) offeredMB(n *Node) int {
+	requested := 0
+	for _, c := range h.claimsOn(n.Report.Hostname) {
+		requested += memoryMB(c)
+	}
+	return max(requested, int(h.offers(n).MemoryGB*1024))
 }
 
 // memoryLimitMB is what a claim may use: its limit, but nothing that others
 // requested. What nobody did can be in the limits of several claims. If they all
 // want it at once, the machine kills what is beyond its request first.
 func (h *Hub) memoryLimitMB(n *Node, c *Claim) int {
-	left := offeredMB(n)
+	left := h.offeredMB(n)
 	for _, other := range h.claimsOn(n.Report.Hostname) {
 		if other.ID != c.ID {
 			left -= memoryMB(other)
@@ -109,8 +114,8 @@ func threadLimit(n *Node, c *Claim) float64 {
 // oomScoreAdjust makes up for what a claim requested. The kernel adds the share of
 // the memory a process uses to it, so whoever is beyond its request by most comes
 // out on top. Never below 500, to stay ahead of the machine's own services.
-func oomScoreAdjust(n *Node, c *Claim) int {
-	return max(500, 1000-1000*memoryMB(c)/max(1, offeredMB(n)))
+func (h *Hub) oomScoreAdjust(n *Node, c *Claim) int {
+	return max(500, 1000-1000*memoryMB(c)/max(1, h.offeredMB(n)))
 }
 
 func memoryMB(c *Claim) int { return int(math.Ceil(c.Want.MemoryGB * 1024)) }
@@ -150,7 +155,7 @@ func (h *Hub) Orders(ctx context.Context, secret, node, hash string) (report.Ord
 			// Not an empty list, which would end what runs there
 			return report.Orders{}, true, errors.New("no such machine; it has to report first")
 		}
-		o := report.Orders{MemoryMB: offeredMB(n), Claims: []report.Order{}}
+		o := report.Orders{MemoryMB: h.offeredMB(n), Claims: []report.Order{}}
 		for _, c := range h.claimsOn(node) {
 			if c.Slot == 0 {
 				continue
@@ -163,7 +168,7 @@ func (h *Hub) Orders(ctx context.Context, secret, node, hash string) (report.Ord
 			o.Claims = append(o.Claims, report.Order{
 				Claim: c.ID, Slot: c.Slot, Threads: c.Want.Threads, MemoryMB: memoryMB(c),
 				MemoryMaxMB: min(limit, 2*memoryMB(c)), MemoryLimitMB: limit,
-				CPULimitPercent: int(threadLimit(n, c) * 100), OOMScoreAdjust: oomScoreAdjust(n, c),
+				CPULimitPercent: int(threadLimit(n, c) * 100), OOMScoreAdjust: h.oomScoreAdjust(n, c),
 				GPU: c.Want.GPU, Untrusted: c.Want.Untrusted, Expires: c.Expires, Keys: keys,
 			})
 		}

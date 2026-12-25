@@ -23,13 +23,9 @@ type Report struct {
 // Meta is what the machine's config says about it, not what was measured.
 type Meta struct {
 	// SSH is the target to give to ssh.
-	SSH  string   `json:"ssh,omitempty"`
-	Tags []string `json:"tags,omitempty"`
+	SSH string `json:"ssh,omitempty"`
 	// Claimable is false for machines that are only listed.
 	Claimable bool `json:"claimable"`
-	// What the machine's own services keep, which claims can't have.
-	ReserveThreads  int     `json:"reserve_threads"`
-	ReserveMemoryGB float64 `json:"reserve_memory_gb"`
 	// Priority scales how eagerly the hub picks this machine (1 is normal).
 	Priority float64 `json:"priority"`
 	// Logins is how many claims can have one at a time, 0 if the machine makes

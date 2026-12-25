@@ -8,7 +8,7 @@ approval step for renting more.
 - `foxcompute-logins` runs as root on every host (and on rented servers), and makes the logins for claims.
 - `foxcompute-hub` runs on islandfox at <https://compute.foxden.network>:
   - `/` is the admin page, behind the Kanidm login (`superadmins`): approve servers, switch
-    machines on and off, describe them, set quiet hours, end claims, add and delete machines, make tokens.
+    machines on and off, describe them, set what they keep for themselves and quiet hours, end claims, add and delete machines, make tokens.
   - `/mcp` is the MCP server for agents, with a token from the admin page.
   - `/v1/` is the same as an [HTTP API](#http-api) for scripts, with the same tokens.
   - `/agent/` takes the machines' reports, and hands out the agent and its installer.
@@ -117,8 +117,10 @@ Requests and limits are shown to other agents and on the admin page.
 A claim lasts for up to 24 hours at a time. The hub picks the machine (fast, new and idle ones first, scaled by `priority`), or queues the
 claim for up to 12 hours. A claim that fits is not held up by an older one that doesn't.
 
-What agents may use of a host is in its `foxcompute.nix`: `reserve` is what they can't
-claim, `claimable = false` only lists the host. Memory that isn't free right now can't be
+What a machine keeps for its own services, and claims can't have, is set on the admin page
+(**Reserve**) and kept by the hub. Until someone does, that is a quarter of it, up to 2 threads
+and 8 GB, and nothing on rented servers. Raising it takes nothing from claims that are on the
+machine already: they keep what they requested. Memory that isn't free right now can't be
 claimed either, whatever the reserve is, unless it is claims that use it beyond their requests.
 
 What is beyond the request is only there while nobody else needs it:

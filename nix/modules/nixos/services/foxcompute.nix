@@ -51,14 +51,11 @@ let
   agentMetaFile = pkgs.writers.writeJSON "foxcompute-agent.json" {
     inherit (agentConfig)
       ssh
-      tags
       claimable
       priority
       ;
     logins = if agentConfig.logins.enable then agentConfig.logins.count else 0;
     login_port = agentConfig.logins.port;
-    reserve_threads = agentConfig.reserve.threads;
-    reserve_memory_gb = agentConfig.reserve.memoryGB;
   };
   nvidia = config.foxDen.nvidia.enable;
 in
@@ -129,26 +126,10 @@ in
       default = "${hostName}.foxden.network";
       description = "Where agents ssh to";
     };
-    tags = lib.mkOption {
-      type = listOf str;
-      default = [ ];
-    };
     priority = lib.mkOption {
       type = number;
       default = 1;
       description = "Scales how eagerly the hub picks this host (1 is normal)";
-    };
-    reserve = {
-      threads = lib.mkOption {
-        type = ints.unsigned;
-        default = 2;
-        description = "CPU threads agents can't claim";
-      };
-      memoryGB = lib.mkOption {
-        type = number;
-        default = 8;
-        description = "Memory agents can't claim, including what the host's own services use";
-      };
     };
     disks = lib.mkOption {
       type = listOf str;

@@ -231,3 +231,88 @@ func TestDescription(t *testing.T) {
 	check("a", "new")
 	check("b", "") // doesn't come back
 }
+
+func TestReserve(t *testing.T) {
+	e := newEnv(t)
+	// As it was when machines reported their own. bengalfox was updated before the hub
+	const old = `{"nodes":{"a":{"seen":"2026-12-23T12:00:00Z","report":{"hostname":"a","cpu":{"threads":16},"memory":{"total_gb":64},"meta":{"reserve_threads":3,"reserve_memory_gb":5.5}}},
+		"zero":{"seen":"2026-12-23T12:00:00Z","report":{"hostname":"zero","cpu":{"threads":16},"memory":{"total_gb":64},"meta":{"reserve_threads":0,"reserve_memory_gb":0}}},
+		"bengalfox":{"seen":"2026-12-23T12:00:00Z","report":{"hostname":"bengalfox","meta":{"reserve_threads":0,"reserve_memory_gb":0}}}}}`
+	if err := os.WriteFile(e.cfg.StateFile, []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e.open(e.cfg.StateFile)
+	check := func(name string, threads int, memory float64) {
+		t.Helper()
+		for _, n := range e.Overview().Nodes {
+			if n.Name == name && n.Reserve != (Reserve{threads, memory}) {
+				t.Errorf("%s: %+v", name, n.Reserve)
+			}
+		}
+	}
+	check("a", 3, 5.5)
+	check("zero", 0, 0)
+	check("bengalfox", 16, 128)
+
+	// One that nobody set
+	r := report.Report{Hostname: "new", CPU: report.CPU{Threads: 4}, Memory: report.Memory{TotalGB: 15.5}}
+	if err := e.Report(agentToken, r); err != nil {
+		t.Fatal(err)
+	}
+	check("new", 1, 3)
+
+	e.machine("a", 16, 64, nil)
+	check("a", 3, 5.5)
+	e.set("a", true, Quiet{}) // leaves it alone
+	if err := e.SetDescription("a", "x"); err != nil {
+		t.Fatal(err)
+	}
+	check("a", 3, 5.5)
+	for _, bad := range []Reserve{{-1, 0}, {17, 0}, {0, -1}, {0, 65}} {
+		if e.SetReserve("a", bad) == nil {
+			t.Errorf("took %+v", bad)
+		}
+	}
+	if e.SetReserve("gone", Reserve{}) == nil {
+		t.Error("took one for no machine")
+	}
+
+	// Raising it takes nothing from what runs, and lowering it lets in what waits
+	e.keep("a", 8, 32)
+	c := e.claimOK(Want{Node: "a", Threads: 8, MemoryGB: 32})
+	waits := e.claimOK(Want{Node: "a", Threads: 8, MemoryGB: 16})
+	e.keep("a", 16, 60)
+	o, err := e.Orders(t.Context(), agentToken, "a", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o.MemoryMB != 32*1024 || len(o.Claims) != 1 || o.Claims[0].MemoryLimitMB != 32*1024 || e.claimNow(c.ID).State != ClaimActive {
+		t.Errorf("%+v", o)
+	}
+	if got := e.claimNow(waits.ID); got.State != ClaimQueued {
+		t.Errorf("%+v", got)
+	}
+	e.keep("a", 0, 0)
+	if got := e.claimNow(waits.ID); got.State != ClaimActive {
+		t.Errorf("%+v", got)
+	}
+	e.open(e.cfg.StateFile)
+	check("a", 0, 0)
+	check("bengalfox", 16, 128)
+
+	srv := httptest.NewServer(e.AdminHandler())
+	defer srv.Close()
+	for body, want := range map[string]int{`{"reserve":{"threads":1,"memory_gb":2.5}}`: http.StatusOK, `{}`: http.StatusConflict} {
+		req, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/nodes/a/reserve", strings.NewReader(body))
+		req.Header.Set("X-Preferred-Username", "me")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != want {
+			t.Errorf("%s: %d", body, resp.StatusCode)
+		}
+	}
+	check("a", 1, 2.5)
+}

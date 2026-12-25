@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -18,6 +19,14 @@ type Settings struct {
 	Quiet   Quiet `json:"quiet,omitzero"`
 	// Description is what agents should know about the machine. SetDescription sets it, not SetNode.
 	Description string `json:"description,omitempty"`
+	// Reserve is unset until somebody changes it: see reserve. SetReserve sets it, not SetNode.
+	Reserve *Reserve `json:"reserve,omitempty"`
+}
+
+// Reserve is what a machine keeps for its own services, which claims can't have.
+type Reserve struct {
+	Threads  int     `json:"threads"`
+	MemoryGB float64 `json:"memory_gb"`
 }
 
 // Quiet is when a machine takes no claims, as someone sleeps next to it.
@@ -149,6 +158,18 @@ func (h *Hub) description(n *Node) string {
 	return ""
 }
 
+// reserve is what people set for a machine. Until then, ours keep a quarter, up to 2
+// threads and 8 GB, and rented servers nothing, as there is nothing else on them.
+func (h *Hub) reserve(n *Node) Reserve {
+	if r := h.settings(n.Report.Hostname).Reserve; r != nil {
+		return *r
+	}
+	if n.Rental != "" {
+		return Reserve{}
+	}
+	return Reserve{Threads: min(2, n.Report.CPU.Threads/4), MemoryGB: min(8, math.Floor(n.Report.Memory.TotalGB/4))}
+}
+
 func (h *Hub) enabled(n *Node) bool {
 	if n.Report.Meta.Logins == 0 {
 		return false // work without one would have no limits
@@ -197,7 +218,8 @@ func (h *Hub) SetNode(name string, s Settings) error {
 	if h.st.Nodes[name] == nil {
 		return errors.New("no such machine")
 	}
-	s.Description = h.settings(name).Description
+	old := h.settings(name)
+	s.Description, s.Reserve = old.Description, old.Reserve
 	h.st.Settings[name] = &s
 	h.schedule()
 	return h.save()
@@ -220,14 +242,47 @@ func (h *Hub) SetDescription(name, text string) error {
 	return h.save()
 }
 
-// adoptDescriptions keeps those from when machines reported their own, which a state
-// file from then has in their last reports. The next save drops them there.
-func (h *Hub) adoptDescriptions(state []byte) error {
+// SetReserve changes what claims can't have of a machine. Those that are on it stay.
+func (h *Hub) SetReserve(name string, r Reserve) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	n := h.st.Nodes[name]
+	if n == nil {
+		return errors.New("no such machine")
+	}
+	if threads := n.Report.CPU.Threads; r.Threads < 0 || r.Threads > threads {
+		return fmt.Errorf("%s can keep between 0 and %d threads", name, threads)
+	}
+	if total := n.Report.Memory.TotalGB; r.MemoryGB < 0 || r.MemoryGB > total {
+		return fmt.Errorf("%s can keep between 0 and %g GB of memory", name, total)
+	}
+	s := h.settings(name)
+	s.Reserve = &r
+	h.st.Settings[name] = &s
+	h.schedule()
+	return h.save()
+}
+
+// lostReserves are what our NixOS hosts had in their config. One that is updated before
+// the hub no longer reports it, and the old hub then keeps zeros.
+var lostReserves = map[string]Reserve{
+	"bengalfox": {Threads: 16, MemoryGB: 128},
+	"capefox":   {Threads: 2, MemoryGB: 8},
+	"fennec":    {Threads: 8, MemoryGB: 24},
+	"icefox":    {Threads: 8, MemoryGB: 27},
+	"islandfox": {Threads: 6, MemoryGB: 64},
+}
+
+// adoptMeta keeps the descriptions and reserves from when machines reported their own,
+// which a state file from then has in their last reports. The next save drops them there.
+func (h *Hub) adoptMeta(state []byte) error {
 	var old struct {
 		Nodes map[string]struct {
 			Report struct {
 				Meta struct {
-					Description string `json:"description"`
+					Description     string   `json:"description"`
+					ReserveThreads  *int     `json:"reserve_threads"`
+					ReserveMemoryGB *float64 `json:"reserve_memory_gb"`
 				} `json:"meta"`
 			} `json:"report"`
 			Rental string `json:"rental"`
@@ -237,9 +292,21 @@ func (h *Hub) adoptDescriptions(state []byte) error {
 		return err
 	}
 	for name, n := range old.Nodes {
-		s := h.settings(name)
-		if d := n.Report.Meta.Description; d != "" && n.Rental == "" && s.Description == "" {
-			s.Description = d
+		if n.Rental != "" {
+			continue
+		}
+		s, m := h.settings(name), n.Report.Meta
+		if s.Description == "" {
+			s.Description = m.Description
+		}
+		if s.Reserve == nil && m.ReserveThreads != nil && m.ReserveMemoryGB != nil {
+			r := Reserve{Threads: *m.ReserveThreads, MemoryGB: *m.ReserveMemoryGB}
+			if lost, ok := lostReserves[name]; ok && r == (Reserve{}) {
+				r = lost
+			}
+			s.Reserve = &r
+		}
+		if s.Description != "" || s.Reserve != nil {
 			h.st.Settings[name] = &s
 		}
 	}

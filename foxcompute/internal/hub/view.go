@@ -16,12 +16,12 @@ type NodeView struct {
 	LastSeen    string    `json:"last_seen"`
 	Description string    `json:"description,omitempty"`
 	SSH         string    `json:"ssh,omitempty" jsonschema:"its address; how to log in is in the answer to a claim"`
-	Tags        []string  `json:"tags,omitempty"`
 	Claimable   bool      `json:"claimable" jsonschema:"false: disabled, takes no new claims"`
 	Closed      string    `json:"closed,omitempty" jsonschema:"why it takes no new claims now; those on it go on until they end"`
 	ClosesAt    time.Time `json:"closes_at,omitzero" jsonschema:"when quiet hours start; claims have to fit in before, and can't be renewed beyond"`
 	Quiet       Quiet     `json:"quiet_hours,omitzero"`
 	Free        Room      `json:"free" jsonschema:"what a claim can still request; the limits of claims don't count"`
+	Reserve     Reserve   `json:"reserve" jsonschema:"what the machine keeps for its own services, which claims can't have"`
 
 	CPU    report.CPU    `json:"cpu"`
 	Memory report.Memory `json:"memory"`
@@ -56,7 +56,7 @@ func (h *Hub) Overview() Overview {
 		r := n.Report
 		v := NodeView{
 			Name: name, Online: h.online(n), LastSeen: now.Sub(n.Seen).Round(time.Second).String() + " ago",
-			Description: h.description(n), SSH: r.Meta.SSH, Tags: r.Meta.Tags, Claimable: h.enabled(n), Closed: h.closed(n), ClosesAt: h.closesAt(name), Quiet: h.settings(name).Quiet,
+			Description: h.description(n), SSH: r.Meta.SSH, Claimable: h.enabled(n), Closed: h.closed(n), ClosesAt: h.closesAt(name), Quiet: h.settings(name).Quiet, Reserve: h.reserve(n),
 			CPU: r.CPU, Memory: r.Memory, GPUs: r.GPUs, Disks: r.Disks, System: r.System, Load: r.Load, Top: r.Top,
 			Rental: n.Rental,
 		}

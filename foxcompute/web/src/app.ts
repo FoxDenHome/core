@@ -42,6 +42,7 @@ interface Machine {
 	closes_at?: string;
 	quiet_hours?: Quiet;
 	free: Room;
+	reserve: Room;
 	cpu: { model: string; generation?: string; year?: number; cores: number; threads: number; sockets: number };
 	memory: { total_gb: number; available_gb: number; type?: string; speed_mts?: number };
 	gpus?: { name: string; vram_gb?: number; busy_percent?: number }[];
@@ -282,6 +283,31 @@ function editDescription(m: Machine): Promise<void> {
 	return Promise.resolve();
 }
 
+function editReserve(m: Machine): Promise<void> {
+	const number = (value: number, most: number, step: string): HTMLInputElement => {
+		const i = document.createElement("input");
+		i.type = "number";
+		i.min = "0";
+		i.max = String(most);
+		i.step = step;
+		i.value = String(value);
+		return i;
+	};
+	const threads = number(m.reserve.threads, m.cpu.threads, "1");
+	const memory = number(m.reserve.memory_gb, m.memory.total_gb, "any");
+	const read = (i: HTMLInputElement, what: string): number => {
+		if (i.value === "" || !i.checkValidity()) throw new Error(`${what}: ${i.validationMessage === "" ? "enter a number" : i.validationMessage}`);
+		return i.valueAsNumber;
+	};
+	edit(`What ${m.name} keeps for itself`,
+		"Claims can't request this. Count in what its own services use. Claims that are on it already keep what they requested.",
+		el("div", "row",
+			el("label", "", threads, ` of ${m.cpu.threads} threads`),
+			el("label", "", memory, ` of ${m.memory.total_gb} GB of memory`)),
+		async () => call(`nodes/${encodeURIComponent(m.name)}/reserve`, { reserve: { threads: read(threads, "Threads"), memory_gb: read(memory, "Memory") } }));
+	return Promise.resolve();
+}
+
 function editQuiet(m: Machine): Promise<void> {
 	const zone = m.quiet_hours?.zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
 	const rows = el("div", "");
@@ -359,12 +385,14 @@ function machine(m: Machine): HTMLElement {
 		bar("Memory", mem.total_gb - mem.available_gb, mem.total_gb, `${(mem.total_gb - mem.available_gb).toFixed(0)} of ${mem.total_gb.toFixed(0)} GB`),
 		el("p", "small dim", [kind, ...(m.disks ?? []).filter((d) => d.fs !== "tmpfs").map((d) => `${d.path}: ${d.free_gb.toFixed(0)} GB free`), m.system.os].filter((x) => x !== "").join(" · ")),
 		(m.top_units ?? []).length === 0 ? null : el("p", "small dim", `Busiest: ${(m.top_units ?? []).slice(0, 3).map((u) => `${u.name} (${u.cores_used} cores, ${u.memory_gb} GB)`).join(", ")}`),
+		el("p", "small dim", `Keeps ${m.reserve.threads} threads, ${m.reserve.memory_gb} GB for itself`),
 		(quiet.hours ?? []).length === 0 ? null : el("p", "small", `Quiet ${quietText(quiet)}${closing}`),
 		claims.length === 0 ? null : el("ul", "", ...claims.map((x) => claimItem(x, "until"))),
 		el("div", "row",
 			button(m.claimable ? "Disable" : "Enable", "small", () => save(m, !m.claimable, quiet),
 				m.claimable && claims.length > 0 ? `Disable ${m.name}? The ${claims.length} claim(s) on it go on until they end, or you end them.` : ""),
 			button("Description", "small", () => editDescription(m)),
+			button("Reserve", "small", () => editReserve(m)),
 			button("Quiet hours", "small", () => editQuiet(m)),
 			m.rental !== undefined ? null : button("Delete", "small", () => call(`nodes/${encodeURIComponent(m.name)}/delete`, {}),
 				`Delete ${m.name}?${claims.length > 0 ? ` This ends the ${claims.length} claim(s) on it.` : ""} To add it again, it needs a new token, unless it uses the one our machines share.`)));
