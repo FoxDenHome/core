@@ -27,6 +27,9 @@
     "hibernate.compressor=lz4"
     # Carried over from the Arch install (amdgpu display core debug mask)
     "amdgpu.dcdebugmask=0x40000"
+    # Never power down the RX 7700S module: waking it with an HDMI-CEC display on its USB-C port
+    # deadlocks amdgpu (drm_dp_cec_attach inside rpm_resume). The iGPU has no runtime PM anyway.
+    "amdgpu.runpm=0"
   ];
 
   boot.kernel.sysctl = {
