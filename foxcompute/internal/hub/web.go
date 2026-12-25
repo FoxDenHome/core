@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -140,6 +141,15 @@ func (h *Hub) AdminHandler() http.Handler {
 	mux.Handle("GET /", http.FileServerFS(files))
 	mux.HandleFunc("GET /api/state", func(w http.ResponseWriter, r *http.Request) {
 		reply(w, h.adminState(user(r)), nil)
+	})
+	mux.HandleFunc("GET /api/usage", func(w http.ResponseWriter, r *http.Request) {
+		hours, err := strconv.Atoi(r.URL.Query().Get("hours"))
+		if err != nil {
+			http.Error(w, "hours has to be a number", http.StatusBadRequest)
+			return
+		}
+		u, err := h.Usage(hours)
+		reply(w, u, err)
 	})
 	type decision struct {
 		MaxCost float64 `json:"max_cost"`

@@ -41,3 +41,40 @@ dialog { background: var(--card); color: inherit; border: 1px solid var(--line);
 dialog::backdrop { background: rgb(0 0 0 / 50%); }
 textarea { display: block; width: 100%; margin-top: .6rem; resize: vertical; }
 .hours { border-top: 1px solid var(--line); padding-bottom: .6rem; margin-top: .6rem; }
+/* Usage. The two colors were checked for color blindness on --card in both modes */
+#usage { --used: light-dark(#257de0, #338ced); --requested: light-dark(#f47230, #e76624); }
+.choice { display: flex; }
+.choice button { border-radius: 0; margin-left: -1px; }
+.choice button:first-child { border-radius: 6px 0 0 6px; margin-left: 0; }
+.choice button:last-child { border-radius: 0 6px 6px 0; }
+.choice button[aria-pressed="true"] { background: var(--card); font-weight: 600; box-shadow: inset 0 -2px var(--accent); }
+.charts { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: .4rem 1rem .8rem; margin-top: .6rem; }
+.charts > .row { gap: 1.2rem; }
+.loading { opacity: .5; }
+.usage { padding-top: .9rem; }
+.usage .head { flex-wrap: wrap; }
+.usage svg { display: block; max-width: 100%; }
+.usage text { fill: var(--dim); font: 11px system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+.usage .claim-name { fill: CanvasText; pointer-events: none; }
+.gridline, .base { stroke: var(--line); stroke-width: 1; }
+.base { stroke: var(--dim); }
+.used-area { fill: var(--used); opacity: .12; }
+.used-line, .requested-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.used-line { stroke: var(--used); }
+.requested-line { stroke: var(--requested); }
+rect.claim { fill: color-mix(in srgb, var(--requested) 35%, var(--card)); }
+rect.claim:hover { fill: color-mix(in srgb, var(--requested) 60%, var(--card)); }
+.cross { stroke: var(--dim); stroke-width: 1; pointer-events: none; }
+.key { display: inline-block; width: .9rem; height: 3px; border-radius: 2px; margin-right: .4rem; vertical-align: middle; flex: none; }
+.key.used { background: var(--used); }
+.key.requested { background: var(--requested); }
+.key.claim { height: .7rem; background: color-mix(in srgb, var(--requested) 35%, var(--card)); }
+.tip { position: fixed; z-index: 1; pointer-events: none; max-width: 24rem; background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: .4rem .6rem; font-size: .85rem; box-shadow: 0 2px 8px rgb(0 0 0 / 25%); overflow-wrap: anywhere; }
+.tip-row { display: flex; align-items: center; gap: .4rem; }
+.tip-row .key { margin: 0; }
+details { margin-top: 1rem; }
+summary { cursor: pointer; }
+.scroll { overflow: auto; max-height: 26rem; }
+table { border-collapse: collapse; width: 100%; font-size: .85rem; font-variant-numeric: tabular-nums; margin-top: .6rem; }
+caption { text-align: left; color: var(--dim); }
+th, td { text-align: left; vertical-align: top; padding: .25rem .8rem .25rem 0; border-top: 1px solid var(--line); }

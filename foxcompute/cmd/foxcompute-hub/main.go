@@ -103,7 +103,7 @@ func run(path string) error {
 	if err != nil {
 		return err
 	}
-	defer h.Save()
+	defer h.Close()
 
 	go every(ctx, 5*time.Second, h.Tick)
 	go every(ctx, 5*time.Minute, h.Save)

@@ -193,7 +193,7 @@ func (h *Hub) schedule() (changed bool) {
 		}
 		if n := h.pick(c.Want, c.Minutes); n != nil {
 			c.Slot = h.freeSlot(n)
-			c.State, c.Node = ClaimActive, n.Report.Hostname
+			c.State, c.Node, c.Started = ClaimActive, n.Report.Hostname, now
 			c.Expires = now.Add(time.Duration(c.Minutes) * time.Minute)
 			changed = true
 		}
@@ -206,7 +206,11 @@ func (h *Hub) schedule() (changed bool) {
 	}
 	count := len(h.st.Claims) + len(h.st.Notes)
 	h.st.Claims = slices.DeleteFunc(h.st.Claims, func(c *Claim) bool {
-		return !c.Ended.IsZero() && now.Sub(c.Ended) > keepEnded
+		if c.Ended.IsZero() || now.Sub(c.Ended) <= keepEnded {
+			return false
+		}
+		h.usage.ended(c, now)
+		return true
 	})
 	h.st.Notes = slices.DeleteFunc(h.st.Notes, func(n *Note) bool { return !now.Before(n.Expires) })
 	return changed || count != len(h.st.Claims)+len(h.st.Notes)
@@ -216,6 +220,7 @@ func (h *Hub) schedule() (changed bool) {
 func (h *Hub) Tick() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	h.usage.tick(h.cfg.Now())
 	if h.schedule() {
 		h.saveOrLog()
 	}

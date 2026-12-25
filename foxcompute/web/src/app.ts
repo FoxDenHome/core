@@ -1,6 +1,9 @@
 // The admin page: approves servers, shows the machines, and hands out tokens.
 // Agents write much of what it shows, so text only ever goes in as text.
 
+import { byId, call, el, when, type Child } from "./dom";
+import { startUsage } from "./usage";
+
 interface Room {
 	threads: number;
 	memory_gb: number;
@@ -107,21 +110,6 @@ interface State {
 	can_rent: string[];
 }
 
-type Child = Node | string | null;
-
-function el(tag: string, cls: string, ...children: Child[]): HTMLElement {
-	const e = document.createElement(tag);
-	if (cls !== "") e.className = cls;
-	for (const c of children) if (c !== null) e.append(c);
-	return e;
-}
-
-function byId(id: string): HTMLElement {
-	const e = document.getElementById(id);
-	if (e === null) throw new Error(`no #${id}`);
-	return e;
-}
-
 function show(id: string, title: string, ...children: Child[]): void {
 	byId(id).replaceChildren(...(children.length > 0 ? [el("h2", "", title), ...children.filter((c) => c !== null)] : []));
 }
@@ -130,17 +118,6 @@ function fail(err: unknown): void {
 	const box = byId("error");
 	box.textContent = err instanceof Error ? err.message : String(err);
 	box.hidden = false;
-}
-
-async function call(path: string, body?: object): Promise<unknown> {
-	const r = await fetch(`/api/${path}`, {
-		redirect: "error", // to the login
-		...(body === undefined ? {} : { method: "POST", body: JSON.stringify(body) }),
-	}).catch(() => {
-		throw new Error("Can't reach the hub. Reload the page if you've been logged out.");
-	});
-	if (!r.ok) throw new Error((await r.text()).trim() || r.statusText);
-	return r.json();
 }
 
 function button(label: string, cls: string, act: () => Promise<unknown>, confirmText = ""): HTMLElement {
@@ -159,10 +136,6 @@ function button(label: string, cls: string, act: () => Promise<unknown>, confirm
 			});
 	});
 	return b;
-}
-
-function when(t: string): string {
-	return new Date(t).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
 }
 
 function money(v: number, currency: string, digits = 2): string {
@@ -521,4 +494,5 @@ async function loop(): Promise<void> {
 	setTimeout(() => void loop(), 5000);
 }
 
+startUsage(fail);
 void loop();

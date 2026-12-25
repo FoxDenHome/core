@@ -8,7 +8,8 @@ approval step for renting more.
 - `foxcompute-logins` runs as root on every host (and on rented servers), and makes the logins for claims.
 - `foxcompute-hub` runs on islandfox at <https://compute.foxden.network>:
   - `/` is the admin page, behind the Kanidm login (`superadmins`): approve servers, switch
-    machines on and off, describe them, set what they keep for themselves and quiet hours, end claims, add and delete machines, make tokens.
+    machines on and off, describe them, set what they keep for themselves and quiet hours, end claims, add and delete machines, make tokens,
+    and see [how busy they were](#usage).
   - `/mcp` is the MCP server for agents, with a token from the admin page.
   - `/v1/` is the same as an [HTTP API](#http-api) for scripts, with the same tokens.
   - `/agent/` takes the machines' reports, and hands out the agent and its installer.
@@ -235,6 +236,17 @@ Both are set per machine on the admin page, and kept by the hub:
 Either way, claims that are on the machine already go on until the end they had, but can't
 be renewed while it is closed. End them on the admin page if they have to stop now.
 
+## Usage
+
+The admin page has a chart for every machine: how much CPU, memory or GPU everything on it
+used in the last 6 hours to 30 days, what claims had requested of that, and below, on the
+same time axis, the claims themselves. The agents' reports are averaged over 2 minutes, and
+more for the longer times; the peaks are kept.
+
+The hub keeps this for 30 days in `/var/lib/foxcompute/usage/`, a JSONL file a day, which it
+only adds to. Claims go there a day after they end; until then they are in the state. A machine
+that was deleted, or a rented server that is gone, stays in the charts until its 30 days are over.
+
 ## Renting servers
 
 1. An agent searches the offers and asks for one, with a reason and a number of hours.
@@ -298,4 +310,4 @@ make test
 make run    # admin page on http://127.0.0.1:8180, MCP on :8181, with an agent on this machine
 ```
 
-The hub keeps its state in one JSON file, `/var/lib/foxcompute/state.json`.
+The hub keeps its state in one JSON file, `/var/lib/foxcompute/state.json`, and the [usage](#usage) next to it.

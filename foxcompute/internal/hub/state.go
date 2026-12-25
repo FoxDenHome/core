@@ -70,6 +70,7 @@ type Claim struct {
 	Node    string     `json:"node,omitempty"`
 	Minutes int        `json:"minutes"`
 	Created time.Time  `json:"created"`
+	Started time.Time  `json:"started,omitzero" jsonschema:"when it got its part of the machine"`
 	// Expires is the end of the claim, or of the wait in the queue.
 	Expires time.Time `json:"expires"`
 	Ended   time.Time `json:"ended,omitzero"`
@@ -196,6 +197,7 @@ type Hub struct {
 	st      state
 	changed chan struct{} // closed on every change
 	orphans []Orphan
+	usage   *usage
 	// One pass of the rental worker at a time; it guards missing, which counts
 	// the looks in a row that didn't find a server
 	work    sync.Mutex
@@ -215,6 +217,9 @@ func New(cfg Config) (*Hub, error) {
 	}
 	if err != nil {
 		return nil, fmt.Errorf("reading the state: %w", err)
+	}
+	if h.usage, err = openUsage(filepath.Join(filepath.Dir(cfg.StateFile), "usage"), cfg.Now()); err != nil {
+		return nil, fmt.Errorf("reading the usage: %w", err)
 	}
 	if h.st.Nodes == nil {
 		h.st.Nodes = map[string]*Node{}
@@ -278,6 +283,16 @@ func (h *Hub) saveOrLog() {
 func (h *Hub) Save() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	h.saveOrLog()
+}
+
+// Close saves what there is when the hub stops.
+func (h *Hub) Close() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for node := range h.usage.open {
+		h.usage.finish(node, h.cfg.Now())
+	}
 	h.saveOrLog()
 }
 
@@ -465,6 +480,7 @@ func (h *Hub) Report(secret string, r report.Report) error {
 	}
 	old := h.st.Nodes[n.Report.Hostname]
 	h.st.Nodes[n.Report.Hostname] = n
+	h.usage.report(n.Report, now)
 	if h.schedule() || unused != nil || old == nil || old.Report.Meta.Claimable != n.Report.Meta.Claimable ||
 		!slices.Equal(old.Report.Logins, n.Report.Logins) {
 		h.saveOrLog()
