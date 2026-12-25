@@ -1,0 +1,183 @@
+diff --git a/src/runtime_logiwheel.inc b/src/runtime_logiwheel.inc
+index 22f780e..856d19e 100644
+--- a/src/runtime_logiwheel.inc
++++ b/src/runtime_logiwheel.inc
+@@ -1,4 +1,11 @@
+ #include "../gpu/shim/bbport_diagnostics.h"
++#ifdef __linux__
++#include <dirent.h>
++#include <errno.h>
++#include <fcntl.h>
++#include <poll.h>
++#include <unistd.h>
++#endif
+ /* Force feedback: the game drives forces only for a Logitech wheel, through the bundled logiWheel.prx. Its exports
+  * are replaced here (by NID; the names are not public) so that the game sees a Logitech wheel whenever a wheel is
+  * connected, and the forces it plays go to that wheel through SDL's haptic API (DirectInput force feedback).
+@@ -954,6 +961,10 @@ static volatile bool ffb_release_asked, ffb_release_done;
+ static const char *volatile ffb_release_why;
+ static uint64_t ffb_last_read_us;   /* when the game last read the wheel (logiWheelReadState) */
+ static bool ffb_held;               /* the forces are stopped because the game stopped reading the wheel */
++/* The rev lights the game last asked for (logi_rev_lights), and their thread, which turns them off at the release. */
++static uint8_t rev_mask;
++static volatile bool rev_started, rev_done;
++static bool rev_lights_done(void) { return !rev_started || rev_done; }
+ /* At the start of each pass of the haptic thread. True: no pass now (ffb_release_asked: the thread ends). */
+ static bool ffb_guard(SDL_Haptic **haptic, bool *running) {
+     if (ffb_release_asked) {
+@@ -1002,7 +1013,7 @@ void runtime_ffb_release(const char *why) {
+     if (!started) return;
+     ffb_release_why=why;
+     ffb_release_asked=true;
+-    for (int i=0;i<75 && !ffb_release_done;++i) compat_sleep_ns(4000000);
++    for (int i=0;i<75 && !(ffb_release_done && rev_lights_done());++i) compat_sleep_ns(4000000);
+ }
+ 
+ /* SDL_HAPTIC_INFINITY does not reach the wheel as DirectInput's INFINITE: SDL multiplies the length by 1000 into its
+@@ -1228,12 +1239,126 @@ static void *ffb_thread(void *unused) {
+     }
+     return NULL;
+ }
++
++/* ---- Rev lights ---------------------------------------------------------------------------------- */
++#ifdef __linux__
++/* A Logitech HID++ wheel (G923 for Xbox and PC, 046d:c26e): feature 0x807A of its long reports (0x12, 64 bytes) on
++ * hidraw. Function 0 gives the number of steps (5: mirrored pairs), 2 what the strip shows (0: switched off, as it
++ * starts, and then it refuses levels), 3 with 2 switches it on, 6 lights it up to a level: minimum, maximum and value,
++ * 16 bits big endian, a value below the minimum turning it off. On a thread of its own, as a report takes 1-2 ms. */
++#define REV_SW_ID 0x0d   /* ours in the answers; the kernel driver's is 1 */
++static bool rev_request(int fd, uint8_t feature, uint8_t function, const uint8_t *params, size_t n, uint8_t reply[64]) {
++    uint8_t m[64]={0x12,0xff,feature,(uint8_t)(function<<4|REV_SW_ID)};
++    memcpy(m+4,params,n);
++    while (read(fd,reply,64)>0) {}   /* the wheel's input reports come here too */
++    if (write(fd,m,sizeof m)!=(ssize_t)sizeof m) return false;
++    const uint64_t end=now_us()+100000;
++    while (now_us()<end) {
++        struct pollfd p={.fd=fd,.events=POLLIN};
++        if (poll(&p,1,20)<=0) continue;
++        const ssize_t got=read(fd,reply,64);
++        if (got<0 && errno!=EAGAIN && errno!=EINTR) return false;
++        if (got<7 || (reply[0]!=0x11 && reply[0]!=0x12)) continue;
++        if (reply[2]==feature && reply[3]==m[3]) return true;
++        if (reply[2]==0xff && reply[3]==feature && reply[4]==m[3]) return false;   /* an error */
++    }
++    return false;
++}
++/* The hidraw device of the connected wheel; false if it has none that speaks long HID++ reports. */
++static bool rev_device(char *path, size_t size) {
++    char event[256]="";
++    pthread_mutex_lock(&lock);
++    if (wheel && SDL_GetJoystickVendor(wheel)==0x046d && SDL_GetJoystickPath(wheel)) snprintf(event,sizeof event,"%s",SDL_GetJoystickPath(wheel));
++    pthread_mutex_unlock(&lock);
++    if (strncmp(event,"/dev/input/event",16)) return false;
++    char hid[320], file[700];
++    snprintf(hid,sizeof hid,"/sys/class/input/%s/device/device",event+11);
++    snprintf(file,sizeof file,"%s/report_descriptor",hid);
++    uint8_t d[4096]; size_t n=0;
++    FILE *f=fopen(file,"rb");
++    if (f) { n=fread(d,1,sizeof d,f); fclose(f); }
++    bool page=false, report=false;
++    for (size_t i=0;i+2<n;++i) {
++        if (d[i]==0x06 && d[i+1]==0x43 && d[i+2]==0xff) page=true;   /* usage page 0xff43: HID++ */
++        if (d[i]==0x85 && d[i+1]==0x12) report=true;
++    }
++    if (!page || !report) return false;
++    snprintf(file,sizeof file,"%s/hidraw",hid);
++    DIR *dir=opendir(file);
++    if (!dir) return false;
++    bool found=false;
++    for (struct dirent *e;!found && (e=readdir(dir));)
++        if (!strncmp(e->d_name,"hidraw",6)) { snprintf(path,size,"/dev/%.32s",e->d_name); found=true; }
++    closedir(dir);
++    return found;
++}
++/* The wheel's rev lights, switched on; -1 without any. */
++static int rev_open(uint8_t *feature, int *steps) {
++    static bool said;
++    char path[64];
++    if (!rev_device(path,sizeof path)) return -1;
++    const int fd=open(path,O_RDWR|O_NONBLOCK|O_CLOEXEC);
++    if (fd<0) {
++        if (!said) printf("Runtime: rev lights off: %s: %s\n",path,strerror(errno));
++        said=true;
++        return -1;
++    }
++    uint8_t r[64];
++    bool ok=rev_request(fd,0,0,(const uint8_t[]){0x80,0x7a},2,r) && r[4];
++    if (ok) {
++        *feature=r[4];
++        ok=rev_request(fd,*feature,0,NULL,0,r) && r[5];
++        *steps=r[5];
++        ok=ok && rev_request(fd,*feature,2,NULL,0,r) && (r[4] || rev_request(fd,*feature,3,(const uint8_t[]){2},1,r));
++    }
++    if (!said) printf("Runtime: rev lights %s (%s)\n",ok ? "on the wheel" : "off: the wheel has none",path);
++    said=true;
++    if (ok) return fd;
++    close(fd);
++    return -1;
++}
++static void *rev_thread(void *unused) {
++    (void)unused;
++    int fd=-1, steps=0, shown=-1;
++    uint8_t feature=0;
++    uint64_t next_open=0;
++    for (;;) {
++        const bool release=ffb_release_asked;
++        const uint64_t now=now_us();
++        if (fd<0 && !release && now>=next_open) {
++            next_open=now+2000000;
++            fd=rev_open(&feature,&steps);
++            shown=-1;
++        }
++        if (fd>=0) {
++            /* dark once the game stops reading the wheel (hung, loading), as the forces */
++            const bool live=!release && __atomic_load_n(&ffb_last_read_us,__ATOMIC_RELAXED)+500000>now;
++            const int level=live ? __builtin_popcount(__atomic_load_n(&rev_mask,__ATOMIC_RELAXED)&0x1f)*steps/5 : 0;
++            if (level!=shown) {
++                uint8_t r[64];
++                if (rev_request(fd,feature,6,(const uint8_t[]){0,1,0,(uint8_t)steps,0,(uint8_t)level},6,r)) shown=level;
++                else { close(fd); fd=-1; }   /* unplugged, or switched off by something else: opened again */
++            }
++        }
++        if (release) { rev_done=true; return NULL; }
++        compat_sleep_ns(10000000); /* 10 ms */
++    }
++}
++static void rev_start(void) {
++    pthread_t t;
++    if (pthread_create(&t,NULL,rev_thread,NULL)==0) { rev_started=true; pthread_detach(t); }
++}
++#else
++static void rev_start(void) {}
++#endif
++
+ static void ffb_start(void) {
+     pthread_mutex_lock(&ffb.m);
+     const bool start=ffb_enabled && !ffb.started;
+     ffb.started=true;
+     pthread_mutex_unlock(&ffb.m);
+     if (!start) return;
++    rev_start();
+     /* BB_FFB_DRY=1: the game computes its forces, but none reach the wheel; 2: the physics model runs and sends its
+      * forces at zero strength, the game's are left out (unattended test runs) */
+     { const char *e=getenv("BB_FFB_DRY");
+@@ -1335,8 +1460,9 @@ static ABI int32_t logi_set_range(int32_t degrees, uint8_t flag) {
+     if (degrees>=90 && degrees<=3600) logi_range_deg=degrees;
+     return logi_connected() ? LOGI_OK : LOGI_ERR_NOT_CONNECTED;
+ }
+-static ABI int32_t logi_byte_call(uint8_t v) {   /* two calls taking one byte: the rev LEDs and an unknown one */
+-    (void)v;
++static ABI int32_t logi_rev_lights(uint8_t mask) {   /* one bit per lit pair of LEDs, from the outside in; sent when it changes */
++    __atomic_store_n(&rev_mask,mask,__ATOMIC_RELAXED);
++    static bool said; if (mask && !said) { said=true; printf("Runtime: rev lights: the game lights them (0x%02x)\n",mask); }
+     return logi_connected() ? LOGI_OK : LOGI_ERR_NOT_CONNECTED;
+ }
+ static ABI int32_t logi_unknown_byte(uint8_t v) {
+@@ -1352,6 +1478,6 @@ static const struct { const char *nid; void *function; } logi_exports[]={
+     {"0gsOoL2NyqQ",(void *)logi_stop_effect},
+     {"-8HzgEWqpx4",(void *)logi_set_autocenter},
+     {"rFRMV3lLSJs",(void *)logi_set_range},
+-    {"xqPuCy0mIrc",(void *)logi_byte_call},     /* rev LEDs: 0x1f >> n (guest +0xe13870) */
++    {"xqPuCy0mIrc",(void *)logi_rev_lights},    /* rev LEDs: 0x1f >> n (guest +0xe13870) */
+     {"MubUr+Qm4M4",(void *)logi_unknown_byte},
+ };

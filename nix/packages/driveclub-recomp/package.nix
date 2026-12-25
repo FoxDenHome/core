@@ -32,6 +32,8 @@ pkgs.clangStdenv.mkDerivation {
     # 3840x1600 (21:9) resolution patch and launcher entries, the red zone fix's code cave moved
     # clear of the DLC loader stub, and an Extent2D assignment newer Vulkan-Hpp rejects
     ./patches/05-local-3840x1600-redzone-cave-extent2d.patch
+    # The game's rev lights on a Logitech HID++ wheel (G923 for Xbox and PC), over hidraw
+    ./patches/06-local-wheel-rev-lights.patch
   ];
 
   nativeBuildInputs = with pkgs; [
