@@ -310,6 +310,11 @@ UNIT
 
 # Everything is in functions, so that half a download does nothing
 main() {
+	if [ "$(uname -s)" = Darwin ]; then
+		local mac
+		mac=$(curl -fsSL --retry 3 "$hub/agent/install-macos.sh") || die "can't download the installer for macOS"
+		exec /bin/bash -c "$mac" install-macos.sh "$@"
+	fi
 	[ "$(id -u)" = 0 ] || die "this has to run as root: curl -fsSL $hub/agent/install.sh | sudo bash"
 	[ ! -e /etc/NIXOS ] || die "this is NixOS: use foxDen.services.foxcompute-agent instead"
 	[ -d /run/systemd/system ] || die "this needs systemd"

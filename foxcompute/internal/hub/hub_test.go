@@ -217,6 +217,54 @@ func TestPick(t *testing.T) {
 	}
 }
 
+// Work for Linux never lands on a Mac, and the other way round.
+func TestPickOS(t *testing.T) {
+	e := newEnv(t)
+	e.machine("mac", 64, 128, func(r *report.Report) { r.System.Platform = report.MacOS })
+	if _, err := e.Claim("t", "agent", "test", Want{Threads: 1, MemoryGB: 1}, 60, true, ""); err == nil || !strings.Contains(err.Error(), "mac runs macos") {
+		t.Errorf("only a Mac is there: %v", err)
+	}
+	e.machine("old", 8, 16, nil) // an agent that doesn't say
+	e.machine("new", 4, 8, func(r *report.Report) { r.System.Platform = report.Linux })
+	for _, c := range []struct {
+		want Want
+		node string
+	}{
+		{Want{Threads: 1, MemoryGB: 1}, "old"},
+		{Want{Threads: 1, MemoryGB: 1, OS: "linux", Node: "new"}, "new"},
+		{Want{Threads: 1, MemoryGB: 1, OS: "macos"}, "mac"},
+	} {
+		if got := e.claimOK(c.want); got.Node != c.node {
+			t.Errorf("%+v is on %q", c.want, got.Node)
+		}
+	}
+	for _, w := range []Want{{Threads: 1, MemoryGB: 1, OS: "windows"}, {Threads: 1, MemoryGB: 1, OS: "macos", Node: "old"}} {
+		if _, err := e.Claim("t", "agent", "test", w, 60, true, ""); err == nil {
+			t.Errorf("took %+v", w)
+		}
+	}
+}
+
+func TestDownload(t *testing.T) {
+	e := newEnv(t)
+	dir := t.TempDir()
+	for _, file := range []string{"foxcompute-agent-macos-aarch64", "foxcompute-logins-x86_64", "secret-x86_64"} {
+		if err := os.WriteFile(filepath.Join(dir, file), []byte(file), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for path, want := range map[string]int{
+		"foxcompute-agent/macos-aarch64": http.StatusOK, "foxcompute-logins/x86_64": http.StatusOK,
+		"foxcompute-logins/macos-aarch64": http.StatusNotFound, "secret/x86_64": http.StatusNotFound,
+	} {
+		w := httptest.NewRecorder()
+		e.MachineHandler(dir).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/agent/download/"+path, nil))
+		if w.Code != want {
+			t.Errorf("%s: %d", path, w.Code)
+		}
+	}
+}
+
 // A laptop that isn't plugged in is listed, but says why it takes no claims.
 func TestOnBattery(t *testing.T) {
 	e := newEnv(t)
@@ -505,7 +553,13 @@ func TestInstallScript(t *testing.T) {
 	if w.Code != http.StatusOK || !strings.HasPrefix(s, "#!/bin/bash\n") || !strings.Contains(s, "hub='https://hub.example'\n") {
 		t.Error(w.Code, s)
 	}
-	for name, script := range map[string]string{"install.sh": s, "userdata.sh": userData("https://hub", "tok", []string{"key"})} {
+	w = httptest.NewRecorder()
+	e.MachineHandler(t.TempDir()).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/agent/install-macos.sh", nil))
+	mac := w.Body.String()
+	if w.Code != http.StatusOK || !strings.Contains(mac, "hub='https://hub.example'\n") {
+		t.Error(w.Code, mac)
+	}
+	for name, script := range map[string]string{"install.sh": s, "install-macos.sh": mac, "userdata.sh": userData("https://hub", "tok", []string{"key"})} {
 		if m := regexp.MustCompile("@[A-Z_]+@").FindString(script); m != "" {
 			t.Error(name, "still has", m)
 		}

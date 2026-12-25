@@ -2,6 +2,8 @@
 // doesn't tell (all the more in VMs).
 package cpugen
 
+import "strings"
+
 type Gen struct {
 	Name string
 	Year int
@@ -100,6 +102,17 @@ func ARM(implementer, part int) (Gen, bool) {
 	}
 	g, ok := arm[part]
 	return g, ok
+}
+
+var apple = map[string]int{"M1": 2020, "M2": 2022, "M3": 2023, "M4": 2024, "M5": 2025}
+
+// Apple looks up Apple's chips by their full name, such as Apple M1 Pro.
+func Apple(brand string) (Gen, bool) {
+	f := strings.Fields(brand)
+	if len(f) < 2 || f[0] != "Apple" || apple[f[1]] == 0 {
+		return Gen{}, false
+	}
+	return Gen{"Apple " + f[1], apple[f[1]]}, true
 }
 
 var levels = [][]string{

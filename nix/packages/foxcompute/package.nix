@@ -52,6 +52,9 @@ pkgs.buildGoModule (finalAttrs: {
       GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" \
         -o $hub/share/foxcompute/$program-aarch64 ./cmd/$program
     done
+    # Macs have only the agent. Go signs it, which they insist on, so nothing may change it after this
+    GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags="-s -w" \
+      -o $hub/share/foxcompute/foxcompute-agent-macos-aarch64 ./cmd/foxcompute-agent
   '';
 
   passthru.tests.logins = import ./logins-test.nix {

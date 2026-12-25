@@ -421,7 +421,7 @@ interface TokenList {
 const machineTokens: TokenList = {
 	section: "machine-tokens",
 	title: "Adding a machine",
-	about: "For Linux with systemd that isn't NixOS. Each token is for one machine: the first that uses it.",
+	about: "For Linux with systemd that isn't NixOS, and Macs with Apple silicon, which are only listed. Each token is for one machine: the first that uses it.",
 	path: "machine-tokens",
 	name: null,
 	action: "Add a machine",

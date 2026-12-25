@@ -1,0 +1,179 @@
+package collect
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/FoxDenHome/core/foxcompute/internal/cpugen"
+	"github.com/FoxDenHome/core/foxcompute/internal/report"
+)
+
+// macOS has no /proc, and its own interfaces need cgo, which rules out building for it on
+// Linux. So this reads what its tools print. It isn't in a _darwin.go, to be tested anywhere.
+
+// output is what a program prints, also if it fails: sysctl does if it doesn't know one of the names.
+func output(ctx context.Context, name string, args ...string) string {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Env = append(os.Environ(), "LC_ALL=C") // no decimal commas
+	b, _ := cmd.Output()
+	return string(b)
+}
+
+var sysctls = []string{
+	"hw.memsize", "hw.physicalcpu", "hw.logicalcpu", "hw.packages", "hw.model", "machdep.cpu.brand_string",
+	"kern.osproductversion", "kern.osrelease", "kern.boottime", "kern.hv_vmm_present", "vm.loadavg", "vm.swapusage",
+}
+
+func (c *Collector) collectMac(ctx context.Context, now time.Time) report.Report {
+	sys := pairs(c.run(ctx, "/usr/sbin/sysctl", sysctls...))
+	num := func(k string) int {
+		n, _ := strconv.Atoi(sys[k])
+		return n
+	}
+	r := report.Report{Time: now.UTC(), Disks: disks(c.opt.Disks)}
+	for i := range r.Disks {
+		r.Disks[i].FS = "apfs"
+	}
+	r.CPU = report.CPU{
+		Model: sys["machdep.cpu.brand_string"], Arch: arch(),
+		Sockets: max(1, num("hw.packages")), Cores: num("hw.physicalcpu"), Threads: num("hw.logicalcpu"),
+	}
+	if gen, ok := cpugen.Apple(r.CPU.Model); ok {
+		r.CPU.Vendor, r.CPU.Generation, r.CPU.Year = "Apple", gen.Name, gen.Year
+	}
+
+	total, _ := strconv.ParseUint(sys["hw.memsize"], 10, 64)
+	r.Memory.TotalGB = gb(total)
+	r.Memory.AvailableGB = gb(total - min(total, macMemoryUsed(c.run(ctx, "/usr/bin/vm_stat"))))
+	r.Memory.SwapTotalGB, r.Memory.SwapFreeGB = macSwap(sys["vm.swapusage"])
+
+	r.System = report.System{
+		Platform: report.MacOS, OS: strings.TrimSpace("macOS " + sys["kern.osproductversion"]), Kernel: sys["kern.osrelease"],
+		Machine: strings.TrimSpace("Apple " + sys["hw.model"]), VM: sys["kern.hv_vmm_present"] == "1", Tools: macTools(),
+		OnBattery: strings.Contains(c.run(ctx, "/usr/bin/pmset", "-g", "batt"), "'Battery Power'"),
+	}
+	if m := macBoot.FindStringSubmatch(sys["kern.boottime"]); m != nil {
+		boot, _ := strconv.ParseInt(m[1], 10, 64)
+		r.System.UptimeS = max(0, now.Unix()-boot)
+	}
+
+	if f := strings.Fields(strings.Trim(sys["vm.loadavg"], "{} ")); len(f) == 3 {
+		r.Load.Load1, _ = strconv.ParseFloat(f[0], 64)
+		r.Load.Load5, _ = strconv.ParseFloat(f[1], 64)
+		r.Load.Load15, _ = strconv.ParseFloat(f[2], 64)
+	}
+	// The first of the two is from since it started, the second from the 2 seconds between them
+	r.Load.CPUPercent = macCPU(c.run(ctx, "/usr/bin/top", "-l", "2", "-s", "2", "-n", "0"))
+	r.Top = macTop(c.run(ctx, "/bin/ps", "-Aceo", "pcpu=,rss=,comm="))
+
+	// It has the machine's memory, and none of its own
+	if m := macGPU.FindStringSubmatch(c.run(ctx, "/usr/sbin/ioreg", "-r", "-d", "1", "-w", "0", "-c", "IOAccelerator")); m != nil && r.CPU.Vendor == "Apple" {
+		busy, _ := strconv.Atoi(m[1])
+		r.GPUs = []report.GPU{{Name: r.CPU.Model + " GPU", BusyPercent: &busy}}
+	}
+	return r
+}
+
+var (
+	macBoot = regexp.MustCompile(`\bsec = (\d+)`)
+	macGPU  = regexp.MustCompile(`"Device Utilization %"=(\d+)`)
+	macIdle = regexp.MustCompile(`CPU usage:.* ([0-9.]+)% idle`)
+	macPage = regexp.MustCompile(`page size of (\d+) bytes`)
+	macSize = regexp.MustCompile(`(total|free) = ([0-9.]+)M`)
+)
+
+func pairs(text string) map[string]string {
+	out := map[string]string{}
+	for line := range strings.Lines(text) {
+		if k, v, ok := strings.Cut(line, ":"); ok {
+			out[strings.TrimSpace(k)] = strings.TrimSpace(v)
+		}
+	}
+	return out
+}
+
+// macMemoryUsed is what Activity Monitor calls used: what is neither free nor a cache.
+func macMemoryUsed(vmStat string) uint64 {
+	page := uint64(16384)
+	if m := macPage.FindStringSubmatch(vmStat); m != nil {
+		page, _ = strconv.ParseUint(m[1], 10, 64)
+	}
+	all := pairs(vmStat)
+	pages := func(k string) uint64 {
+		n, _ := strconv.ParseUint(strings.TrimSuffix(all[k], "."), 10, 64)
+		return n
+	}
+	anonymous, purgeable := pages("Anonymous pages"), pages("Pages purgeable")
+	return page * (anonymous - min(anonymous, purgeable) + pages("Pages wired down") + pages("Pages occupied by compressor"))
+}
+
+func macSwap(usage string) (total, free float64) {
+	for _, m := range macSize.FindAllStringSubmatch(usage, -1) {
+		mb, _ := strconv.ParseFloat(m[2], 64)
+		if m[1] == "total" {
+			total = round(mb / 1024)
+		} else {
+			free = round(mb / 1024)
+		}
+	}
+	return total, free
+}
+
+func macCPU(top string) float64 {
+	all := macIdle.FindAllStringSubmatch(top, -1)
+	if len(all) == 0 {
+		return 0
+	}
+	idle, _ := strconv.ParseFloat(all[len(all)-1][1], 64)
+	return round(min(100, max(0, 100-idle)))
+}
+
+// macTop adds up the processes of the same name, as there are no units.
+func macTop(ps string) []report.Unit {
+	type use struct{ percent, kb float64 }
+	all := map[string]use{}
+	for line := range strings.Lines(ps) {
+		f := strings.Fields(line)
+		if len(f) < 3 {
+			continue
+		}
+		percent, _ := strconv.ParseFloat(f[0], 64)
+		kb, _ := strconv.ParseFloat(f[1], 64)
+		name := strings.Join(f[2:], " ")
+		all[name] = use{all[name].percent + percent, all[name].kb + kb}
+	}
+	var out []report.Unit
+	for name, u := range all {
+		out = append(out, report.Unit{Name: name, Cores: round(u.percent / 100), MemoryGB: round(u.kb / (1 << 20))})
+	}
+	return busiest(out)
+}
+
+// macTools are not looked up in /usr/bin, where macOS has a clang that only offers to install one.
+func macTools() []string {
+	out := []string{}
+	for path, tool := range map[string]string{
+		"/nix/var/nix/daemon-socket":                        "nix",
+		"/Applications/Xcode.app":                           "xcode",
+		"/Library/Developer/CommandLineTools/usr/bin/clang": "clang",
+		"/opt/homebrew/bin/brew":                            "brew",
+		"/opt/homebrew/bin/go":                              "go",
+		"/usr/local/go/bin/go":                              "go",
+		"/opt/homebrew/bin/cargo":                           "cargo",
+		"/opt/homebrew/bin/cmake":                           "cmake",
+	} {
+		if _, err := os.Stat(path); err == nil {
+			out = append(out, tool)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}

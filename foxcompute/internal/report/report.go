@@ -78,7 +78,15 @@ type Disk struct {
 	FreeGB  float64 `json:"free_gb"`
 }
 
+// What Platform can be.
+const (
+	Linux = "linux"
+	MacOS = "macos"
+)
+
 type System struct {
+	// Platform is empty in the reports of agents from before there was anything but Linux.
+	Platform  string   `json:"platform,omitempty"`
 	OS        string   `json:"os"`
 	Kernel    string   `json:"kernel"`
 	Machine   string   `json:"machine,omitempty"`

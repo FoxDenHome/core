@@ -51,6 +51,7 @@ type Want struct {
 	DiskGB        float64  `json:"disk_gb,omitempty" jsonschema:"free disk space needed on one filesystem"`
 	GPU           bool     `json:"gpu,omitempty" jsonschema:"you want to use a GPU: gives access to all GPUs of the machine, shared with other claims that asked for it. Without it the login can't use any"`
 	VRAMGB        float64  `json:"vram_gb,omitempty" jsonschema:"least VRAM of the GPU, with gpu"`
+	OS            string   `json:"os,omitempty" jsonschema:"linux or macos; linux if left out"`
 	Arch          string   `json:"arch,omitempty" jsonschema:"x86_64 or aarch64"`
 	Level         int      `json:"min_x86_64_level,omitempty" jsonschema:"least x86-64 level: 3 needs AVX2, 4 needs AVX-512"`
 	Features      []string `json:"features,omitempty" jsonschema:"CPU features needed, as list_compute spells them, such as avx512f, sha_ni or amx_tile"`

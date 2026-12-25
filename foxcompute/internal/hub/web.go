@@ -67,20 +67,28 @@ func (h *Hub) MachineHandler(agentDir string) http.Handler {
 		reply(w, o, err)
 	})
 	// For our machines that don't run NixOS: curl .../agent/install.sh | sudo bash
-	mux.HandleFunc("GET /agent/install.sh", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "text/x-shellscript; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-cache")
-		_, _ = io.WriteString(w, installScript(h.cfg.PublicURL, h.cfg.Nix))
-	})
+	for name, script := range map[string]string{
+		"install.sh":       installScript(h.cfg.PublicURL, h.cfg.Nix),
+		"install-macos.sh": installMac(h.cfg.PublicURL),
+	} {
+		mux.HandleFunc("GET /agent/"+name, func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "text/x-shellscript; charset=utf-8")
+			w.Header().Set("Cache-Control", "no-cache")
+			_, _ = io.WriteString(w, script)
+		})
+	}
 	// What install.sh installs; there's nothing secret in it
 	mux.HandleFunc("GET /agent/download/{program}/{arch}", func(w http.ResponseWriter, r *http.Request) {
-		program, arch := r.PathValue("program"), r.PathValue("arch")
-		if !slices.Contains([]string{"foxcompute-agent", "foxcompute-logins"}, program) || !slices.Contains([]string{"x86_64", "aarch64"}, arch) {
+		file := r.PathValue("program") + "-" + r.PathValue("arch")
+		if !slices.Contains([]string{
+			"foxcompute-agent-x86_64", "foxcompute-agent-aarch64", "foxcompute-agent-macos-aarch64",
+			"foxcompute-logins-x86_64", "foxcompute-logins-aarch64",
+		}, file) {
 			http.NotFound(w, r)
 			return
 		}
 		w.Header().Set("Content-Type", "application/octet-stream")
-		http.ServeFile(w, r, filepath.Join(agentDir, program+"-"+arch))
+		http.ServeFile(w, r, filepath.Join(agentDir, file))
 	})
 	return mux
 }

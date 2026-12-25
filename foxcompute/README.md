@@ -103,6 +103,18 @@ on the admin page takes the machine offline. The NixOS hosts share one instead
 that one anywhere else. A machine that was installed with it gets its own by running a
 new command from the admin page there, a minute after `systemctl stop foxcompute-agent`. (Servers the hub rents get a token of their own, too.)
 
+### Macs
+
+The same command works on a Mac with Apple silicon, where `install.sh` hands over to
+`internal/hub/install-macos.sh`. The Mac is **only listed**, with its hardware and load: claims can't
+get logins there, as `foxcompute-logins` needs systemd and cgroups. The agent runs as `nobody` under
+launchd (`network.foxden.foxcompute-agent`, log in `/var/log/foxcompute-agent.log`), and reads what
+macOS's own tools print (`internal/collect/mac.go`). While a Mac sleeps, it is shown as offline.
+
+Claims have an `os`, which is `linux` if left out, so that nothing made for Linux ever lands on a Mac.
+
+macOS has bash 3.2, so test changes to `install-macos.sh` with that, and to the start of `install.sh`, too.
+
 ## Claims
 
 A claim has a request and a limit, for threads and for memory:

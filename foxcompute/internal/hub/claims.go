@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/FoxDenHome/core/foxcompute/internal/report"
 )
 
 const (
@@ -67,6 +69,8 @@ func (h *Hub) suits(n *Node, w Want, minutes int) string {
 	switch {
 	case w.Node != "" && w.Node != r.Hostname:
 		return "not the machine asked for"
+	case cmp.Or(w.OS, report.Linux) != cmp.Or(r.System.Platform, report.Linux):
+		return "runs " + cmp.Or(r.System.Platform, report.Linux) + ", which a claim has to ask for with os"
 	case !h.enabled(n):
 		return "is disabled"
 	case w.Arch != "" && w.Arch != r.CPU.Arch:
@@ -231,6 +235,9 @@ func (h *Hub) Tick() {
 func (h *Hub) Claim(token, agent, purpose string, w Want, minutes int, queue bool, sshKey string) (Claim, error) {
 	if w.Threads < 1 || w.MemoryGB <= 0 {
 		return Claim{}, errors.New("say how many threads and how much memory you need")
+	}
+	if w.OS != "" && w.OS != report.Linux && w.OS != report.MacOS {
+		return Claim{}, errors.New("os is linux or macos")
 	}
 	w = w.withLimits()
 	if w.LimitThreads < float64(w.Threads) || w.LimitMemoryGB < w.MemoryGB {

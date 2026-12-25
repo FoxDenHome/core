@@ -27,6 +27,7 @@ import (
 func main() {
 	hub := flag.String("hub", "https://compute.foxden.network", "URL of the hub")
 	tokenFile := flag.String("token-file", "", "file with the agent token")
+	hostname := flag.String("hostname", "", "name to report as, if not the host name")
 	metaFile := flag.String("meta", "", "JSON file with what the machine offers (report.Meta)")
 	interval := flag.Duration("interval", 15*time.Second, "time between reports")
 	disks := flag.String("disks", "/,/home,/tmp", "comma-separated paths whose filesystems to report")
@@ -53,6 +54,7 @@ func main() {
 		}
 	}
 	c := collect.New(collect.Options{
+		Hostname:  *hostname,
 		Disks:     strings.Split(*disks, ","),
 		DMI:       *dmi,
 		PCIIDs:    *pciIDs,

@@ -1,4 +1,5 @@
-// Package collect measures the machine it runs on, from /proc and /sys.
+// Package collect measures the machine it runs on, from /proc and /sys, or on a Mac from what
+// its tools print (mac.go).
 package collect
 
 import (
@@ -21,6 +22,7 @@ import (
 )
 
 type Options struct {
+	Hostname  string   // what to report as, if not the host name
 	Disks     []string // paths whose filesystems to report
 	DMI       string   // copy of /sys/firmware/dmi/tables/DMI, which only root can read
 	PCIIDs    string   // pci.ids, for the names of GPUs
@@ -34,23 +36,34 @@ type Collector struct {
 	lastTime  time.Time
 	busy, all uint64
 	units     map[string]uint64
+	run       func(ctx context.Context, name string, args ...string) string // for tests
 }
 
 func New(opt Options) *Collector {
-	return &Collector{opt: opt, pciNames: map[string]string{}}
+	return &Collector{opt: opt, pciNames: map[string]string{}, run: output}
 }
 
 func (c *Collector) Collect(ctx context.Context) report.Report {
-	now := time.Now()
-	host, _ := os.Hostname()
+	host := c.opt.Hostname
+	if host == "" {
+		host, _ = os.Hostname()
+	}
+	r := c.collect(ctx, time.Now())
+	r.Hostname = host
+	return r
+}
+
+func (c *Collector) collect(ctx context.Context, now time.Time) report.Report {
+	if runtime.GOOS == "darwin" {
+		return c.collectMac(ctx, now)
+	}
 	r := report.Report{
-		Hostname: host,
-		Time:     now.UTC(),
-		CPU:      cpu(),
-		Memory:   memory(c.opt.DMI),
-		GPUs:     c.gpus(ctx),
-		Disks:    disks(c.opt.Disks),
-		System:   system(),
+		Time:   now.UTC(),
+		CPU:    cpu(),
+		Memory: memory(c.opt.DMI),
+		GPUs:   c.gpus(ctx),
+		Disks:  disks(c.opt.Disks),
+		System: system(),
 	}
 	r.System.VM = slices.Contains(r.CPU.Features, "hypervisor")
 	r.Load = c.load()
@@ -282,9 +295,10 @@ func disks(paths []string) []report.Disk {
 
 func system() report.System {
 	s := report.System{
-		OS:      osName(readString("/etc/os-release")),
-		Kernel:  readString("/proc/sys/kernel/osrelease"),
-		Machine: strings.TrimSpace(readString("/sys/class/dmi/id/sys_vendor") + " " + readString("/sys/class/dmi/id/product_name")),
+		Platform: report.Linux,
+		OS:       osName(readString("/etc/os-release")),
+		Kernel:   readString("/proc/sys/kernel/osrelease"),
+		Machine:  strings.TrimSpace(readString("/sys/class/dmi/id/sys_vendor") + " " + readString("/sys/class/dmi/id/product_name")),
 	}
 	for _, m := range []string{"kvm_intel", "kvm_amd"} {
 		if _, err := os.Stat("/sys/module/" + m); err == nil {
@@ -422,12 +436,16 @@ func (c *Collector) top(now time.Time) []report.Unit {
 					u.Cores = round(float64(usec-last) / float64(d))
 				}
 			}
-			if u.Cores >= 0.5 || u.MemoryGB >= 2 {
-				out = append(out, u)
-			}
+			out = append(out, u)
 		}
 	}
 	c.units = usage
+	return busiest(out)
+}
+
+// busiest keeps the few that matter, the busiest first.
+func busiest(out []report.Unit) []report.Unit {
+	out = slices.DeleteFunc(out, func(u report.Unit) bool { return u.Cores < 0.5 && u.MemoryGB < 2 })
 	slices.SortFunc(out, func(a, b report.Unit) int {
 		// A core weighs as much as 4 GB
 		return int(10 * ((b.Cores*4 + b.MemoryGB) - (a.Cores*4 + a.MemoryGB)))
