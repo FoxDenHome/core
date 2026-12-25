@@ -75,7 +75,7 @@ func run(path string) error {
 		Limits:     cfg.Limits,
 		Nix:        cfg.Nix,
 		Market: &market.Market{Providers: []market.Provider{
-			market.NewHetzner(strings.TrimSpace(os.Getenv("HETZNER_TOKEN"))),
+			market.NewHetzner(strings.TrimSpace(os.Getenv("HETZNER_ROBOT_USER")), strings.TrimSpace(os.Getenv("HETZNER_ROBOT_PASSWORD"))),
 			market.NewVultr(strings.TrimSpace(os.Getenv("VULTR_API_KEY"))),
 		}},
 		SSHKeys: func() ([]string, error) {

@@ -366,6 +366,68 @@ func TestRefusedAndOrphans(t *testing.T) {
 	}
 }
 
+// metal is a provider that hands servers over later, without a system.
+type metal struct {
+	*cloud
+	specs      []market.Spec
+	installErr error
+}
+
+func (m *metal) Create(ctx context.Context, s market.Spec) (market.Server, error) {
+	srv, err := m.cloud.Create(ctx, s)
+	srv.IPv4, srv.Ordered = "", true
+	m.servers = []market.Server{srv}
+	m.specs = append(m.specs, s)
+	return srv, err
+}
+
+func (m *metal) Install(_ context.Context, _ market.Server, s market.Spec) error {
+	m.specs = append(m.specs, s)
+	return m.installErr
+}
+
+func TestDedicatedServer(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	m := &metal{cloud: e.cloud, installErr: errors.New("still booting")}
+	e.cfg.Market.Providers = []market.Provider{m}
+	r := e.request(10)
+	if err := e.Approve(ctx, r.ID, "me", 5); err != nil {
+		t.Fatal(err)
+	}
+	// The time only starts when it is handed over
+	for range 4 {
+		e.Work(ctx)
+		e.now = e.now.Add(9 * time.Hour)
+	}
+	if e.cloud.created != 1 || e.state(r.ID) != RentalCreating || len(m.specs) != 1 {
+		t.Fatalf("%d servers, %s", e.cloud.created, e.state(r.ID))
+	}
+	m.servers[0].IPv4, m.servers[0].Ordered = "192.0.2.1", false
+	e.Work(ctx)
+	if e.state(r.ID) != RentalCreating || !strings.Contains(e.rental(r.ID).Message, "still booting") {
+		t.Errorf("%+v", e.rental(r.ID))
+	}
+	// Goes on with the same token after a restart
+	e.open(e.cfg.StateFile)
+	e.cfg.Market.Providers = []market.Provider{m}
+	m.installErr = nil
+	e.Work(ctx)
+	if got := e.rental(r.ID); got.State != RentalRunning || got.Message != "" || got.IPv4 != "192.0.2.1" {
+		t.Errorf("%+v", got)
+	}
+	if len(m.specs) != 3 || m.specs[0].Secret == "" || m.specs[2].Secret != m.specs[0].Secret || !strings.Contains(m.specs[2].UserData, m.specs[0].Secret) {
+		t.Errorf("%+v", m.specs)
+	}
+	if len(e.st.SetupSecrets) != 0 {
+		t.Error("keeps the token")
+	}
+	e.Work(ctx)
+	if len(m.specs) != 3 {
+		t.Error("installed again")
+	}
+}
+
 func TestApprovalLimits(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()

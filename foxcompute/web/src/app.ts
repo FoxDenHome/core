@@ -172,7 +172,7 @@ function money(v: number, currency: string, digits = 2): string {
 function describe(o: Offer): string {
 	const parts = [
 		`${o.provider} ${o.plan} in ${o.location}`,
-		`${o.threads} ${o.dedicated ? "dedicated" : "shared"} threads (${o.arch}${o.cpu === undefined ? "" : `, ${o.cpu}`})`,
+		`${o.threads === 0 ? "?" : o.threads} ${o.dedicated ? "dedicated" : "shared"} threads (${o.arch}${o.cpu === undefined ? "" : `, ${o.cpu}`})`,
 		`${o.memory_gb} GB RAM`,
 		`${o.disk_gb} GB disk`,
 	];
@@ -404,6 +404,7 @@ function servers(s: State): void {
 			el("div", "head", el("h3", "", r.name), el("span", "", r.state)),
 			el("p", "small", describe(r.offer)),
 			el("p", "small", `${r.ipv4 === undefined ? "" : `root@${r.ipv4} · `}deleted ${when(r.expires ?? "")} · up to ${money(r.max_cost, r.offer.currency)}`),
+			r.message === undefined ? null : el("p", "small warn", r.message),
 			el("p", "small", `“${r.reason}”`),
 			el("p", "small dim", `${r.agent} (${r.token}), approved by ${r.decided_by ?? "?"}`),
 			r.state === "deleting" ? null : el("div", "row", button("Delete now", "", () => call(`servers/${r.id}/end`, {}), `Delete ${r.name} and everything on it?`))));
@@ -412,7 +413,7 @@ function servers(s: State): void {
 			el("h3", "warn", `Unknown server at ${o.provider}`),
 			el("p", "small", `${o.server_id} (${o.ipv4}) has foxcompute's label, but belongs to no request (${o.request}). It costs money: delete it in ${o.provider}'s console if nobody needs it.`)));
 	}
-	const none = s.can_rent.length === 0 ? "No provider has an API token yet, so nothing can be rented." : `None. Agents can ask for servers at ${s.can_rent.join(" and ")}.`;
+	const none = s.can_rent.length === 0 ? "No provider has credentials yet, so nothing can be rented." : `None. Agents can ask for servers at ${s.can_rent.join(" and ")}.`;
 	show("servers", "Rented servers", cards.length > 0 ? el("div", "grid", ...cards) : el("p", "dim", none));
 }
 

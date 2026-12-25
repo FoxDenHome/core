@@ -32,42 +32,6 @@ func fake(t *testing.T, routes map[string]string, seen *map[string]any) api {
 	return newAPI(srv.URL, "token")
 }
 
-func TestHetzner(t *testing.T) {
-	var sent map[string]any
-	h := &Hetzner{fake(t, map[string]string{
-		"GET /pricing": `{"pricing":{"currency":"EUR","primary_ips":[{"type":"ipv4","prices":[{"location":"fsn1","price_hourly":{"net":"0.001","gross":"0.0010"},"price_monthly":{"net":"0.5","gross":"0.60"}}]}]}}`,
-		"GET /server_types": `{"server_types":[{"name":"ccx33","description":"CCX33","category":"General Purpose","cores":8,"memory":32.0,"disk":240,"cpu_type":"dedicated","architecture":"x86",
-			"prices":[{"location":"fsn1","price_hourly":{"net":"0.08","gross":"0.0952"},"price_monthly":{"net":"48","gross":"57.12"}},{"location":"hil","price_hourly":{"net":"0.08","gross":"0.0952"},"price_monthly":{"net":"48","gross":"57.12"}}],
-			"locations":[{"name":"fsn1","available":true,"deprecation":null},{"name":"hil","available":true,"deprecation":{"announced":"2026-01-01T00:00:00Z"}}]}],"meta":{"pagination":{"next_page":null}}}`,
-		"POST /servers": `{"server":{"id":42,"status":"initializing","labels":{"foxcompute-request":"r-1"},"public_net":{"ipv4":{"ip":"192.0.2.7"}}}}`,
-		"GET /servers":  `{"servers":[{"id":42,"labels":{"foxcompute-request":"r-1"},"public_net":{"ipv4":null}}]}`,
-	}, &sent)}
-	offers, err := h.Offers(context.Background())
-	if err != nil || len(offers) != 2 {
-		t.Fatal(offers, err)
-	}
-	o := offers[0]
-	if o.ID != "hetzner/ccx33/fsn1" || !o.Dedicated || !o.Available || o.Arch != "x86_64" || o.PriceHourly < 0.0961 || o.PriceHourly > 0.0963 {
-		t.Errorf("%+v", o)
-	}
-	if offers[1].Available {
-		t.Error("offers a plan that is being retired")
-	}
-	s, err := h.Create(context.Background(), Spec{RequestID: "r-1", Name: "x", Offer: o, UserData: "#!/bin/bash"})
-	if err != nil || s.ID != "42" || s.RequestID != "r-1" || s.IPv4 != "192.0.2.7" {
-		t.Errorf("%+v %v", s, err)
-	}
-	if sent["location"] != "fsn1" || sent["server_type"] != "ccx33" {
-		t.Errorf("%v", sent)
-	}
-	if l, err := h.Servers(context.Background()); err != nil || len(l) != 1 || l[0].IPv4 != "" {
-		t.Error(l, err)
-	}
-	if err := h.Delete(context.Background(), s); err != nil { // 404: already gone
-		t.Error(err)
-	}
-}
-
 func TestVultr(t *testing.T) {
 	var sent map[string]any
 	v := &Vultr{fake(t, map[string]string{

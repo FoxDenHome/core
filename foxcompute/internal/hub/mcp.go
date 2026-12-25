@@ -134,11 +134,11 @@ func (h *Hub) serverOut(r Rental) serverOut {
 	case r.State == RentalPending:
 		o.Next = "Waits for a person at " + h.cfg.PublicURL + ". Tell your user, and check with get_server."
 	case r.State == RentalCreating || (r.State == RentalRunning && !up):
-		o.Next = "Approved, and being set up; this takes a few minutes. Check with get_server."
+		o.Next = "Approved, and being set up; this takes a few minutes, and with dedicated servers up to hours, as they have to be handed over first. The time only starts then. Check with get_server."
 	case r.State == RentalRunning && r.ExtendHours > 0:
 		o.Next = "Runs until " + r.Expires.Format(time.RFC3339) + "; the extension waits for a person."
 	case r.State == RentalRunning && noLogins:
-		o.Next = "Up, but setting up its logins failed, so it can't be claimed. Tell your user, who can look at /var/log/cloud-init-output.log there as root, or end_server."
+		o.Next = "Up, but setting up its logins failed, so it can't be claimed. Tell your user, who can look at /var/log/cloud-init-output.log (or journalctl -u foxcompute-setup) there as root, or end_server."
 	case r.State == RentalRunning:
 		o.Next = "Up. claim_compute it like any other machine, with node " + r.Name + ". It is deleted at " + r.Expires.Format(time.RFC3339) + "; end_server when you're done before."
 	default:
@@ -221,7 +221,7 @@ func (h *Hub) operations() []operation {
 			func(_ context.Context, token string, in noteIn) (Note, error) {
 				return h.PostNote(token, in.Agent, in.Text, in.Hours)
 			}),
-		op("search_offers", "GET /v1/offers", "Search the servers that Hetzner Cloud and Vultr rent by the hour. Rents nothing.",
+		op("search_offers", "GET /v1/offers", "Search the servers that can be rented by the hour, without a setup fee: dedicated ones at Hetzner (its server auction, each there only once, and the standard ones), VMs and bare metal at Vultr. Rents nothing.",
 			mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: &yes},
 			func(ctx context.Context, _ string, in searchIn) (searchOut, error) {
 				return h.search(ctx, in), nil

@@ -23,7 +23,10 @@ type Orphan struct {
 	IPv4     string `json:"ipv4"`
 }
 
-const missingLooks = 3
+const (
+	missingLooks = 3
+	cantDelete   = "deleting it doesn't work yet: "
+)
 
 var serverName = regexp.MustCompile(`^[a-z][a-z0-9-]{1,38}[a-z0-9]$`)
 
@@ -57,7 +60,7 @@ func (h *Hub) RequestServer(ctx context.Context, token, agent, reason, name, off
 		return Rental{}, err
 	}
 	if !h.cfg.Market.Provider(offer.Provider).CanRent() {
-		return Rental{}, fmt.Errorf("the hub has no API token for %s", offer.Provider)
+		return Rental{}, fmt.Errorf("the hub has no credentials for %s", offer.Provider)
 	}
 	if !offer.Available {
 		return Rental{}, errors.New("the provider has none of these there now")
@@ -359,12 +362,26 @@ func (h *Hub) workOn(ctx context.Context, p market.Provider, servers []market.Se
 				log.Info("server created", "id", s.ID)
 				found = append(found, s)
 			}
-			if found[0].IPv4 != "" {
+			if found[0].Ordered {
+				// Waiting for the provider costs nothing, and isn't what the time was asked for
+				h.update(r.ID, func(r *Rental) {
+					r.Expires = h.cfg.Now().UTC().Add(time.Duration(r.Hours) * time.Hour)
+				})
+			} else if found[0].IPv4 != "" {
+				if err := h.install(ctx, p, r, found[0]); err != nil {
+					log.Error("setting the server up", "err", err)
+					h.problem(r.ID, "setting it up doesn't work yet: "+err.Error())
+					continue
+				}
 				h.update(r.ID, func(r *Rental) {
 					if r.State == RentalCreating {
 						r.State = RentalRunning
 					}
 					r.ServerID, r.IPv4 = found[0].ID, found[0].IPv4
+					if r.State == RentalRunning {
+						r.Message = ""
+					}
+					delete(h.st.SetupSecrets, r.ID)
 				})
 			}
 		case RentalRunning:
@@ -378,6 +395,7 @@ func (h *Hub) workOn(ctx context.Context, p market.Provider, servers []market.Se
 			for _, s := range found {
 				if err := p.Delete(ctx, s); err != nil {
 					log.Error("deleting the server", "err", err)
+					h.problem(r.ID, cantDelete+err.Error())
 				} else {
 					log.Info("server deleted", "id", s.ID) // and gone once it isn't listed any more
 				}
@@ -396,10 +414,20 @@ func (h *Hub) update(id string, f func(*Rental)) {
 	}
 }
 
+// problem shows people and agents what goes wrong, until the next try works.
+func (h *Hub) problem(id, what string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if r := h.rental(id); r != nil && r.active() && r.Message != short(what) {
+		r.Message = short(what)
+		h.saveOrLog()
+	}
+}
+
 func (h *Hub) gone(id, why string) {
 	h.update(id, func(r *Rental) {
 		r.State = RentalDeleted
-		if why != "" {
+		if why != "" || strings.HasPrefix(r.Message, cantDelete) {
 			r.Message = why
 		}
 		h.forget(r)
@@ -409,6 +437,7 @@ func (h *Hub) gone(id, why string) {
 // forget drops a rented machine with the claims on it. h.mu is held.
 func (h *Hub) forget(r *Rental) {
 	delete(h.st.NodeTokens, r.ID)
+	delete(h.st.SetupSecrets, r.ID)
 	delete(h.st.Settings, r.Name)
 	if n := h.st.Nodes[r.Name]; n != nil && n.Rental == r.ID {
 		delete(h.st.Nodes, r.Name)
@@ -418,33 +447,60 @@ func (h *Hub) forget(r *Rental) {
 	}
 }
 
-func (h *Hub) create(ctx context.Context, p market.Provider, r Rental) (market.Server, error) {
+// spec is what a server is made and set up with: always the same for one request, as
+// long as it isn't set up.
+func (h *Hub) spec(r Rental) (market.Spec, error) {
 	keys, err := h.cfg.SSHKeys()
 	if err != nil {
-		return market.Server{}, fmt.Errorf("getting the SSH keys: %w", err)
+		return market.Spec{}, fmt.Errorf("getting the SSH keys: %w", err)
 	}
 	if len(keys) == 0 {
-		return market.Server{}, errors.New("there are no SSH keys, so nobody could log in")
+		return market.Spec{}, errors.New("there are no SSH keys, so nobody could log in")
 	}
-	secret, hash := newSecret()
 	h.mu.Lock()
+	defer h.mu.Unlock()
 	cur := h.rental(r.ID)
 	if cur == nil || cur.State != RentalCreating {
-		h.mu.Unlock()
-		return market.Server{}, errors.New("it was ended meanwhile")
+		return market.Spec{}, errors.New("it was ended meanwhile")
 	}
-	h.st.NodeTokens[r.ID] = hash
-	err = h.save()
-	h.mu.Unlock()
-	if err != nil {
-		return market.Server{}, err
+	secret := h.st.SetupSecrets[r.ID]
+	if secret == "" {
+		var hash string
+		secret, hash = newSecret()
+		h.st.SetupSecrets[r.ID], h.st.NodeTokens[r.ID] = secret, hash
+		if err := h.save(); err != nil {
+			return market.Spec{}, err
+		}
 	}
-	s, err := p.Create(ctx, market.Spec{
+	return market.Spec{
 		RequestID: r.ID,
 		Name:      r.Name,
 		Offer:     r.Offer,
 		UserData:  userData(h.cfg.PublicURL, secret, keys),
-	})
+		Secret:    secret,
+		SSHKeys:   keys,
+	}, nil
+}
+
+// install puts a system on servers that come without one.
+func (h *Hub) install(ctx context.Context, p market.Provider, r Rental, s market.Server) error {
+	installer, ok := p.(market.Installer)
+	if !ok {
+		return nil
+	}
+	spec, err := h.spec(r)
+	if err != nil {
+		return err
+	}
+	return installer.Install(ctx, s, spec)
+}
+
+func (h *Hub) create(ctx context.Context, p market.Provider, r Rental) (market.Server, error) {
+	spec, err := h.spec(r)
+	if err != nil {
+		return market.Server{}, err
+	}
+	s, err := p.Create(ctx, spec)
 	var refused *market.Refused
 	if errors.As(err, &refused) && refused.Status != 429 {
 		h.update(r.ID, func(r *Rental) {

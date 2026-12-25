@@ -153,6 +153,9 @@ type state struct {
 	MachineTokens map[string]*Token `json:"machine_tokens"`
 	// Hashes of the tokens rented servers report with, by rental
 	NodeTokens map[string]string `json:"node_tokens"`
+	// The tokens themselves, only until the provider has what it needs to set the
+	// server up: a try that is interrupted has to go on with the same one
+	SetupSecrets map[string]string `json:"setup_secrets,omitempty"`
 	// By machine
 	Settings map[string]*Settings `json:"settings"`
 	// Keys are SSHKeys' as of the last time it worked
@@ -224,6 +227,9 @@ func New(cfg Config) (*Hub, error) {
 	}
 	if h.st.NodeTokens == nil {
 		h.st.NodeTokens = map[string]string{}
+	}
+	if h.st.SetupSecrets == nil {
+		h.st.SetupSecrets = map[string]string{}
 	}
 	if h.st.Settings == nil {
 		h.st.Settings = map[string]*Settings{}

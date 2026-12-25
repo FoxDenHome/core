@@ -23,7 +23,7 @@ type Offer struct {
 	Kind     string `json:"kind" jsonschema:"vm or bare-metal"`
 	Location string `json:"location"`
 	Arch     string `json:"arch"`
-	Threads  int    `json:"threads"`
+	Threads  int    `json:"threads" jsonschema:"0 if unknown"`
 	// Dedicated threads aren't shared with other customers.
 	Dedicated    bool    `json:"dedicated"`
 	CPU          string  `json:"cpu,omitempty" jsonschema:"what the provider says about the CPU; VMs don't tell the exact model before they run"`
@@ -43,7 +43,11 @@ type Server struct {
 	RequestID string
 	Kind      string
 	Status    string
-	IPv4      string
+	IPv4      string // empty until it can be reached
+	// Ordered servers aren't handed over yet, and cost nothing until they are.
+	Ordered bool
+	// HostKeys are the fingerprints (MD5) of what it has for Install to log in to, by type.
+	HostKeys map[string]string
 }
 
 type Spec struct {
@@ -51,6 +55,10 @@ type Spec struct {
 	Name      string
 	Offer     Offer
 	UserData  string
+	// Secret is the same in Create and Install of one server, and known to nobody else.
+	Secret string
+	// SSHKeys may log in as root.
+	SSHKeys []string
 }
 
 type Provider interface {
@@ -64,6 +72,20 @@ type Provider interface {
 	// Delete succeeds if the server is already gone.
 	Delete(ctx context.Context, s Server) error
 }
+
+// Installer is a provider whose servers come without a system: Create doesn't run
+// the user data, Install does, once the server has an address.
+type Installer interface {
+	// Install starts putting a system on the server that runs the user data. It is
+	// called until it succeeds, and does nothing if that is going on already.
+	Install(ctx context.Context, s Server, spec Spec) error
+}
+
+// What the servers the hub made are labeled with
+const (
+	labelValue   = "foxcompute"
+	labelRequest = "foxcompute-request"
+)
 
 // Refused is a provider's definite no: nothing was made. After any other error
 // of Create there may be a server.
@@ -102,7 +124,11 @@ func (a api) do(ctx context.Context, method, path string, in, out any) error {
 	if in != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := a.client.Do(req)
+	return send(a.client, req, out)
+}
+
+func send(client *http.Client, req *http.Request, out any) error {
+	resp, err := client.Do(req)
 	if err != nil {
 		return err
 	}
@@ -115,7 +141,7 @@ func (a api) do(ctx context.Context, method, path string, in, out any) error {
 		msg := strings.TrimSpace(string(b))
 		msg = msg[:min(len(msg), 500)]
 		if resp.StatusCode >= 500 || resp.StatusCode == http.StatusRequestTimeout {
-			return fmt.Errorf("%s %s: %s: %s", method, path, resp.Status, msg)
+			return fmt.Errorf("%s %s: %s: %s", req.Method, req.URL.Path, resp.Status, msg)
 		}
 		return &Refused{resp.StatusCode, msg}
 	}

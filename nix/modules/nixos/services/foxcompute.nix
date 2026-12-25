@@ -251,7 +251,7 @@ in
               ];
         }).config
         {
-          # HETZNER_TOKEN and VULTR_API_KEY; nothing can be rented where they're empty
+          # HETZNER_ROBOT_USER, HETZNER_ROBOT_PASSWORD and VULTR_API_KEY; nothing can be rented where they're empty
           sops.secrets.foxcompute = config.lib.foxDen.sops.mkIfAvailable {
             sopsFile = ../../../secrets/foxcompute.yaml;
           };
