@@ -116,8 +116,8 @@ func runSSHAt(ctx context.Context, addr string, hostKeys map[string]string, secr
 	}
 	defer session.Close() //nolint:errcheck
 	var out bytes.Buffer
-	session.Stdin, session.Stdout, session.Stderr = strings.NewReader(script), &out, &out
-	if err := session.Run("bash -s"); err != nil {
+	session.Stdin, session.Stdout = strings.NewReader(script), &out
+	if err := session.Run("bash -s 2>&1"); err != nil {
 		msg := strings.TrimSpace(out.String())
 		return fmt.Errorf("%w: %s", err, msg[max(0, len(msg)-500):])
 	}
