@@ -378,7 +378,7 @@ function servers(s: State): void {
 		el("div", "card",
 			el("div", "head", el("h3", "", r.name), el("span", "", r.state)),
 			el("p", "small", describe(r.offer)),
-			el("p", "small", `${r.ipv4 === undefined ? "" : `root@${r.ipv4} · `}deleted ${when(r.expires ?? "")} · up to ${money(r.max_cost, r.offer.currency)}`),
+			el("p", "small", `${r.ipv4 === undefined ? "" : `root@${r.ipv4} · `}${r.state === "deleting" ? "being deleted" : `will be deleted ${when(r.expires ?? "")}${r.state === "creating" ? ", or later if it isn't handed over yet" : ""}`} · up to ${money(r.max_cost, r.offer.currency)}`),
 			r.message === undefined ? null : el("p", "small warn", r.message),
 			el("p", "small", `“${r.reason}”`),
 			el("p", "small dim", `${r.agent} (${r.token}), approved by ${r.decided_by ?? "?"}`),

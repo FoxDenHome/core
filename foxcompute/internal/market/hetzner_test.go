@@ -229,8 +229,13 @@ func TestRunSSH(t *testing.T) {
 		}
 	}()
 	addr, ctx := l.Addr().String(), context.Background()
-	if err := runSSHAt(ctx, addr, map[string]string{"ED25519": fingerprint(host.PublicKey())}, "s", "echo hi"); err != nil || <-got != "echo hi" {
-		t.Error(err)
+	sha256 := ssh.FingerprintSHA256(host.PublicKey())
+	for _, print := range []string{fingerprint(host.PublicKey()), sha256, strings.TrimPrefix(sha256, "SHA256:")} {
+		if err := runSSHAt(ctx, addr, map[string]string{"ED25519": print}, "s", "echo hi"); err != nil {
+			t.Errorf("%s: %v", print, err)
+		} else if s := <-got; s != "echo hi" {
+			t.Errorf("%s: ran %q", print, s)
+		}
 	}
 	for _, keys := range []map[string]string{nil, {"ED25519": fingerprint(client.PublicKey())}} {
 		if err := runSSHAt(ctx, addr, keys, "s", "echo hi"); err == nil {

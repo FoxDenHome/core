@@ -42,8 +42,15 @@ func authorizedKey(s ssh.Signer) string {
 	return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(s.PublicKey())))
 }
 
-// fingerprint is in the form Robot has them in.
+// fingerprint is in the form Robot has those of our keys in.
 func fingerprint(k ssh.PublicKey) string { return ssh.FingerprintLegacyMD5(k) }
+
+// isKey tells whether a fingerprint is that of a key. Robot has SHA256 ones without the
+// usual prefix for host keys, though its documentation shows MD5.
+func isKey(k ssh.PublicKey, print string) bool {
+	return strings.TrimPrefix(print, "SHA256:") == strings.TrimPrefix(ssh.FingerprintSHA256(k), "SHA256:") ||
+		strings.TrimPrefix(print, "MD5:") == fingerprint(k)
+}
 
 // The algorithms for the types of keys, as Robot calls them
 var hostKeyAlgorithms = []struct {
@@ -91,11 +98,11 @@ func runSSHAt(ctx context.Context, addr string, hostKeys map[string]string, secr
 		HostKeyAlgorithms: algs,
 		HostKeyCallback: func(_ string, _ net.Addr, key ssh.PublicKey) error {
 			for _, f := range hostKeys {
-				if fingerprint(key) == f {
+				if isKey(key, f) {
 					return nil
 				}
 			}
-			return fmt.Errorf("its SSH host key %s isn't the one the provider told", fingerprint(key))
+			return fmt.Errorf("its SSH host key %s isn't the one the provider told", ssh.FingerprintSHA256(key))
 		},
 	})
 	if err != nil {
