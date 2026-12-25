@@ -298,7 +298,9 @@ function chart(u: Usage, n: NodeUsage, width: number): SVGElement {
 				[{ key: "requested", value: c.agent, label: claimRequest(c) }], c.purpose);
 			return;
 		}
-		const t = from + ((e.clientX - s.getBoundingClientRect().left - left) / inner) * (to - from);
+		const box = s.getBoundingClientRect();
+		// The page shrinks the chart where it doesn't fit
+		const t = from + (((e.clientX - box.left) * (width / box.width) - left) / inner) * (to - from);
 		at = Math.max(0, Math.min(used.length - 1, Math.floor((t - from) / step)));
 		readout(e.clientX, e.clientY);
 	});
@@ -306,7 +308,7 @@ function chart(u: Usage, n: NodeUsage, width: number): SVGElement {
 	s.addEventListener("blur", hide);
 	const byKey = (): void => {
 		const box = s.getBoundingClientRect();
-		readout(box.left + x(middle(at)), box.top + top);
+		readout(box.left + x(middle(at)) * (box.width / width), box.top + top);
 	};
 	s.addEventListener("focus", () => {
 		if (s.matches(":focus-visible")) byKey();
@@ -400,7 +402,8 @@ function draw(): void {
 		el("span", "", el("span", "key claim"), "A claim, from start to end"));
 	const cards = nodes.map(() => el("div", "usage"));
 	charts.replaceChildren(legend, ...cards, tables(u, nodes));
-	const width = Math.max(260, charts.clientWidth);
+	// Of a card, as that of charts includes its padding
+	const width = Math.max(260, cards[0]?.clientWidth ?? 0);
 	nodes.forEach((n, i) => {
 		const s = summary(u, n);
 		const parts: Child[] = [];
