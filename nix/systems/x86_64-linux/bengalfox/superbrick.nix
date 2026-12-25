@@ -48,6 +48,8 @@ in
         fighting = true;
         hostiles = true;
         ravages = "everything";
+        # Harder the further out one goes
+        danger = true;
         # Only ops may
         spectating = false;
         # Hours until loose bits nobody has touched are gone
