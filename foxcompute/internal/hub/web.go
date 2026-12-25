@@ -146,6 +146,8 @@ func (h *Hub) AdminHandler() http.Handler {
 		Hours   int     `json:"hours"`
 		Reason  string  `json:"reason"`
 		Name    string  `json:"name"`
+		// Of a machine
+		Description string `json:"description"`
 	}
 	post := func(path string, f func(r *http.Request, id string, d decision) (any, error)) {
 		mux.HandleFunc("POST /api/"+path, func(w http.ResponseWriter, r *http.Request) {
@@ -186,6 +188,13 @@ func (h *Hub) AdminHandler() http.Handler {
 			slog.Info("machine set", "machine", r.PathValue("id"), "by", user(r), "enabled", s.Enabled == nil || *s.Enabled, "quiet", s.Quiet)
 		}
 		reply(w, done, err)
+	})
+	post("nodes/{id}/description", func(r *http.Request, id string, d decision) (any, error) {
+		err := h.SetDescription(id, d.Description)
+		if err == nil {
+			slog.Info("machine described", "machine", id, "by", user(r))
+		}
+		return done, err
 	})
 	post("nodes/{id}/delete", func(r *http.Request, id string, _ decision) (any, error) {
 		err := h.DeleteNode(id)

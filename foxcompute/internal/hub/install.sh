@@ -479,7 +479,6 @@ TEXT
 	else
 		cat >/etc/foxcompute/meta.json <<JSON
 {
-  "description": "",
   "ssh": "$ssh",
   "tags": [],
   "claimable": $claimable,
@@ -548,8 +547,8 @@ UNIT
 
 	echo
 	echo "Done: $name reports to $hub"
-	echo "Its description and what it keeps for itself are in /etc/foxcompute/meta.json"
-	echo "(then: systemctl restart foxcompute-agent). Logs: journalctl -u foxcompute-agent"
+	echo "What it keeps for itself is in /etc/foxcompute/meta.json (then: systemctl restart"
+	echo "foxcompute-agent), its description on the hub's admin page. Logs: journalctl -u foxcompute-agent"
 	if [ "$logins" -gt 0 ]; then
 		echo "Agents log in at $ssh, ports $ports: a firewall in front of it has to let them."
 	fi

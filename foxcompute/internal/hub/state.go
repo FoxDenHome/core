@@ -228,6 +228,11 @@ func New(cfg Config) (*Hub, error) {
 	if h.st.Settings == nil {
 		h.st.Settings = map[string]*Settings{}
 	}
+	if len(b) > 0 {
+		if err := h.adoptDescriptions(b); err != nil {
+			return nil, fmt.Errorf("reading the descriptions: %w", err)
+		}
+	}
 	return h, nil
 }
 
@@ -433,11 +438,10 @@ func (h *Hub) Report(secret string, r report.Report) error {
 		n.Rental = rental.ID
 		n.Report.Hostname = rental.Name
 		n.Report.Meta = report.Meta{
-			Description: "rented for: " + rental.Reason,
-			SSH:         rental.IPv4,
-			Tags:        []string{"rented", rental.Offer.Provider},
-			Claimable:   rental.State == RentalRunning && rental.IPv4 != "",
-			Priority:    1,
+			SSH:       rental.IPv4,
+			Tags:      []string{"rented", rental.Offer.Provider},
+			Claimable: rental.State == RentalRunning && rental.IPv4 != "",
+			Priority:  1,
 			// 0 if setting them up failed
 			Logins:    max(0, min(r.Meta.Logins, 99)),
 			LoginPort: r.Meta.LoginPort,

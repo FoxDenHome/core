@@ -27,7 +27,7 @@ import (
 func main() {
 	hub := flag.String("hub", "https://compute.foxden.network", "URL of the hub")
 	tokenFile := flag.String("token-file", "", "file with the agent token")
-	metaFile := flag.String("meta", "", "JSON file with the machine's description (report.Meta)")
+	metaFile := flag.String("meta", "", "JSON file with what the machine offers (report.Meta)")
 	interval := flag.Duration("interval", 15*time.Second, "time between reports")
 	disks := flag.String("disks", "/,/home,/tmp", "comma-separated paths whose filesystems to report")
 	dmi := flag.String("dmi", "/sys/firmware/dmi/tables/DMI", "SMBIOS table (or a copy, as only root can read it)")

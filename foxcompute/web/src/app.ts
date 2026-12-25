@@ -245,9 +245,44 @@ function save(m: Machine, enabled: boolean, quiet: Quiet): Promise<unknown> {
 }
 
 // A dialog, as the page behind it is drawn anew every few seconds
+function edit(title: string, about: string, content: HTMLElement, store: () => Promise<unknown>, ...more: HTMLElement[]): void {
+	const dialog = byId("dialog");
+	if (!(dialog instanceof HTMLDialogElement)) throw new Error("#dialog is no dialog");
+	const problem = el("p", "warn", "");
+	const ok = document.createElement("button");
+	ok.textContent = "Save";
+	ok.className = "go";
+	ok.addEventListener("click", () => {
+		const act = async (): Promise<void> => {
+			await store();
+			dialog.close();
+			await refresh();
+		};
+		act().catch((err: unknown) => {
+			problem.textContent = err instanceof Error ? err.message : String(err);
+		});
+	});
+	const cancel = document.createElement("button");
+	cancel.textContent = "Cancel";
+	cancel.addEventListener("click", () => {
+		dialog.close();
+	});
+	dialog.replaceChildren(el("h3", "", title), el("p", "small dim", about), content, problem, el("div", "row", ok, ...more, cancel));
+	dialog.showModal();
+}
+
+function editDescription(m: Machine): Promise<void> {
+	const text = document.createElement("textarea");
+	text.value = m.description ?? "";
+	text.rows = 5;
+	text.maxLength = 1000;
+	text.setAttribute("aria-label", "Description");
+	edit(`Description of ${m.name}`, "What agents should know about it, such as what it is good for. They all get to read it.", text,
+		() => call(`nodes/${encodeURIComponent(m.name)}/description`, { description: text.value }));
+	return Promise.resolve();
+}
+
 function editQuiet(m: Machine): Promise<void> {
-	const dialog = byId("quiet");
-	if (!(dialog instanceof HTMLDialogElement)) throw new Error("#quiet is no dialog");
 	const zone = m.quiet_hours?.zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
 	const rows = el("div", "");
 	const read: (() => Hours | null)[] = [];
@@ -285,36 +320,16 @@ function editQuiet(m: Machine): Promise<void> {
 	};
 	const old = m.quiet_hours?.hours ?? [];
 	for (const h of old.length > 0 ? old : [{ from: "22:00", to: "08:00" }]) add(h);
-	const problem = el("p", "warn", "");
 	const more = document.createElement("button");
 	more.textContent = "Add more hours";
 	more.addEventListener("click", () => {
 		add({ from: "22:00", to: "08:00" });
 	});
-	const ok = document.createElement("button");
-	ok.textContent = "Save";
-	ok.className = "go";
-	ok.addEventListener("click", () => {
-		const act = async (): Promise<void> => {
-			const hours = read.map((f) => f()).filter((h) => h !== null);
-			await save(m, m.claimable, { zone, hours });
-			dialog.close();
-			await refresh();
-		};
-		act().catch((err: unknown) => {
-			problem.textContent = err instanceof Error ? err.message : String(err);
-		});
-	});
-	const cancel = document.createElement("button");
-	cancel.textContent = "Cancel";
-	cancel.addEventListener("click", () => {
-		dialog.close();
-	});
-	dialog.replaceChildren(
-		el("h3", "", `Quiet hours of ${m.name}`),
-		el("p", "small dim", `It takes no new claims then, and those made before have to fit in before. Claims that are on it already go on until they end, or you end them. Days are those the hours start on. Times are in ${zone}.`),
-		rows, problem, el("div", "row", ok, more, cancel));
-	dialog.showModal();
+	edit(`Quiet hours of ${m.name}`,
+		`It takes no new claims then, and those made before have to fit in before. Claims that are on it already go on until they end, or you end them. Days are those the hours start on. Times are in ${zone}.`,
+		rows,
+		() => save(m, m.claimable, { zone, hours: read.map((f) => f()).filter((h) => h !== null) }),
+		more);
 	return Promise.resolve();
 }
 
@@ -349,6 +364,7 @@ function machine(m: Machine): HTMLElement {
 		el("div", "row",
 			button(m.claimable ? "Disable" : "Enable", "small", () => save(m, !m.claimable, quiet),
 				m.claimable && claims.length > 0 ? `Disable ${m.name}? The ${claims.length} claim(s) on it go on until they end, or you end them.` : ""),
+			button("Description", "small", () => editDescription(m)),
 			button("Quiet hours", "small", () => editQuiet(m)),
 			m.rental !== undefined ? null : button("Delete", "small", () => call(`nodes/${encodeURIComponent(m.name)}/delete`, {}),
 				`Delete ${m.name}?${claims.length > 0 ? ` This ends the ${claims.length} claim(s) on it.` : ""} To add it again, it needs a new token, unless it uses the one our machines share.`)));

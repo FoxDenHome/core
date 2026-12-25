@@ -1,11 +1,14 @@
 package hub
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 	_ "time/tzdata" // the hub's sandbox has none
+	"unicode/utf8"
 )
 
 // Settings are what people set for a machine on the admin page.
@@ -13,6 +16,8 @@ type Settings struct {
 	// Enabled overrides what the machine's config says (claimable), if set.
 	Enabled *bool `json:"enabled,omitempty"`
 	Quiet   Quiet `json:"quiet,omitzero"`
+	// Description is what agents should know about the machine. SetDescription sets it, not SetNode.
+	Description string `json:"description,omitempty"`
 }
 
 // Quiet is when a machine takes no claims, as someone sleeps next to it.
@@ -133,6 +138,17 @@ func (h *Hub) settings(node string) Settings {
 	return Settings{}
 }
 
+// description is what people wrote about a machine, or else what it was rented for.
+func (h *Hub) description(n *Node) string {
+	if d := h.settings(n.Report.Hostname).Description; d != "" {
+		return d
+	}
+	if r := h.rental(n.Rental); r != nil {
+		return "rented for: " + r.Reason
+	}
+	return ""
+}
+
 func (h *Hub) enabled(n *Node) bool {
 	if n.Report.Meta.Logins == 0 {
 		return false // work without one would have no limits
@@ -181,9 +197,53 @@ func (h *Hub) SetNode(name string, s Settings) error {
 	if h.st.Nodes[name] == nil {
 		return errors.New("no such machine")
 	}
+	s.Description = h.settings(name).Description
 	h.st.Settings[name] = &s
 	h.schedule()
 	return h.save()
+}
+
+// SetDescription changes what agents get to read about a machine.
+func (h *Hub) SetDescription(name, text string) error {
+	text = strings.TrimSpace(text)
+	if utf8.RuneCountInString(text) > 1000 {
+		return errors.New("a description can have up to 1000 characters")
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.st.Nodes[name] == nil {
+		return errors.New("no such machine")
+	}
+	s := h.settings(name)
+	s.Description = text
+	h.st.Settings[name] = &s
+	return h.save()
+}
+
+// adoptDescriptions keeps those from when machines reported their own, which a state
+// file from then has in their last reports. The next save drops them there.
+func (h *Hub) adoptDescriptions(state []byte) error {
+	var old struct {
+		Nodes map[string]struct {
+			Report struct {
+				Meta struct {
+					Description string `json:"description"`
+				} `json:"meta"`
+			} `json:"report"`
+			Rental string `json:"rental"`
+		} `json:"nodes"`
+	}
+	if err := json.Unmarshal(state, &old); err != nil {
+		return err
+	}
+	for name, n := range old.Nodes {
+		s := h.settings(name)
+		if d := n.Report.Meta.Description; d != "" && n.Rental == "" && s.Description == "" {
+			s.Description = d
+			h.st.Settings[name] = &s
+		}
+	}
+	return nil
 }
 
 // DeleteNode forgets a machine, with its own token, settings and claims. The token our

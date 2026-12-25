@@ -22,7 +22,6 @@ type Report struct {
 
 // Meta is what the machine's config says about it, not what was measured.
 type Meta struct {
-	Description string `json:"description,omitempty"`
 	// SSH is the target to give to ssh.
 	SSH  string   `json:"ssh,omitempty"`
 	Tags []string `json:"tags,omitempty"`

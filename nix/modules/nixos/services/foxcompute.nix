@@ -50,7 +50,6 @@ let
 
   agentMetaFile = pkgs.writers.writeJSON "foxcompute-agent.json" {
     inherit (agentConfig)
-      description
       ssh
       tags
       claimable
@@ -124,11 +123,6 @@ in
       type = bool;
       default = true;
       description = "Let agents run work here; otherwise the host is only listed";
-    };
-    description = lib.mkOption {
-      type = str;
-      default = "";
-      description = "What agents should know about the host";
     };
     ssh = lib.mkOption {
       type = str;

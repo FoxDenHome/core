@@ -15,7 +15,6 @@ in
       };
     };
     foxcompute-agent = {
-      description = "Home server for the services people notice most (login, Home Assistant, LLM on the iGPU). Fast cores, but keep it small.";
       tags = [ "server" ];
       priority = 0.5;
       reserve = {

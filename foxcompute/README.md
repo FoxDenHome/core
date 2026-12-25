@@ -8,7 +8,7 @@ approval step for renting more.
 - `foxcompute-logins` runs as root on every host (and on rented servers), and makes the logins for claims.
 - `foxcompute-hub` runs on islandfox at <https://compute.foxden.network>:
   - `/` is the admin page, behind the Kanidm login (`superadmins`): approve servers, switch
-    machines on and off, set quiet hours, end claims, add and delete machines, make tokens.
+    machines on and off, describe them, set quiet hours, end claims, add and delete machines, make tokens.
   - `/mcp` is the MCP server for agents, with a token from the admin page.
   - `/v1/` is the same as an [HTTP API](#http-api) for scripts, with the same tokens.
   - `/agent/` takes the machines' reports, and hands out the agent and its installer.
@@ -212,6 +212,12 @@ Only NixOS hosts do this, except icefox, whose services have public addresses th
 such a claim would reach (`foxDen.services.foxcompute-agent.logins.untrusted`). Other
 machines, rented servers too, don't get these claims. At home, it can still reach what everyone on
 the internet can reach there.
+
+## Describing machines
+
+What agents should know about a machine (what it is good for, that someone sits at it) is
+written on the admin page (**Description**) and kept by the hub. The machines' own config has
+no say in it. A rented server shows what it was rented for until someone writes something else.
 
 ## Switching machines off, and quiet hours
 

@@ -1,6 +1,11 @@
 package hub
 
 import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -160,4 +165,69 @@ func TestClaimsKeepQuietHours(t *testing.T) {
 	if got := e.claimNow(late.ID); got.State != ClaimActive {
 		t.Errorf("not started in the morning: %+v", got)
 	}
+}
+
+func TestDescription(t *testing.T) {
+	e := newEnv(t)
+	// As it was when machines reported their own
+	const old = `{"nodes":{"a":{"seen":"2026-12-23T12:00:00Z","report":{"hostname":"a","meta":{"description":"old a"}}},"b":{"seen":"2026-12-23T12:00:00Z","report":{"hostname":"b","meta":{"description":"old b"}}},
+		"r":{"seen":"2026-12-23T12:00:00Z","report":{"hostname":"r","meta":{"description":"rented for: x"}},"rental":"s-1"}},"settings":{"a":{"enabled":false}}}`
+	if err := os.WriteFile(e.cfg.StateFile, []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e.open(e.cfg.StateFile)
+	check := func(name, want string) {
+		t.Helper()
+		for _, n := range e.Overview().Nodes {
+			if n.Name == name {
+				if n.Description != want {
+					t.Errorf("%s: %q, not %q", name, n.Description, want)
+				}
+				return
+			}
+		}
+		t.Errorf("no %s", name)
+	}
+	check("a", "old a")
+	check("r", "") // its rental is gone
+	if s := e.settings("a"); s.Enabled == nil || *s.Enabled {
+		t.Error("lost the other settings")
+	}
+
+	var r report.Report
+	if err := json.Unmarshal([]byte(`{"hostname":"a","meta":{"description":"mine"}}`), &r); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Report(agentToken, r); err != nil {
+		t.Fatal(err)
+	}
+	check("a", "old a")
+
+	srv := httptest.NewServer(e.AdminHandler())
+	defer srv.Close()
+	set := func(name, text string) int {
+		t.Helper()
+		body, _ := json.Marshal(map[string]string{"description": text})
+		req, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/nodes/"+name+"/description", bytes.NewReader(body))
+		req.Header.Set("X-Preferred-Username", "me")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		return resp.StatusCode
+	}
+	if got := set("a", " new "); got != http.StatusOK {
+		t.Error(got)
+	}
+	if set("gone", "x") == http.StatusOK || set("a", strings.Repeat("x", 1001)) == http.StatusOK {
+		t.Error("took a bad one")
+	}
+	e.set("a", true, Quiet{}) // leaves it alone
+	if got := set("b", ""); got != http.StatusOK {
+		t.Error(got)
+	}
+	e.open(e.cfg.StateFile)
+	check("a", "new")
+	check("b", "") // doesn't come back
 }

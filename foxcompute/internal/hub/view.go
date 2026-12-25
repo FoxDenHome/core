@@ -56,7 +56,7 @@ func (h *Hub) Overview() Overview {
 		r := n.Report
 		v := NodeView{
 			Name: name, Online: h.online(n), LastSeen: now.Sub(n.Seen).Round(time.Second).String() + " ago",
-			Description: r.Meta.Description, SSH: r.Meta.SSH, Tags: r.Meta.Tags, Claimable: h.enabled(n), Closed: h.closed(n), ClosesAt: h.closesAt(name), Quiet: h.settings(name).Quiet,
+			Description: h.description(n), SSH: r.Meta.SSH, Tags: r.Meta.Tags, Claimable: h.enabled(n), Closed: h.closed(n), ClosesAt: h.closesAt(name), Quiet: h.settings(name).Quiet,
 			CPU: r.CPU, Memory: r.Memory, GPUs: r.GPUs, Disks: r.Disks, System: r.System, Load: r.Load, Top: r.Top,
 			Rental: n.Rental,
 		}
