@@ -46,7 +46,7 @@ type Server struct {
 	IPv4      string // empty until it can be reached
 	// Ordered servers aren't handed over yet, and cost nothing until they are.
 	Ordered bool
-	// HostKeys are the fingerprints (MD5) of what it has for Install to log in to, by type.
+	// HostKeys are the fingerprints (SHA256 or MD5) of what it has for Install to log in to, by type.
 	HostKeys map[string]string
 }
 
