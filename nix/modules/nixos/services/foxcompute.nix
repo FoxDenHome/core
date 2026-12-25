@@ -146,6 +146,9 @@ in
     (lib.mkIf (svcConfig.enable || agentConfig.enable) {
       sops.secrets.${agentTokenSecret} = config.lib.foxDen.sops.mkIfAvailable {
         sopsFile = ../../../secrets/foxcompute-agent.yaml;
+        restartUnits =
+          lib.optional agentConfig.enable "foxcompute-agent.service"
+          ++ lib.optional svcConfig.enable "foxcompute.service";
       };
     })
 
@@ -254,6 +257,7 @@ in
           # HETZNER_ROBOT_USER, HETZNER_ROBOT_PASSWORD and VULTR_API_KEY; nothing can be rented where they're empty
           sops.secrets.foxcompute = config.lib.foxDen.sops.mkIfAvailable {
             sopsFile = ../../../secrets/foxcompute.yaml;
+            restartUnits = [ "foxcompute.service" ];
           };
 
           systemd.services.foxcompute = {
