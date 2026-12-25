@@ -55,7 +55,7 @@ case $(uname -m) in
 	*) arch=amd64 ;;
 esac
 # The newest LTS
-image=$(find "$images/" -maxdepth 1 -name "Ubuntu-[0-9][02468]04-*-$arch-base.tar.gz" | sort -V | tail -n 1)
+image=$(find "$images/" -maxdepth 1 -name "Ubuntu-[0-9][02468]04-*-$arch-base.tar.*" ! -name "*.sig" | sort -V | tail -n 1)
 [ -n "$image" ] || { echo "there is no image of Ubuntu" >&2; exit 1; }
 
 # The fastest kind of disk there is, and of those all that are as big as the biggest.
