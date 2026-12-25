@@ -55,5 +55,14 @@ in
 
     # Helios laser DAC
     SUBSYSTEMS=="usb", ATTRS{idVendor}=="1209", ATTRS{idProduct}=="e500", TAG+="uaccess"
+
+    # Logitech G923 (Xbox version) starts in Xbox mode, which has no driver: switch it to
+    # HID mode (046d:c26e, hid-logitech-hidpp) with the G920's message. usb-modeswitch-data
+    # only knows the G920 (c261).
+    ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="046d", ATTR{idProduct}=="c26d", RUN+="${pkgs.usb-modeswitch}/bin/usb_modeswitch -v 046d -p c26d -m 01 -r 01 -C 03 -M 0f00010142"
+
+    # ODDOR USB handbrake: one axis and no joystick buttons, so udev doesn't take it for a
+    # joystick and SDL ignores it
+    SUBSYSTEM=="input", KERNEL=="event*", ATTRS{idVendor}=="1021", ATTRS{idProduct}=="1888", ENV{ID_INPUT_JOYSTICK}="1"
   '';
 }
