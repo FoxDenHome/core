@@ -135,7 +135,7 @@ func (h *Hub) login(c *Claim) report.Login {
 func (h *Hub) Orders(ctx context.Context, secret, node, hash string) (report.Orders, error) {
 	return wait(ctx, h, func() (report.Orders, bool, error) {
 		rented := ""
-		if ours, err := h.checkOurs(secret, node); err != nil {
+		if ours, _, err := h.checkOurs(secret, node); err != nil {
 			return report.Orders{}, true, err
 		} else if !ours {
 			// A rented server's token only gets its own, whatever it says it is

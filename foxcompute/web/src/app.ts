@@ -50,6 +50,7 @@ interface Machine {
 	load: { cpu_percent: number };
 	top_units?: { name: string; cores_used: number; memory_gb: number }[];
 	claims?: Claim[];
+	rental?: string;
 }
 interface Offer {
 	provider: string;
@@ -85,6 +86,7 @@ interface Rental {
 	extend_reason?: string;
 }
 interface Token {
+	id: string;
 	name: string;
 	created_by: string;
 	created: string;
@@ -347,7 +349,9 @@ function machine(m: Machine): HTMLElement {
 		el("div", "row",
 			button(m.claimable ? "Disable" : "Enable", "small", () => save(m, !m.claimable, quiet),
 				m.claimable && claims.length > 0 ? `Disable ${m.name}? The ${claims.length} claim(s) on it go on until they end, or you end them.` : ""),
-			button("Quiet hours", "small", () => editQuiet(m))));
+			button("Quiet hours", "small", () => editQuiet(m)),
+			m.rental !== undefined ? null : button("Delete", "small", () => call(`nodes/${encodeURIComponent(m.name)}/delete`, {}),
+				`Delete ${m.name}?${claims.length > 0 ? ` This ends the ${claims.length} claim(s) on it.` : ""} To add it again, it needs a new token, unless it uses the one our machines share.`)));
 }
 
 function servers(s: State): void {
@@ -373,9 +377,10 @@ interface TokenList {
 	title: string;
 	about: string;
 	path: string; // of the API
-	label: string;
-	placeholder: string;
+	// Of the field for its name; null if it gets one when it is used
+	name: { label: string; placeholder: string } | null;
 	action: string;
+	revoke: (t: Token) => Promise<unknown>;
 	// How to use a new one
 	usage: (s: State, name: string, token: string) => Child[];
 	// The token that was just made, which is shown only this once
@@ -385,13 +390,13 @@ interface TokenList {
 const machineTokens: TokenList = {
 	section: "machine-tokens",
 	title: "Adding a machine",
-	about: "For Linux with systemd that isn't NixOS. Each token only lets the machine of that name (uname -n) report and take claims.",
+	about: "For Linux with systemd that isn't NixOS. Each token is for one machine: the first that uses it.",
 	path: "machine-tokens",
-	label: "Host name of the new machine",
-	placeholder: "Host name",
+	name: null,
 	action: "Add a machine",
-	usage: (s, name, token) => [
-		el("p", "", `Run this on ${name}. It asks before it changes anything. The token isn't shown again.`),
+	revoke: (t) => call(`machine-tokens/${t.id}/delete`, {}),
+	usage: (s, _, token) => [
+		el("p", "", `Run this on the new machine. It asks before it changes anything. The token isn't shown again.`),
 		el("pre", "", `curl -fsSL ${s.url}/agent/install.sh | FOXCOMPUTE_TOKEN=${token} sudo --preserve-env=FOXCOMPUTE_TOKEN bash`),
 	],
 	fresh: null,
@@ -402,9 +407,9 @@ const agentTokens: TokenList = {
 	title: "Agents' tokens",
 	about: "They let agents look, claim, and ask for servers. They can't approve anything.",
 	path: "tokens",
-	label: "Name of the new token",
-	placeholder: "Name, such as fennec",
+	name: { label: "Name of the new token", placeholder: "Name, such as fennec" },
 	action: "Make a token",
+	revoke: (t) => call("tokens/delete", { name: t.name }),
 	usage: (s, name, token) => [
 		el("p", "", `Run this where ${name} is for. The token isn't shown again.`),
 		el("pre", "", `claude mcp add --scope user --transport http foxcompute ${s.url}/mcp --header "Authorization: Bearer ${token}"`),
@@ -415,10 +420,12 @@ const agentTokens: TokenList = {
 
 function tokens(s: State, list: TokenList, all: Token[]): void {
 	if (byId(list.section).contains(document.activeElement) && document.activeElement instanceof HTMLInputElement) return;
-	const name = document.createElement("input");
-	name.placeholder = list.placeholder;
-	name.setAttribute("aria-label", list.label);
-	name.maxLength = 64;
+	const name = list.name === null ? null : document.createElement("input");
+	if (name !== null && list.name !== null) {
+		name.placeholder = list.name.placeholder;
+		name.setAttribute("aria-label", list.name.label);
+		name.maxLength = 64;
+	}
 	show(list.section, list.title,
 		el("p", "dim small", list.about),
 		list.fresh === null ? null : el("div", "card ask",
@@ -429,10 +436,10 @@ function tokens(s: State, list: TokenList, all: Token[]): void {
 			})),
 		el("ul", "", ...all.map((t) =>
 			el("li", "head",
-				el("span", "", el("strong", "", t.name), el("span", "dim small", ` by ${t.created_by}, ${when(t.created)}; ${t.last_used === undefined ? "never used" : `last used ${when(t.last_used)}`}`)),
-				button("Revoke", "small", () => call(`${list.path}/delete`, { name: t.name }), `Revoke the token of ${t.name}?`)))),
+				el("span", "", el("strong", "", t.name === "" ? "No machine yet" : t.name), el("span", "dim small", ` by ${t.created_by}, ${when(t.created)}; ${t.last_used === undefined ? "never used" : `last used ${when(t.last_used)}`}`)),
+				button("Revoke", "small", () => list.revoke(t), t.name === "" ? "Revoke this unused token?" : `Revoke the token of ${t.name}?`)))),
 		el("div", "row", name, button(list.action, "", async () => {
-			const wanted = name.value.trim();
+			const wanted = name?.value.trim() ?? "";
 			const r = await call(list.path, { name: wanted });
 			if (typeof r === "object" && r !== null && "token" in r && typeof r.token === "string") list.fresh = { name: wanted, token: r.token };
 		})));

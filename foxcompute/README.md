@@ -8,7 +8,7 @@ approval step for renting more.
 - `foxcompute-logins` runs as root on every host (and on rented servers), and makes the logins for claims.
 - `foxcompute-hub` runs on islandfox at <https://compute.foxden.network>:
   - `/` is the admin page, behind the Kanidm login (`superadmins`): approve servers, switch
-    machines on and off, set quiet hours, end claims, add machines, make tokens.
+    machines on and off, set quiet hours, end claims, add and delete machines, make tokens.
   - `/mcp` is the MCP server for agents, with a token from the admin page.
   - `/v1/` is the same as an [HTTP API](#http-api) for scripts, with the same tokens.
   - `/agent/` takes the machines' reports, and hands out the agent and its installer.
@@ -57,8 +57,7 @@ purpose: they need a person's login.
 ## Adding a machine that doesn't run NixOS
 
 Our NixOS hosts have the agent already. For any other Linux with systemd (247 or newer),
-enter its host name (`uname -n`) under "Adding a machine" on the admin page, and run the
-command it shows there:
+press "Add a machine" on the admin page, and run the command it shows there:
 
 ```sh
 curl -fsSL https://compute.foxden.network/agent/install.sh | FOXCOMPUTE_TOKEN=... sudo --preserve-env=FOXCOMPUTE_TOKEN bash
@@ -73,6 +72,10 @@ asking anything, keeps what was edited in `/etc/foxcompute/meta.json`, and leave
 claims alone. `... | sudo bash -s -- --reconfigure` asks again (and writes a new
 `meta.json`), `--uninstall` removes it (but not Nix).
 
+**Delete** on the admin page makes the hub forget a machine, with its token and claims; it
+does nothing on the machine itself. Without that, one that is gone stays listed for 30 days.
+A machine that uses the token our machines share has to be offline first.
+
 If agents may work there, it installs Nix (the version our hosts have, with the same
 nixpkgs), and sets up the same [logins](#logins) as on NixOS: the users, the slice,
 `foxcompute-logins`, and an SSH server from nixpkgs. It opens their ports (2301 to 2316) in
@@ -86,14 +89,18 @@ For a startup script of a server you make yourself, without questions:
 curl -fsSL https://compute.foxden.network/agent/install.sh | FOXCOMPUTE_TOKEN=... bash -s -- --unattended [ADDRESS]
 ```
 
-ADDRESS is where agents reach it, the host name if left out. If the logins can't be set up,
+ADDRESS is where agents reach it. If left out, it is the full host name, or the IP address
+if it has none (which is also what the installer offers when it asks). Behind NAT that is a
+private address. If the logins can't be set up,
 the machine is only listed.
 
-The token only works for the machine it was made for, and can be revoked on the admin page:
-the machine then goes offline. The NixOS hosts share one instead
+The token becomes that of the first machine that reports with it, by its host name, and
+works for no other from then on. It can't take the name of a machine that is online; one
+that is offline may have been set up anew, and its old token stops working then. Revoking it
+on the admin page takes the machine offline. The NixOS hosts share one instead
 (`nix/secrets/foxcompute-agent.yaml`), which can report as any of our machines, so don't put
-that one anywhere else. A machine that was installed with it gets its own by running the
-command from the admin page there. (Servers the hub rents get a token of their own, too.)
+that one anywhere else. A machine that was installed with it gets its own by running a
+new command from the admin page there, a minute after `systemctl stop foxcompute-agent`. (Servers the hub rents get a token of their own, too.)
 
 ## Claims
 

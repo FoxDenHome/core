@@ -186,6 +186,34 @@ func (h *Hub) SetNode(name string, s Settings) error {
 	return h.save()
 }
 
+// DeleteNode forgets a machine, with its own token, settings and claims. The token our
+// machines share would bring it back with the next report, so one that uses that has
+// to be off.
+func (h *Hub) DeleteNode(name string) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	n := h.st.Nodes[name]
+	switch {
+	case n == nil:
+		return errors.New("no such machine")
+	case n.Rental != "":
+		return errors.New("it is a rented server: delete that instead")
+	case h.online(n) && !h.hasMachineToken(name):
+		return errors.New("it still reports, with the token our machines share, so it would come back: stop foxcompute-agent there, and try again a minute later")
+	}
+	for _, c := range h.claimsOn(name) {
+		c.State, c.Ended, c.Message = ClaimExpired, h.cfg.Now().UTC(), name+" was deleted"
+	}
+	delete(h.st.Nodes, name)
+	delete(h.st.Settings, name)
+	for id, t := range h.st.MachineTokens {
+		if t.Name == name {
+			delete(h.st.MachineTokens, id)
+		}
+	}
+	return h.save()
+}
+
 // endLost ends claims whose login is gone or about to be: the machine makes none
 // any more, or is a rented server that is being deleted. Claims on a machine that
 // is disabled or in quiet hours go on until they end; a person can end them.

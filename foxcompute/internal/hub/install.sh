@@ -7,7 +7,7 @@
 # Run again, it updates everything, and asks nothing: the answers from before still count.
 #   curl -fsSL HUB/agent/install.sh | sudo bash -s -- --reconfigure    (asks again)
 #   curl -fsSL HUB/agent/install.sh | sudo bash -s -- --uninstall
-# With a token for this machine from the hub's admin page, it doesn't ask for one:
+# With a new token from the hub's admin page, which then only works for this machine:
 #   curl -fsSL HUB/agent/install.sh | FOXCOMPUTE_TOKEN=... sudo --preserve-env=FOXCOMPUTE_TOKEN bash
 # Without questions, for scripts that run at the first boot; agents may work there. The
 # token is in $FOXCOMPUTE_TOKEN, or already in /etc/foxcompute/token:
@@ -74,6 +74,24 @@ previous_answers() {
 
 has() { command -v "$1" >/dev/null; }
 
+# Where others reach this machine: its full host name, or else the address it uses for the
+# internet, as a name without a domain is one that only it knows
+default_address() {
+	local fqdn address=""
+	fqdn=$(hostname -f 2>/dev/null || true)
+	case "$fqdn" in
+	*.local | *.localdomain | *.localhost) ;;
+	*.*)
+		echo "$fqdn"
+		return
+		;;
+	esac
+	if has ip; then
+		address=$(ip -4 route get 1.1.1.1 2>/dev/null | sed -nE 's/.* src ([0-9.]+).*/\1/p' || true)
+	fi
+	echo "${address:-${fqdn:-$(uname -n)}}"
+}
+
 reload_sshd() { systemctl reload ssh 2>/dev/null || systemctl reload sshd 2>/dev/null || true; }
 
 uninstall() {
@@ -114,7 +132,7 @@ uninstall() {
 	fi
 	rm -f "$profile" "$profile"-*-link "$nixpkgs_root"
 	rm -rf /etc/foxcompute "$share"
-	echo "Removed. The hub forgets $name after 30 days."
+	echo "Removed. The hub forgets $name after 30 days, or when it is deleted on the admin page."
 	[ ! -d /nix/store ] || echo "Nix is still installed; its manual says how to remove it."
 }
 
@@ -332,7 +350,7 @@ main() {
 	done
 
 	local default
-	default=$(hostname -f 2>/dev/null || echo "$name")
+	default=$(default_address)
 	if $update; then
 		ssh=${address:-$ssh}
 		token=${FOXCOMPUTE_TOKEN:-$token}
@@ -381,7 +399,7 @@ TEXT
 		ssh=${ssh:-$default}
 		token=${FOXCOMPUTE_TOKEN-}
 		if [ -z "$token" ]; then
-			IFS= read -r -s -p "Token for $name (from the hub's admin page): " token <&3 2>&3 ||
+			IFS= read -r -s -p "Token (from the hub's admin page): " token <&3 2>&3 ||
 				die "no answer; nothing was changed"
 			echo
 		fi
@@ -416,7 +434,7 @@ TEXT
 		fi
 		;;
 	401) die "the hub doesn't take that token; nothing was changed$($update && echo " (--reconfigure asks for a new one)")" ;;
-	403) die "that token is for another machine, not for $name; nothing was changed" ;;
+	403) die "the hub doesn't take that token for $name: it belongs to another machine, or another $name is online. Nothing was changed" ;;
 	*) die "the hub answered $status; nothing was changed" ;;
 	esac
 

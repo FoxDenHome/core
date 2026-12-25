@@ -41,7 +41,7 @@ func (h *Hub) MachineHandler(agentDir string) http.Handler {
 		switch err := h.Report(secret, rep); {
 		case errors.Is(err, errAuth):
 			http.Error(w, err.Error(), http.StatusUnauthorized)
-		case errors.Is(err, errOtherMachine):
+		case errors.Is(err, errOtherMachine), errors.Is(err, errNameTaken):
 			http.Error(w, err.Error(), http.StatusForbidden)
 		case err != nil:
 			http.Error(w, err.Error(), http.StatusConflict)
@@ -59,7 +59,7 @@ func (h *Hub) MachineHandler(agentDir string) http.Handler {
 			http.Error(w, err.Error(), http.StatusUnauthorized)
 			return
 		}
-		if errors.Is(err, errOtherMachine) {
+		if errors.Is(err, errOtherMachine) || errors.Is(err, errNameTaken) {
 			http.Error(w, err.Error(), http.StatusForbidden)
 			return
 		}
@@ -111,12 +111,12 @@ func (h *Hub) adminState(user string) adminState {
 	defer h.mu.Unlock()
 	list := func(tokens map[string]*Token) []Token {
 		out := []Token{}
-		for _, t := range tokens {
+		for id, t := range tokens {
 			c := *t
-			c.Hash = ""
+			c.ID, c.Hash = id, ""
 			out = append(out, c)
 		}
-		slices.SortFunc(out, func(a, b Token) int { return strings.Compare(a.Name, b.Name) })
+		slices.SortFunc(out, func(a, b Token) int { return strings.Compare(a.Name+" "+a.ID, b.Name+" "+b.ID) })
 		return out
 	}
 	s.Tokens, s.Machines = list(h.st.Tokens), list(h.st.MachineTokens)
@@ -187,6 +187,13 @@ func (h *Hub) AdminHandler() http.Handler {
 		}
 		reply(w, done, err)
 	})
+	post("nodes/{id}/delete", func(r *http.Request, id string, _ decision) (any, error) {
+		err := h.DeleteNode(id)
+		if err == nil {
+			slog.Info("machine deleted", "machine", id, "by", user(r))
+		}
+		return done, err
+	})
 	post("claims/{id}/release", func(_ *http.Request, id string, _ decision) (any, error) {
 		_, err := h.Release("", id)
 		return done, err
@@ -201,12 +208,12 @@ func (h *Hub) AdminHandler() http.Handler {
 	post("tokens/delete", func(_ *http.Request, _ string, d decision) (any, error) {
 		return done, h.DeleteToken(d.Name)
 	})
-	post("machine-tokens", func(r *http.Request, _ string, d decision) (any, error) {
-		secret, err := h.CreateMachineToken(d.Name, user(r))
+	post("machine-tokens", func(r *http.Request, _ string, _ decision) (any, error) {
+		secret, err := h.CreateMachineToken(user(r))
 		return map[string]string{"token": secret}, err
 	})
-	post("machine-tokens/delete", func(_ *http.Request, _ string, d decision) (any, error) {
-		return done, h.DeleteMachineToken(d.Name)
+	post("machine-tokens/{id}/delete", func(_ *http.Request, id string, _ decision) (any, error) {
+		return done, h.DeleteMachineToken(id)
 	})
 
 	// Refuses what other sites make a logged-in browser send

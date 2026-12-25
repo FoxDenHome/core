@@ -405,32 +405,17 @@ func TestInstallScript(t *testing.T) {
 	}
 }
 
-// A machine's own token is good for that machine, and for nothing else.
+// A machine's own token is good for the first machine that uses it, and for nothing else.
 func TestMachineToken(t *testing.T) {
 	e := newEnv(t)
-	for _, bad := range []string{"", "-a", "a b", "a;b", strings.Repeat("a", 65)} {
-		if _, err := e.CreateMachineToken(bad, "me"); err == nil {
-			t.Errorf("made one for %q", bad)
-		}
-	}
-	secret, err := e.CreateMachineToken(" box ", "me")
+	secret, err := e.CreateMachineToken("me")
 	if err != nil {
 		t.Fatal(err)
-	}
-	if _, err := e.CreateMachineToken("box", "me"); err == nil {
-		t.Error("made a second one")
 	}
 	if _, ok := e.CheckToken(secret); ok {
 		t.Error("agents can use it")
 	}
-	if _, err := e.RequestServer(context.Background(), "t", "agent", "test", "box", "cloud/big/here", 1); err == nil {
-		t.Error("a server can get the name")
-	}
 	e.request(1)
-	if _, err := e.CreateMachineToken("builder", "me"); err == nil {
-		t.Error("made one for a server that was asked for")
-	}
-
 	e.machine("other", 4, 8, nil)
 	srv := httptest.NewServer(e.MachineHandler(t.TempDir()))
 	defer srv.Close()
@@ -452,24 +437,112 @@ func TestMachineToken(t *testing.T) {
 		}
 	}
 	// What install.sh goes by
+	check("orders of one that is online", do("GET", "/agent/orders?node=other", ""), http.StatusForbidden)
+	check("report as one that is online", do("POST", "/agent/report", `{"hostname":"other"}`), http.StatusForbidden)
+	check("report as a server that was asked for", do("POST", "/agent/report", `{"hostname":"builder"}`), http.StatusForbidden)
+	check("report without a name", do("POST", "/agent/report", `{}`), http.StatusConflict)
 	check("orders before it reported", do("GET", "/agent/orders?node=box", ""), http.StatusConflict)
-	check("orders of another", do("GET", "/agent/orders?node=other", ""), http.StatusForbidden)
-	check("report as another", do("POST", "/agent/report", `{"hostname":"other"}`), http.StatusForbidden)
 	check("report", do("POST", "/agent/report", `{"hostname":"box"}`), http.StatusNoContent)
+	check("orders of another", do("GET", "/agent/orders?node=new", ""), http.StatusForbidden)
+	check("report as another", do("POST", "/agent/report", `{"hostname":"new"}`), http.StatusForbidden)
+	if _, err := e.RequestServer(context.Background(), "t", "agent", "test", "box", "cloud/big/here", 1); err == nil {
+		t.Error("a server can get the name")
+	}
 	check("orders", do("GET", "/agent/orders?node=box", ""), http.StatusOK)
 
 	e.open(e.cfg.StateFile)
 	if err := e.Report(secret, report.Report{Hostname: "box"}); err != nil {
 		t.Error("after a restart:", err)
 	}
-	if err := e.DeleteMachineToken("box"); err != nil {
+	// Set up anew, it gets another
+	first := secret
+	if secret, err = e.CreateMachineToken("me"); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.Report(secret, report.Report{Hostname: "box"}); !errors.Is(err, errAuth) {
+	box := report.Report{Hostname: "box"}
+	if err := e.Report(secret, box); !errors.Is(err, errNameTaken) {
+		t.Error("took the name of a machine that is online:", err)
+	}
+	e.now = e.now.Add(2 * time.Minute)
+	if err := e.Report(secret, box); err != nil {
+		t.Error("set up anew:", err)
+	}
+	if err := e.Report(first, box); !errors.Is(err, errAuth) {
+		t.Error("the token from before still works:", err)
+	}
+	all := e.adminState("me").Machines
+	if len(all) != 1 || all[0].Name != "box" || all[0].Hash != "" {
+		t.Fatalf("%+v", all)
+	}
+	if err := e.DeleteMachineToken(all[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Report(secret, box); !errors.Is(err, errAuth) {
 		t.Error("after it was revoked:", err)
 	}
 	if _, err := e.Orders(context.Background(), secret, "box", ""); !errors.Is(err, errAuth) {
 		t.Error("orders after it was revoked:", err)
+	}
+}
+
+func TestDeleteMachine(t *testing.T) {
+	e := newEnv(t)
+	secret, err := e.CreateMachineToken("me")
+	if err != nil {
+		t.Fatal(err)
+	}
+	box := report.Report{Hostname: "box", Meta: report.Meta{Claimable: true, SSH: "192.0.2.7", Logins: 2, LoginPort: 2300}}
+	box.CPU.Threads, box.Memory = 4, report.Memory{TotalGB: 8, AvailableGB: 8}
+	if err := e.Report(secret, box); err != nil {
+		t.Fatal(err)
+	}
+	c := e.claimOK(Want{Threads: 1, MemoryGB: 1})
+	e.machine("shared", 4, 8, nil)
+	if err := e.DeleteNode("gone"); err == nil {
+		t.Error("deleted one that isn't there")
+	}
+	if err := e.DeleteNode("shared"); err == nil {
+		t.Error("deleted one that would come back")
+	}
+	if err := e.DeleteNode("box"); err != nil {
+		t.Fatal(err)
+	}
+	if o := e.Overview(); len(o.Nodes) != 1 || o.Nodes[0].Name != "shared" {
+		t.Errorf("%+v", o.Nodes)
+	}
+	if c, err := e.WaitClaim(context.Background(), "t", c.ID); err != nil || c.State != ClaimExpired {
+		t.Errorf("%+v, %v", c, err)
+	}
+	if err := e.Report(secret, box); !errors.Is(err, errAuth) {
+		t.Error("it can come back:", err)
+	}
+	e.now = e.now.Add(2 * time.Minute)
+	if err := e.DeleteNode("shared"); err != nil {
+		t.Error("offline:", err)
+	}
+}
+
+func TestInstallDefaultAddress(t *testing.T) {
+	e := newEnv(t)
+	w := httptest.NewRecorder()
+	e.MachineHandler(t.TempDir()).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/agent/install.sh", nil))
+	functions, ok := strings.CutSuffix(w.Body.String(), "\nmain \"$@\"\n")
+	if !ok {
+		t.Fatal("main isn't called at the end")
+	}
+	const route = "echo '1.1.1.1 via 192.0.2.1 dev eth0 src 192.0.2.7 uid 0'"
+	for _, c := range []struct{ hostname, ip, want string }{
+		{"echo box.example", route, "box.example"},
+		{"echo box", route, "192.0.2.7"},
+		{"echo box.localdomain", route, "192.0.2.7"},
+		{"false", route, "192.0.2.7"},
+		{"echo box", "false", "box"},
+	} {
+		script := functions + "\nhostname() { " + c.hostname + "; }\nip() { " + c.ip + "; }\ndefault_address\n"
+		out, err := exec.Command("bash", "-c", script).CombinedOutput()
+		if err != nil || string(out) != c.want+"\n" {
+			t.Errorf("%+v: %v: %s", c, err, out)
+		}
 	}
 }
 

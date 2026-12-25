@@ -76,7 +76,7 @@ func (h *Hub) RequestServer(ctx context.Context, token, agent, reason, name, off
 			pending++
 		}
 	}
-	if h.st.Nodes[name] != nil || h.st.MachineTokens[name] != nil {
+	if h.st.Nodes[name] != nil || h.hasMachineToken(name) {
 		return Rental{}, fmt.Errorf("there already is a machine called %s", name)
 	}
 	if pending >= 10 {
