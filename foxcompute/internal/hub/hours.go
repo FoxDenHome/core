@@ -1,7 +1,6 @@
 package hub
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -307,61 +306,6 @@ func (h *Hub) change(name string, f func(*Settings)) error {
 	h.st.Settings[name] = &s
 	h.schedule()
 	return h.save()
-}
-
-// nixSettings are what our NixOS hosts had in their config. Not taken from their last
-// reports, as one that is updated before the hub no longer says it there.
-var nixSettings = map[string]struct {
-	disabled, noUntrusted bool
-	priority              float64
-}{
-	"bengalfox": {},
-	"capefox":   {disabled: true},
-	"fennec":    {priority: 0.7},
-	"icefox":    {priority: 0.3, noUntrusted: true}, // its services have public addresses, which untrusted claims would reach
-	"islandfox": {priority: 0.5},
-}
-
-// adoptMeta keeps the settings from when machines reported their own, which a state
-// file from then has in their last reports. The next save drops them there.
-func (h *Hub) adoptMeta(state []byte) error {
-	var old struct {
-		Nodes map[string]struct {
-			Report struct {
-				Meta struct {
-					Claimable *bool   `json:"claimable"` // always there then
-					Priority  float64 `json:"priority"`
-					Logins    int     `json:"logins"`
-				} `json:"meta"`
-			} `json:"report"`
-			Rental string `json:"rental"`
-		} `json:"nodes"`
-	}
-	if err := json.Unmarshal(state, &old); err != nil {
-		return err
-	}
-	for name, n := range old.Nodes {
-		m := n.Report.Meta
-		if n.Rental != "" || m.Claimable == nil {
-			continue
-		}
-		was, ok := nixSettings[name]
-		if !ok {
-			// Without logins it can't be claimed anyway
-			was.disabled = !*m.Claimable && m.Logins > 0
-			if m.Priority != 1 {
-				was.priority = m.Priority
-			}
-		}
-		s := h.settings(name)
-		if s.Enabled == nil && was.disabled {
-			enabled := false
-			s.Enabled = &enabled
-		}
-		s.Priority, s.NoUntrusted = was.priority, was.noUntrusted
-		h.st.Settings[name] = &s
-	}
-	return nil
 }
 
 // DeleteNode forgets a machine, with its own token, settings and claims. The token our

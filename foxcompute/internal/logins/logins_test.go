@@ -98,7 +98,7 @@ func (e *env) step() {
 }
 
 func (e *env) claim(id string, slot int) report.Order {
-	return report.Order{Claim: id, Slot: slot, Threads: 1, MemoryMB: 100, Expires: e.at.Add(time.Hour), Keys: []string{"ssh-ed25519 AAAA"}}
+	return report.Order{Claim: id, Slot: slot, Threads: 1, MemoryMB: 100, MemoryLimitMB: 125, CPULimitPercent: 150, OOMScoreAdjust: 900, Expires: e.at.Add(time.Hour), Keys: []string{"ssh-ed25519 AAAA"}}
 }
 
 func (e *env) file(slot string) string { return filepath.Join(e.cfg.Dir, slot, "home", "file") }
@@ -210,7 +210,7 @@ func TestLimitOfAll(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	step(0) // an older hub
+	step(0)
 	e.sys.failing = true
 	step(1000)
 	e.sys.failing = false
@@ -240,9 +240,8 @@ func TestNoAnswerEndsNothing(t *testing.T) {
 
 func TestLimits(t *testing.T) {
 	for want, o := range map[string]report.Order{
-		"CPUQuota=800% CPUWeight=20 MemoryMax=900M MemorySwapMax=0":       {Threads: 2, MemoryMB: 100, MemoryMaxMB: 200, MemoryLimitMB: 900, CPULimitPercent: 800},
-		"CPUQuota=300% CPUWeight=20 MemoryMax=125M MemorySwapMax=0":       {Threads: 2, MemoryMB: 100, MemoryMaxMB: 125}, // from an older hub
-		"CPUQuota=300000% CPUWeight=10000 MemoryMax=100M MemorySwapMax=0": {Threads: 2000, MemoryMB: 100},                // from an older hub
+		"CPUQuota=800% CPUWeight=20 MemoryMax=900M MemorySwapMax=0":       {Threads: 2, MemoryMB: 100, MemoryLimitMB: 900, CPULimitPercent: 800},
+		"CPUQuota=300000% CPUWeight=10000 MemoryMax=100M MemorySwapMax=0": {Threads: 2000, MemoryMB: 100, MemoryLimitMB: 100, CPULimitPercent: 300000},
 	} {
 		if got := strings.Join(limits(o), " "); got != want {
 			t.Errorf("%s, not %s", got, want)
@@ -315,7 +314,7 @@ func TestBadOrders(t *testing.T) {
 		"ID": func(o *report.Order) { o.Claim = "c-a/../b" }, "newline": func(o *report.Order) { o.Claim = "c-a\nPermitRootLogin yes" },
 		"slot": func(o *report.Order) { o.Slot = 3 }, "no slot": func(o *report.Order) { o.Slot = 0 },
 		"threads": func(o *report.Order) { o.Threads = 0 }, "memory": func(o *report.Order) { o.MemoryMB = 0 },
-		"burst below": func(o *report.Order) { o.MemoryMaxMB = 99 }, "burst": func(o *report.Order) { o.MemoryMaxMB = 201 },
+		"no limit": func(o *report.Order) { o.MemoryLimitMB = 0 }, "no CPU limit": func(o *report.Order) { o.CPULimitPercent = 0 }, "no OOM score": func(o *report.Order) { o.OOMScoreAdjust = 0 },
 		"limit below": func(o *report.Order) { o.MemoryLimitMB = 99 }, "limit": func(o *report.Order) { o.MemoryLimitMB = 1<<30 + 1 },
 		"CPU limit below": func(o *report.Order) { o.CPULimitPercent = 99 }, "OOM score": func(o *report.Order) { o.OOMScoreAdjust = -1000 },
 		"key": func(o *report.Order) { o.Keys = []string{"ssh-ed25519 AAAA\nssh-ed25519 BBBB"} }, "too long": func(o *report.Order) { o.Expires = e.at.Add(48 * time.Hour) },

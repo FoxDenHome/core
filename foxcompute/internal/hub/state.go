@@ -240,11 +240,6 @@ func New(cfg Config) (*Hub, error) {
 	if h.st.Settings == nil {
 		h.st.Settings = map[string]*Settings{}
 	}
-	if len(b) > 0 {
-		if err := h.adoptMeta(b); err != nil {
-			return nil, fmt.Errorf("reading what machines said about themselves: %w", err)
-		}
-	}
 	return h, nil
 }
 

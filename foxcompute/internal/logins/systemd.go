@@ -1,7 +1,6 @@
 package logins
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -85,19 +84,15 @@ func stopUnit(name string) error {
 
 // limits are how far a claim can go beyond what it requested.
 func limits(o report.Order) []string {
-	cpu := o.CPULimitPercent
-	if cpu == 0 { // from an older hub
-		cpu = o.Threads * 150
-	}
 	return []string{
 		// While the CPU has nothing else to do. When claims compete, each gets a share
 		// by what it requested.
-		fmt.Sprintf("CPUQuota=%d%%", cpu),
+		fmt.Sprintf("CPUQuota=%d%%", o.CPULimitPercent),
 		fmt.Sprintf("CPUWeight=%d", min(o.Threads*10, 10000)),
 		// The hub says how much there is to spare. No MemoryHigh, which makes what goes
 		// beyond it crawl instead of fail, and no swap, which would get around the limit
 		// (and keep systemd busy when the limit is lowered).
-		fmt.Sprintf("MemoryMax=%dM", cmp.Or(o.MemoryLimitMB, o.MemoryMaxMB, o.MemoryMB)),
+		fmt.Sprintf("MemoryMax=%dM", o.MemoryLimitMB),
 		"MemorySwapMax=0",
 	}
 }
@@ -135,7 +130,7 @@ func (s systemd) start(slot int, o report.Order) error {
 		// Behind everything else, along with the slice's weights
 		"Nice=19",
 		"IOSchedulingClass=idle",
-		fmt.Sprintf("OOMScoreAdjust=%d", cmp.Or(o.OOMScoreAdjust, 1000)),
+		fmt.Sprintf("OOMScoreAdjust=%d", o.OOMScoreAdjust),
 		"OOMPolicy=continue", // not the whole claim
 
 		// All of it goes at the end

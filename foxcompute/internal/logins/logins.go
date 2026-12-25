@@ -167,7 +167,7 @@ func (m *Manager) readOrders() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.orders, m.known = orders, true
-	if o.MemoryMB > 0 && o.MemoryMB <= maxMemoryMB { // an older hub doesn't say
+	if o.MemoryMB > 0 && o.MemoryMB <= maxMemoryMB {
 		m.memoryMB = o.MemoryMB
 	}
 }
@@ -196,13 +196,11 @@ func (m *Manager) check(o report.Order) error {
 		return fmt.Errorf("no slot %d", o.Slot)
 	case o.Threads < 1 || o.Threads > maxThreads || o.MemoryMB < 1 || o.MemoryMB > maxMemoryMB:
 		return errors.New("bad limits")
-	case o.MemoryMaxMB != 0 && (o.MemoryMaxMB < o.MemoryMB || o.MemoryMaxMB > 2*o.MemoryMB):
-		return errors.New("bad burst limit")
-	case o.MemoryLimitMB != 0 && (o.MemoryLimitMB < o.MemoryMB || o.MemoryLimitMB > maxMemoryMB):
+	case o.MemoryLimitMB < o.MemoryMB || o.MemoryLimitMB > maxMemoryMB:
 		return errors.New("bad memory limit")
-	case o.CPULimitPercent != 0 && (o.CPULimitPercent < 100*o.Threads || o.CPULimitPercent > 100*maxThreads):
+	case o.CPULimitPercent < 100*o.Threads || o.CPULimitPercent > 100*maxThreads:
 		return errors.New("bad CPU limit")
-	case o.OOMScoreAdjust != 0 && (o.OOMScoreAdjust < 500 || o.OOMScoreAdjust > 1000):
+	case o.OOMScoreAdjust < 500 || o.OOMScoreAdjust > 1000:
 		return errors.New("bad OOM score")
 	case o.Expires.Sub(m.now()) > longest:
 		return errors.New("lasts too long")

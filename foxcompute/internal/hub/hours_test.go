@@ -314,58 +314,34 @@ func TestReserve(t *testing.T) {
 	check("a", 1, 2.5)
 }
 
-func TestAdoptMeta(t *testing.T) {
+func TestMachineSettings(t *testing.T) {
 	e := newEnv(t)
-	// As it was when machines reported their own. icefox was updated before the hub
-	const old = `{"nodes":{
-		"icefox":{"report":{"hostname":"icefox","meta":{"claimable":false,"priority":1,"logins":16}}},
-		"capefox":{"report":{"hostname":"capefox","meta":{"claimable":false,"priority":1,"logins":16}}},
-		"fennec":{"report":{"hostname":"fennec","meta":{"claimable":true,"priority":0.7,"logins":16}}},
-		"edited":{"report":{"hostname":"edited","meta":{"claimable":false,"priority":2,"logins":16}}},
-		"forced":{"report":{"hostname":"forced","meta":{"claimable":false,"priority":1,"logins":16}}}},
-		"settings":{"forced":{"enabled":true},"fennec":{"description":"d"}}}`
-	if err := os.WriteFile(e.cfg.StateFile, []byte(old), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	e.open(e.cfg.StateFile)
-	check := func(name string, enabled bool, priority float64, untrusted bool) {
+	check := func(name string, priority float64, untrusted bool) {
 		t.Helper()
 		e.machine(name, 8, 8, func(r *report.Report) { r.Meta.CanUntrusted = true })
 		for _, n := range e.Overview().Nodes {
-			if n.Name == name && (n.Claimable != enabled || n.Priority != priority || n.Untrusted != untrusted) {
+			if n.Name == name && (!n.Claimable || n.Priority != priority || n.Untrusted != untrusted) {
 				t.Errorf("%s: %v %v %v", name, n.Claimable, n.Priority, n.Untrusted)
 			}
 		}
 	}
-	check("icefox", true, 0.3, false)
-	check("capefox", false, 1, true)
-	check("fennec", true, 0.7, true)
-	check("edited", false, 2, true)
-	check("forced", true, 1, true)
-	if e.settings("fennec").Description != "d" {
-		t.Error("lost the description")
-	}
-
-	// What people set after that stays
-	e.set("capefox", true, Quiet{})
-	for name, p := range map[string]float64{"icefox": 1, "fennec": 3} {
-		if err := e.SetPriority(name, p); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := e.SetUntrusted("icefox", true); err != nil {
+	check("a", 1, true)
+	check("b", 1, true)
+	if err := e.SetPriority("b", 3); err != nil {
 		t.Fatal(err)
 	}
-	e.set("icefox", true, Quiet{}) // leaves the others alone
+	if err := e.SetUntrusted("b", false); err != nil {
+		t.Fatal(err)
+	}
+	e.set("b", true, Quiet{}) // leaves the others alone
 	e.open(e.cfg.StateFile)
-	check("icefox", true, 1, true)
-	check("capefox", true, 1, true)
-	check("fennec", true, 3, true)
-	if c := e.claimOK(Want{Threads: 1, MemoryGB: 1}); c.Node != "fennec" {
+	check("a", 1, true)
+	check("b", 3, false)
+	if c := e.claimOK(Want{Threads: 1, MemoryGB: 1}); c.Node != "b" {
 		t.Errorf("picked %s", c.Node)
 	}
 	for _, bad := range []float64{0, -1, 101, math.NaN()} {
-		if e.SetPriority("fennec", bad) == nil {
+		if e.SetPriority("a", bad) == nil {
 			t.Errorf("took %v", bad)
 		}
 	}
