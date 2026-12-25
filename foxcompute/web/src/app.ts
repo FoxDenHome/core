@@ -115,10 +115,21 @@ function show(id: string, title: string, ...children: Child[]): void {
 	byId(id).replaceChildren(...(children.length > 0 ? [el("h2", "", title), ...children.filter((c) => c !== null)] : []));
 }
 
+// Whether the error on the page is from it refreshing itself, and not from something that was clicked
+let passing = false;
+
 function fail(err: unknown): void {
 	const box = byId("error");
 	box.textContent = err instanceof Error ? err.message : String(err);
 	box.hidden = false;
+	passing = false;
+}
+
+// Goes away once refreshing works again, and leaves alone what a click brought up
+function failRefresh(err: unknown): void {
+	if (!byId("error").hidden && !passing) return;
+	fail(err);
+	passing = true;
 }
 
 function button(label: string, cls: string, act: () => Promise<unknown>, confirmText = ""): HTMLElement {
@@ -133,7 +144,7 @@ function button(label: string, cls: string, act: () => Promise<unknown>, confirm
 			.catch(fail)
 			.finally(() => {
 				b.disabled = false;
-				void refresh();
+				refresh().catch(failRefresh);
 			});
 	});
 	return b;
@@ -489,12 +500,13 @@ async function refresh(): Promise<void> {
 	const s = await call("state");
 	if (!isState(s)) throw new Error("The hub sent something else than its state.");
 	render(s);
+	if (passing) byId("error").hidden = true;
 }
 
 async function loop(): Promise<void> {
-	if (!document.hidden) await refresh().catch(fail);
+	if (!document.hidden) await refresh().catch(failRefresh);
 	setTimeout(() => void loop(), 5000);
 }
 
-startUsage(fail);
+startUsage(failRefresh);
 void loop();

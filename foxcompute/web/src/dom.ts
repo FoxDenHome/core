@@ -22,8 +22,17 @@ export async function call(path: string, body?: object): Promise<unknown> {
 	}).catch(() => {
 		throw new Error("Can't reach the hub. Reload the page if you've been logged out.");
 	});
-	if (!r.ok) throw new Error((await r.text()).trim() || r.statusText);
+	if (!r.ok) throw new Error(await problem(r));
 	return r.json();
+}
+
+// The hub says what is wrong in plain text. Anything else is an error page of the web server before it.
+async function problem(r: Response): Promise<string> {
+	if (r.headers.get("Content-Type")?.startsWith("text/plain") === true) {
+		const text = (await r.text()).trim();
+		if (text !== "") return text;
+	}
+	return r.status >= 502 && r.status <= 504 ? `The hub didn't answer (${r.status}). It may be restarting.` : `The request failed (${r.status}).`;
 }
 
 export function when(t: string): string {
