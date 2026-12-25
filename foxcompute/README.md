@@ -236,6 +236,9 @@ Both are set per machine on the admin page, and kept by the hub:
 Either way, claims that are on the machine already go on until the end they had, but can't
 be renewed while it is closed. End them on the admin page if they have to stop now.
 
+A laptop that runs on battery takes no new claims either, until it is plugged in. It stays in
+the list, with a warning. Claims that are on it already go on, and can be renewed.
+
 ## Usage
 
 The admin page has a chart for every machine: how much CPU, memory or GPU everything on it

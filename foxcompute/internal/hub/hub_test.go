@@ -217,6 +217,44 @@ func TestPick(t *testing.T) {
 	}
 }
 
+// A laptop that isn't plugged in is listed, but says why it takes no claims.
+func TestOnBattery(t *testing.T) {
+	e := newEnv(t)
+	e.machine("laptop", 16, 64, nil)
+	c := e.claimOK(Want{Threads: 4, MemoryGB: 8})
+	look := func() NodeView {
+		t.Helper()
+		nodes := e.Overview().Nodes
+		if len(nodes) != 1 {
+			t.Fatalf("%d machines", len(nodes))
+		}
+		return nodes[0]
+	}
+	if n := look(); n.Warning != "" || n.Free.Threads != 12 {
+		t.Errorf("plugged in: %q, %+v", n.Warning, n.Free)
+	}
+	e.machine("laptop", 16, 64, func(r *report.Report) { r.System.OnBattery = true })
+	if n := look(); n.Warning == "" || n.Closed != "" || n.Free != (Room{}) || len(n.Claims) != 1 {
+		t.Errorf("on battery: %+v", n)
+	}
+	if _, err := e.Renew("t", c.ID, 60); err != nil {
+		t.Errorf("can't be renewed: %v", err)
+	}
+	waits := e.claimOK(Want{Threads: 1, MemoryGB: 1})
+	if waits.State != ClaimQueued {
+		t.Errorf("claimed on battery: %+v", waits)
+	}
+	e.machine("laptop", 16, 64, nil)
+	if n := look(); n.Warning != "" || len(n.Claims) != 2 {
+		t.Errorf("plugged in again: %+v", n)
+	}
+	e.now = e.now.Add(2 * time.Minute)
+	e.machine("other", 16, 64, nil)
+	if n := e.Overview().Nodes[0]; n.Online || n.Warning != "" {
+		t.Errorf("a warning from before it went offline: %+v", n)
+	}
+}
+
 func TestExclusive(t *testing.T) {
 	e := newEnv(t)
 	e.machine("a", 16, 64, nil)

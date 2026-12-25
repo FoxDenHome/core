@@ -42,6 +42,7 @@ interface Machine {
 	description?: string;
 	claimable: boolean;
 	closed?: string;
+	warning?: string;
 	closes_at?: string;
 	quiet_hours?: Quiet;
 	free: Room;
@@ -340,15 +341,16 @@ function machine(m: Machine): HTMLElement {
 	const kind = [mem.type, mem.speed_mts === undefined ? undefined : `${mem.speed_mts}`].filter((x) => x !== undefined).join("-");
 	const status = !m.online
 		? el("span", "warn", `last seen ${m.last_seen}`)
-		: m.system.on_battery === true
-			? el("span", "warn", "on battery")
-			: m.claimable && m.closed !== undefined
-				? el("span", "warn", "quiet hours")
-			: el("span", m.claimable ? "on" : "dim", m.claimable ? `${m.free.threads} threads, ${Math.floor(m.free.memory_gb)} GB free` : m.closed ?? "disabled");
+		: m.claimable && m.closed !== undefined
+			? el("span", "warn", "quiet hours")
+			: m.claimable && m.warning !== undefined
+				? el("span", "warn", "no new claims")
+				: el("span", m.claimable ? "on" : "dim", m.claimable ? `${m.free.threads} threads, ${Math.floor(m.free.memory_gb)} GB free` : m.closed ?? "disabled");
 	const quiet = m.quiet_hours ?? {};
 	const closing = m.closes_at === undefined ? "" : `, next ${when(m.closes_at)}`;
 	return el("div", m.online ? "card" : "card off",
 		el("div", "head", el("h3", "", m.name), el("span", "small", status)),
+		m.warning === undefined ? null : el("p", "small warning", `⚠ ${m.warning}`),
 		m.description === undefined ? null : el("p", "small dim", m.description),
 		el("p", "small", `${c.sockets > 1 ? `${c.sockets}× ` : ""}${c.model}, ${c.cores} cores, ${c.threads} threads`,
 			c.generation === undefined ? null : ` · ${c.generation}, ${c.year ?? ""}`),

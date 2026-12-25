@@ -18,6 +18,7 @@ type NodeView struct {
 	SSH         string    `json:"ssh,omitempty" jsonschema:"its address; how to log in is in the answer to a claim"`
 	Claimable   bool      `json:"claimable" jsonschema:"false: disabled, takes no new claims"`
 	Closed      string    `json:"closed,omitempty" jsonschema:"why it takes no new claims now; those on it go on until they end"`
+	Warning     string    `json:"warning,omitempty" jsonschema:"what else keeps it from taking new claims, such as running on battery; those on it can be renewed"`
 	ClosesAt    time.Time `json:"closes_at,omitzero" jsonschema:"when quiet hours start; claims have to fit in before, and can't be renewed beyond"`
 	Quiet       Quiet     `json:"quiet_hours,omitzero"`
 	Free        Room      `json:"free" jsonschema:"what a claim can still request; the limits of claims don't count"`
@@ -60,7 +61,10 @@ func (h *Hub) Overview() Overview {
 			CPU: r.CPU, Memory: r.Memory, GPUs: r.GPUs, Disks: r.Disks, System: r.System, Load: r.Load, Top: r.Top,
 			Rental: n.Rental,
 		}
-		if v.Online && v.Closed == "" {
+		if v.Online && r.System.OnBattery {
+			v.Warning = "on battery, so it takes no new claims"
+		}
+		if v.Online && v.Closed == "" && v.Warning == "" {
 			v.Free = h.room(n)
 		}
 		for _, c := range h.claimsOn(name) {
