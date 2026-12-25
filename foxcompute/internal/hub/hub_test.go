@@ -405,6 +405,74 @@ func TestInstallScript(t *testing.T) {
 	}
 }
 
+// A machine's own token is good for that machine, and for nothing else.
+func TestMachineToken(t *testing.T) {
+	e := newEnv(t)
+	for _, bad := range []string{"", "-a", "a b", "a;b", strings.Repeat("a", 65)} {
+		if _, err := e.CreateMachineToken(bad, "me"); err == nil {
+			t.Errorf("made one for %q", bad)
+		}
+	}
+	secret, err := e.CreateMachineToken(" box ", "me")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.CreateMachineToken("box", "me"); err == nil {
+		t.Error("made a second one")
+	}
+	if _, ok := e.CheckToken(secret); ok {
+		t.Error("agents can use it")
+	}
+	if _, err := e.RequestServer(context.Background(), "t", "agent", "test", "box", "cloud/big/here", 1); err == nil {
+		t.Error("a server can get the name")
+	}
+	e.request(1)
+	if _, err := e.CreateMachineToken("builder", "me"); err == nil {
+		t.Error("made one for a server that was asked for")
+	}
+
+	e.machine("other", 4, 8, nil)
+	srv := httptest.NewServer(e.MachineHandler(t.TempDir()))
+	defer srv.Close()
+	do := func(method, path, body string) int {
+		t.Helper()
+		req, _ := http.NewRequest(method, srv.URL+path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+secret)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		return resp.StatusCode
+	}
+	check := func(what string, got, want int) {
+		t.Helper()
+		if got != want {
+			t.Errorf("%s: %d, not %d", what, got, want)
+		}
+	}
+	// What install.sh goes by
+	check("orders before it reported", do("GET", "/agent/orders?node=box", ""), http.StatusConflict)
+	check("orders of another", do("GET", "/agent/orders?node=other", ""), http.StatusForbidden)
+	check("report as another", do("POST", "/agent/report", `{"hostname":"other"}`), http.StatusForbidden)
+	check("report", do("POST", "/agent/report", `{"hostname":"box"}`), http.StatusNoContent)
+	check("orders", do("GET", "/agent/orders?node=box", ""), http.StatusOK)
+
+	e.open(e.cfg.StateFile)
+	if err := e.Report(secret, report.Report{Hostname: "box"}); err != nil {
+		t.Error("after a restart:", err)
+	}
+	if err := e.DeleteMachineToken("box"); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Report(secret, report.Report{Hostname: "box"}); !errors.Is(err, errAuth) {
+		t.Error("after it was revoked:", err)
+	}
+	if _, err := e.Orders(context.Background(), secret, "box", ""); !errors.Is(err, errAuth) {
+		t.Error("orders after it was revoked:", err)
+	}
+}
+
 func TestInstallAgain(t *testing.T) {
 	const unit = "ExecStart=/usr/local/bin/foxcompute-agent -hub https://hub.example -token-file x\n"
 	const meta = "{\n  \"description\": \"Mine, \\\"ssh\\\": no\",\n  \"ssh\": \"box.example\",\n  \"tags\": [],\n  \"claimable\": false,\n" +

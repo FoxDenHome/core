@@ -133,10 +133,11 @@ func (h *Hub) login(c *Claim) report.Login {
 // Orders are the logins a machine has to have. It returns once
 // they aren't those with the hash any more, or ctx is done.
 func (h *Hub) Orders(ctx context.Context, secret, node, hash string) (report.Orders, error) {
-	ours := h.cfg.AgentToken != "" && hashOf(secret) == hashOf(h.cfg.AgentToken)
 	return wait(ctx, h, func() (report.Orders, bool, error) {
 		rented := ""
-		if !ours {
+		if ours, err := h.checkOurs(secret, node); err != nil {
+			return report.Orders{}, true, err
+		} else if !ours {
 			// A rented server's token only gets its own, whatever it says it is
 			r := h.rentalOf(secret)
 			if r == nil {

@@ -41,6 +41,8 @@ func (h *Hub) MachineHandler(agentDir string) http.Handler {
 		switch err := h.Report(secret, rep); {
 		case errors.Is(err, errAuth):
 			http.Error(w, err.Error(), http.StatusUnauthorized)
+		case errors.Is(err, errOtherMachine):
+			http.Error(w, err.Error(), http.StatusForbidden)
 		case err != nil:
 			http.Error(w, err.Error(), http.StatusConflict)
 		default:
@@ -55,6 +57,10 @@ func (h *Hub) MachineHandler(agentDir string) http.Handler {
 		o, err := h.Orders(ctx, secret, r.URL.Query().Get("node"), r.URL.Query().Get("hash"))
 		if errors.Is(err, errAuth) {
 			http.Error(w, err.Error(), http.StatusUnauthorized)
+			return
+		}
+		if errors.Is(err, errOtherMachine) {
+			http.Error(w, err.Error(), http.StatusForbidden)
 			return
 		}
 		reply(w, o, err)
@@ -84,6 +90,7 @@ type adminState struct {
 	URL      string   `json:"url"`
 	Overview          // nodes, queue, notes, active servers
 	Tokens   []Token  `json:"tokens"`
+	Machines []Token  `json:"machine_tokens"`
 	History  []Rental `json:"history"`
 	Orphans  []Orphan `json:"orphans"`
 	Limits   Limits   `json:"limits"`
@@ -93,7 +100,7 @@ type adminState struct {
 func (h *Hub) adminState(user string) adminState {
 	s := adminState{
 		User: user, URL: h.cfg.PublicURL, Overview: h.Overview(), Limits: h.cfg.Limits,
-		Tokens: []Token{}, History: []Rental{}, Orphans: []Orphan{}, CanRent: []string{},
+		History: []Rental{}, Orphans: []Orphan{}, CanRent: []string{},
 	}
 	for _, p := range h.cfg.Market.Providers {
 		if p.CanRent() {
@@ -102,12 +109,17 @@ func (h *Hub) adminState(user string) adminState {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	for _, t := range h.st.Tokens {
-		c := *t
-		c.Hash = ""
-		s.Tokens = append(s.Tokens, c)
+	list := func(tokens map[string]*Token) []Token {
+		out := []Token{}
+		for _, t := range tokens {
+			c := *t
+			c.Hash = ""
+			out = append(out, c)
+		}
+		slices.SortFunc(out, func(a, b Token) int { return strings.Compare(a.Name, b.Name) })
+		return out
 	}
-	slices.SortFunc(s.Tokens, func(a, b Token) int { return strings.Compare(a.Name, b.Name) })
+	s.Tokens, s.Machines = list(h.st.Tokens), list(h.st.MachineTokens)
 	for _, r := range slices.Backward(h.st.Rentals) {
 		if !r.active() && r.State != RentalPending && len(s.History) < 20 {
 			s.History = append(s.History, *r)
@@ -188,6 +200,13 @@ func (h *Hub) AdminHandler() http.Handler {
 	})
 	post("tokens/delete", func(_ *http.Request, _ string, d decision) (any, error) {
 		return done, h.DeleteToken(d.Name)
+	})
+	post("machine-tokens", func(r *http.Request, _ string, d decision) (any, error) {
+		secret, err := h.CreateMachineToken(d.Name, user(r))
+		return map[string]string{"token": secret}, err
+	})
+	post("machine-tokens/delete", func(_ *http.Request, _ string, d decision) (any, error) {
+		return done, h.DeleteMachineToken(d.Name)
 	})
 
 	// Refuses what other sites make a logged-in browser send

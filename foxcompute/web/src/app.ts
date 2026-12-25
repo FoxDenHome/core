@@ -84,6 +84,12 @@ interface Rental {
 	extend_hours?: number;
 	extend_reason?: string;
 }
+interface Token {
+	name: string;
+	created_by: string;
+	created: string;
+	last_used?: string;
+}
 interface State {
 	user: string;
 	url: string;
@@ -92,7 +98,8 @@ interface State {
 	notes: { id: string; token: string; agent: string; text: string; created: string }[];
 	servers: Rental[];
 	history: Rental[];
-	tokens: { name: string; created_by: string; created: string; last_used?: string }[];
+	tokens: Token[];
+	machine_tokens: Token[];
 	orphans: { provider: string; server_id: string; request: string; ipv4: string }[];
 	can_rent: string[];
 }
@@ -361,33 +368,73 @@ function servers(s: State): void {
 	show("servers", "Rented servers", cards.length > 0 ? el("div", "grid", ...cards) : el("p", "dim", none));
 }
 
-// The token that was just made, which is shown only this once
-let fresh: { name: string; token: string } | null = null;
+interface TokenList {
+	section: string;
+	title: string;
+	about: string;
+	path: string; // of the API
+	label: string;
+	placeholder: string;
+	action: string;
+	// How to use a new one
+	usage: (s: State, name: string, token: string) => Child[];
+	// The token that was just made, which is shown only this once
+	fresh: { name: string; token: string } | null;
+}
 
-function tokens(s: State): void {
-	if (byId("tokens").contains(document.activeElement) && document.activeElement instanceof HTMLInputElement) return;
+const machineTokens: TokenList = {
+	section: "machine-tokens",
+	title: "Adding a machine",
+	about: "For Linux with systemd that isn't NixOS. Each token only lets the machine of that name (uname -n) report and take claims.",
+	path: "machine-tokens",
+	label: "Host name of the new machine",
+	placeholder: "Host name",
+	action: "Add a machine",
+	usage: (s, name, token) => [
+		el("p", "", `Run this on ${name}. It asks before it changes anything. The token isn't shown again.`),
+		el("pre", "", `curl -fsSL ${s.url}/agent/install.sh | FOXCOMPUTE_TOKEN=${token} sudo --preserve-env=FOXCOMPUTE_TOKEN bash`),
+	],
+	fresh: null,
+};
+
+const agentTokens: TokenList = {
+	section: "tokens",
+	title: "Agents' tokens",
+	about: "They let agents look, claim, and ask for servers. They can't approve anything.",
+	path: "tokens",
+	label: "Name of the new token",
+	placeholder: "Name, such as fennec",
+	action: "Make a token",
+	usage: (s, name, token) => [
+		el("p", "", `Run this where ${name} is for. The token isn't shown again.`),
+		el("pre", "", `claude mcp add --scope user --transport http foxcompute ${s.url}/mcp --header "Authorization: Bearer ${token}"`),
+		el("p", "", "Or put the token itself into ~/.config/foxcompute/token there, for claim.py."),
+	],
+	fresh: null,
+};
+
+function tokens(s: State, list: TokenList, all: Token[]): void {
+	if (byId(list.section).contains(document.activeElement) && document.activeElement instanceof HTMLInputElement) return;
 	const name = document.createElement("input");
-	name.placeholder = "Name, such as fennec";
-	name.setAttribute("aria-label", "Name of the new token");
+	name.placeholder = list.placeholder;
+	name.setAttribute("aria-label", list.label);
 	name.maxLength = 64;
-	show("tokens", "Agents' tokens",
-		el("p", "dim small", "They let agents look, claim, and ask for servers. They can't approve anything."),
-		fresh === null ? null : el("div", "card ask",
-			el("p", "", `Run this where ${fresh.name} is for. The token isn't shown again.`),
-			el("pre", "", `claude mcp add --scope user --transport http foxcompute ${s.url}/mcp --header "Authorization: Bearer ${fresh.token}"`),
-			el("p", "", "Or put the token itself into ~/.config/foxcompute/token there, for claim.py."),
+	show(list.section, list.title,
+		el("p", "dim small", list.about),
+		list.fresh === null ? null : el("div", "card ask",
+			...list.usage(s, list.fresh.name, list.fresh.token),
 			button("Done", "", () => {
-				fresh = null;
+				list.fresh = null;
 				return Promise.resolve();
 			})),
-		el("ul", "", ...s.tokens.map((t) =>
+		el("ul", "", ...all.map((t) =>
 			el("li", "head",
 				el("span", "", el("strong", "", t.name), el("span", "dim small", ` by ${t.created_by}, ${when(t.created)}; ${t.last_used === undefined ? "never used" : `last used ${when(t.last_used)}`}`)),
-				button("Revoke", "small", () => call("tokens/delete", { name: t.name }), `Revoke ${t.name}?`)))),
-		el("div", "row", name, button("Make a token", "", async () => {
+				button("Revoke", "small", () => call(`${list.path}/delete`, { name: t.name }), `Revoke the token of ${t.name}?`)))),
+		el("div", "row", name, button(list.action, "", async () => {
 			const wanted = name.value.trim();
-			const r = await call("tokens", { name: wanted });
-			if (typeof r === "object" && r !== null && "token" in r && typeof r.token === "string") fresh = { name: wanted, token: r.token };
+			const r = await call(list.path, { name: wanted });
+			if (typeof r === "object" && r !== null && "token" in r && typeof r.token === "string") list.fresh = { name: wanted, token: r.token };
 		})));
 }
 
@@ -400,7 +447,8 @@ function render(s: State): void {
 	show("notes", "Notes", ...(s.notes.length > 0 ? [el("ul", "", ...s.notes.map((n) =>
 		el("li", "", el("div", "head", el("strong", "", n.agent), button("Delete", "small", () => call(`notes/${n.id}/delete`, {}))),
 			el("div", "", n.text), el("div", "dim small", `${n.token}, ${when(n.created)}`))))] : []));
-	tokens(s);
+	tokens(s, machineTokens, s.machine_tokens);
+	tokens(s, agentTokens, s.tokens);
 	show("history", "Earlier requests", ...(s.history.length > 0 ? [el("ul", "", ...s.history.map((r) =>
 		el("li", "", el("strong", "", r.name), ` ${r.state}${r.message === undefined ? "" : `: ${r.message}`}`,
 			el("div", "dim small", `${describe(r.offer)} · ${r.agent} · ${when(r.created)}${r.decided_by === undefined ? "" : ` · decided by ${r.decided_by}`}`))))] : []));

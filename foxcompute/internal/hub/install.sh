@@ -7,6 +7,8 @@
 # Run again, it updates everything, and asks nothing: the answers from before still count.
 #   curl -fsSL HUB/agent/install.sh | sudo bash -s -- --reconfigure    (asks again)
 #   curl -fsSL HUB/agent/install.sh | sudo bash -s -- --uninstall
+# With a token for this machine from the hub's admin page, it doesn't ask for one:
+#   curl -fsSL HUB/agent/install.sh | FOXCOMPUTE_TOKEN=... sudo --preserve-env=FOXCOMPUTE_TOKEN bash
 # Without questions, for scripts that run at the first boot; agents may work there. The
 # token is in $FOXCOMPUTE_TOKEN, or already in /etc/foxcompute/token:
 #   curl -fsSL HUB/agent/install.sh | FOXCOMPUTE_TOKEN=... bash -s -- --unattended [ADDRESS]
@@ -359,7 +361,7 @@ This installs the foxcompute agent on this machine and binds it to a hub:
 - A service starts at every boot and reports the machine's hardware, load, disks
   and busiest services to the hub every 15 seconds.
 - The people and the AI agents that use the hub see all of that.
-- The token of FoxDen's machines is stored here, readable by root.
+- The token it reports with is stored here, readable by root.
 
 If you allow it in the next step, AI agents run their work on this machine, too.
 Each gets a user that isn't root, for as long as it needs it. For that, this
@@ -377,9 +379,12 @@ TEXT
 		fi
 		ask ssh "Host name or address agents reach it at [$default]: "
 		ssh=${ssh:-$default}
-		IFS= read -r -s -p "Agent token (sops -d nix/secrets/foxcompute-agent.yaml): " token <&3 2>&3 ||
-			die "no answer; nothing was changed"
-		echo
+		token=${FOXCOMPUTE_TOKEN-}
+		if [ -z "$token" ]; then
+			IFS= read -r -s -p "Token for $name (from the hub's admin page): " token <&3 2>&3 ||
+				die "no answer; nothing was changed"
+			echo
+		fi
 	fi
 	# It goes into JSON, and into the commands agents run
 	[[ $ssh =~ ^[A-Za-z0-9][A-Za-z0-9.:-]*$ ]] || die "that is not a host name or address (without a user): $ssh"
@@ -411,6 +416,7 @@ TEXT
 		fi
 		;;
 	401) die "the hub doesn't take that token; nothing was changed$($update && echo " (--reconfigure asks for a new one)")" ;;
+	403) die "that token is for another machine, not for $name; nothing was changed" ;;
 	*) die "the hub answered $status; nothing was changed" ;;
 	esac
 

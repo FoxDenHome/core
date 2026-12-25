@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -130,7 +131,8 @@ func (r *Rental) active() bool {
 	return r.State == RentalCreating || r.State == RentalRunning || r.State == RentalDeleting
 }
 
-// Token lets agents use the MCP server. It can't approve anything.
+// Token lets agents use the MCP server, or the machine it is named after report.
+// It can't approve anything.
 type Token struct {
 	Name      string    `json:"name"`
 	Hash      string    `json:"hash"`
@@ -145,6 +147,8 @@ type state struct {
 	Notes   []*Note           `json:"notes"`
 	Rentals []*Rental         `json:"rentals"`
 	Tokens  map[string]*Token `json:"tokens"`
+	// What single machines of our own report with, by host name
+	MachineTokens map[string]*Token `json:"machine_tokens"`
 	// Hashes of the tokens rented servers report with, by rental
 	NodeTokens map[string]string `json:"node_tokens"`
 	// By machine
@@ -169,7 +173,7 @@ type Nix struct {
 type Config struct {
 	StateFile  string
 	PublicURL  string
-	AgentToken string // of our own machines
+	AgentToken string // of all our own machines that have none for themselves
 	Limits     Limits
 	Nix        Nix
 	Market     *market.Market
@@ -212,6 +216,9 @@ func New(cfg Config) (*Hub, error) {
 	}
 	if h.st.Tokens == nil {
 		h.st.Tokens = map[string]*Token{}
+	}
+	if h.st.MachineTokens == nil {
+		h.st.MachineTokens = map[string]*Token{}
 	}
 	if h.st.NodeTokens == nil {
 		h.st.NodeTokens = map[string]string{}
@@ -301,6 +308,59 @@ func (h *Hub) DeleteToken(name string) error {
 	return h.save()
 }
 
+var hostName = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.-]{0,62}[A-Za-z0-9])?$`)
+
+// CreateMachineToken returns the secret, which isn't kept. It only lets the machine of
+// that name report. That may be one that reports already, with the token our machines share.
+func (h *Hub) CreateMachineToken(name, by string) (string, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	name = strings.TrimSpace(name)
+	if !hostName.MatchString(name) {
+		return "", errors.New("that is not a host name")
+	}
+	if h.st.MachineTokens[name] != nil {
+		return "", errors.New("that machine already has a token; revoke it first")
+	}
+	if slices.ContainsFunc(h.st.Rentals, func(r *Rental) bool {
+		return r.Name == name && (r.active() || r.State == RentalPending)
+	}) {
+		return "", errors.New("a rented server or a request for one has that name")
+	}
+	secret, hash := newSecret()
+	h.st.MachineTokens[name] = &Token{Name: name, Hash: hash, CreatedBy: by, Created: h.cfg.Now().UTC()}
+	return secret, h.save()
+}
+
+func (h *Hub) DeleteMachineToken(name string) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.st.MachineTokens[name] == nil {
+		return errors.New("no such token")
+	}
+	delete(h.st.MachineTokens, name)
+	return h.save()
+}
+
+// checkOurs tells whether a token is one of our own machines', and lets the machine
+// of that name report. h.mu is held.
+func (h *Hub) checkOurs(secret, node string) (bool, error) {
+	hash := hashOf(secret)
+	if h.cfg.AgentToken != "" && hash == hashOf(h.cfg.AgentToken) {
+		return true, nil
+	}
+	for name, t := range h.st.MachineTokens {
+		if t.Hash == hash {
+			if name != node {
+				return true, errOtherMachine
+			}
+			t.LastUsed = h.cfg.Now().UTC()
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // CheckToken returns the name of an agents' token.
 func (h *Hub) CheckToken(secret string) (string, bool) {
 	hash := hashOf(secret)
@@ -315,17 +375,21 @@ func (h *Hub) CheckToken(secret string) (string, bool) {
 	return "", false
 }
 
-var errAuth = errors.New("invalid token")
+var (
+	errAuth         = errors.New("invalid token")
+	errOtherMachine = errors.New("the token is for a machine of another name")
+)
 
 // Report takes in a machine's report. Rented servers have a token of their own,
-// which only lets them report as themselves.
+// which only lets them report as themselves. So do our machines that were given one.
 func (h *Hub) Report(secret string, r report.Report) error {
-	hash := hashOf(secret)
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	now := h.cfg.Now().UTC()
 	n := &Node{Report: r, Seen: now}
-	if h.cfg.AgentToken == "" || hash != hashOf(h.cfg.AgentToken) {
+	if ours, err := h.checkOurs(secret, r.Hostname); err != nil {
+		return err
+	} else if !ours {
 		rental := h.rentalOf(secret)
 		if rental == nil {
 			return errAuth
