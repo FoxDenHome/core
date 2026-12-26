@@ -178,6 +178,7 @@ func TestClaimsExpire(t *testing.T) {
 	e.machine("a", 8, 8, nil)
 	c := e.claimOK(Want{Threads: 8, MemoryGB: 4})
 	e.now = e.now.Add(59 * time.Minute)
+	e.machine("a", 8, 8, nil) // still online
 	if _, err := e.Renew("t", c.ID, 0); err != nil {
 		t.Fatal(err)
 	}
@@ -313,8 +314,11 @@ func TestOnBattery(t *testing.T) {
 	if n := look(); n.Warning == "" || n.Closed != "" || n.Free != (Room{}) || len(n.Claims) != 1 {
 		t.Errorf("on battery: %+v", n)
 	}
-	if _, err := e.Renew("t", c.ID, 60); err != nil {
-		t.Errorf("can't be renewed: %v", err)
+	if _, err := e.Renew("t", c.ID, 300); err == nil || !strings.Contains(err.Error(), "on battery") || !e.claimNow(c.ID).Expires.Equal(c.Expires) {
+		t.Errorf("renewed on battery: %v", err)
+	}
+	if now := e.claimNow(c.ID); now.State != ClaimActive {
+		t.Errorf("doesn't go on: %+v", now)
 	}
 	waits := e.claimOK(Want{Threads: 1, MemoryGB: 1})
 	if waits.State != ClaimQueued {
@@ -324,10 +328,16 @@ func TestOnBattery(t *testing.T) {
 	if n := look(); n.Warning != "" || len(n.Claims) != 2 {
 		t.Errorf("plugged in again: %+v", n)
 	}
+	if _, err := e.Renew("t", c.ID, 60); err != nil {
+		t.Errorf("can't be renewed: %v", err)
+	}
 	e.now = e.now.Add(2 * time.Minute)
 	e.machine("other", 16, 64, nil)
 	if n := e.Overview().Nodes[0]; n.Online || n.Warning != "" {
 		t.Errorf("a warning from before it went offline: %+v", n)
+	}
+	if _, err := e.Renew("t", c.ID, 60); err == nil || !strings.Contains(err.Error(), "offline") {
+		t.Errorf("renewed offline: %v", err)
 	}
 }
 

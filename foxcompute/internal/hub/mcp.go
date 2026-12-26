@@ -36,7 +36,7 @@ Claims:
    For code you don't trust, claim with untrusted: true. That login has the internet, but not the LAN, the machine's localhost, or its Nix daemon: nix works with a store in the home there. It isn't a VM: the kernel is the machine's.
    For programs or containers of another architecture, ask for runs_arch: cpu.emulated_archs in list_compute are those a machine can emulate (podman run --arch arm64 works as it is). That is several times slower than a machine that is one (arch).
    You are not root, on rented servers neither. All machines have Nix for tools that are missing: nix shell nixpkgs#cmake -c ...
-4. renew_claim if it takes longer, release_claim when done. A machine that is "closed" is disabled or in quiet hours, as someone may sleep next to it: it takes no new claims, so leave it alone unless you have one there already. That one goes on until it ends, but can't be renewed. Release only claims you made, by the ID you got: other agents may share your token.
+4. renew_claim if it takes longer, release_claim when done. A machine that is "closed" is disabled or in quiet hours, as someone may sleep next to it: it takes no new claims, so leave it alone unless you have one there already. That one goes on until it ends, but can't be renewed. The same goes for one with a "warning", such as a laptop on battery, and one that is offline. Release only claims you made, by the ID you got: other agents may share your token.
 
 If our own machines won't do, search_offers and request_server ask a person to approve renting one, by the hour. Our own machines are free, so prefer them. End rented servers with end_server when you're done: they cost money until then, and their disks go with them.
 
@@ -225,7 +225,7 @@ func (h *Hub) operations() []operation {
 				}
 				return h.granted(c), nil
 			}),
-		op("renew_claim", "POST /v1/claims/{claim_id}/renew", "Keep an active claim, or what you announced, for longer. A claim not on a machine that is closed, nor into its quiet hours.", write,
+		op("renew_claim", "POST /v1/claims/{claim_id}/renew", "Keep an active claim, or what you announced, for longer. A claim not on a machine that is closed, offline, on battery or low on it, nor into its quiet hours.", write,
 			func(_ context.Context, token string, in renewIn) (Granted, error) {
 				c, err := h.Renew(token, in.ClaimID, in.Minutes)
 				if err != nil {

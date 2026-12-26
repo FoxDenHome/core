@@ -134,20 +134,26 @@ func unpowered(s report.System) string {
 	return ""
 }
 
-// blocked says why a machine that suits can't take the claim now, "" if it can.
-func (h *Hub) blocked(n *Node, w Want, minutes int) string {
-	r := n.Report
+// unavailable says why a machine takes no work now, "" if it does. What is on it already may
+// only finish, in the time it has.
+func (h *Hub) unavailable(n *Node) string {
 	if why := h.closed(n); why != "" {
 		return why
-	}
-	if at := h.closesAt(r.Hostname); !at.IsZero() && h.cfg.Now().Add(time.Duration(minutes)*time.Minute).After(at) {
-		return "quiet hours start at " + at.Format(time.RFC3339) + ", before the claim would end"
 	}
 	if !h.online(n) {
 		return "offline"
 	}
-	if why := unpowered(r.System); why != "" {
+	return unpowered(n.Report.System)
+}
+
+// blocked says why a machine that suits can't take the claim now, "" if it can.
+func (h *Hub) blocked(n *Node, w Want, minutes int) string {
+	r := n.Report
+	if why := h.unavailable(n); why != "" {
 		return why
+	}
+	if at := h.closesAt(r.Hostname); !at.IsZero() && h.cfg.Now().Add(time.Duration(minutes)*time.Minute).After(at) {
+		return "quiet hours start at " + at.Format(time.RFC3339) + ", before the claim would end"
 	}
 	on := h.claimsOn(r.Hostname)
 	if h.freeSlot(n) == 0 {
@@ -373,7 +379,8 @@ func (h *Hub) claim(token, id string) (*Claim, error) {
 	return nil, notFound(fmt.Sprintf("no claim %q of yours", id))
 }
 
-// Renew makes an active claim last this long from now on, but not into quiet hours.
+// Renew makes an active claim last this long from now on, but not into quiet hours, and not on a
+// machine that is unavailable.
 func (h *Hub) Renew(token, id string, minutes int) (Claim, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -391,8 +398,8 @@ func (h *Hub) Renew(token, id string, minutes int) (Claim, error) {
 	minutes = min(minutes, int(maxClaim.Minutes()))
 	// What is only announced goes on whatever the hub says
 	if n := h.st.Nodes[c.Node]; n != nil && !c.Local {
-		if why := h.closed(n); why != "" {
-			return *c, fmt.Errorf("%s is closed (%s), so the claim can't be renewed; it still lasts until %s", c.Node, why, c.Expires.Format(time.RFC3339))
+		if why := h.unavailable(n); why != "" {
+			return *c, fmt.Errorf("%s is unavailable (%s), so the claim can't be renewed; it still lasts until %s", c.Node, why, c.Expires.Format(time.RFC3339))
 		}
 	}
 	expires := h.cfg.Now().UTC().Add(time.Duration(minutes) * time.Minute)

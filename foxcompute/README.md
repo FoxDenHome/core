@@ -275,10 +275,12 @@ Either way, claims that are on the machine already go on until the end they had,
 be renewed while it is closed. End them on the admin page if they have to stop now.
 
 A laptop that runs on battery takes no new claims either, until it is plugged in, and neither
-does one whose battery is below 30%, even while it is plugged in. It stays in
-the list, with a warning. Claims that are on it already go on, and can be renewed. On Linux, a
-battery that says it is discharging doesn't count while the charger is online, as Framework
-laptops say that at times when they are full.
+does one whose battery is below 30%, even while it is plugged in. It stays in the list, with a
+warning. On Linux, a battery that says it is discharging doesn't count while the charger is
+online, as Framework laptops say that at times when they are full.
+
+Whatever the reason a machine is unavailable for, being offline included, claims that are on it
+already go on until the end they had, but can't be renewed until it is available again.
 
 ## Usage
 
