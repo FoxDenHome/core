@@ -70,6 +70,14 @@ let
             "test_search_added_in_last_month_timezone_behind"
           ];
         });
+        # leancrypto is built with -flto, so linking each of the static gnutls's tools optimizes
+        # all of it again, with 7-9 GB of memory each at the same time. The static gnutls isn't on
+        # cache.nixos.org, and only the static QEMU (preferStaticEmulators) needs it.
+        gnutls =
+          if prev.stdenv.hostPlatform.isStatic then
+            prev.gnutls.override { withLeancrypto = false; }
+          else
+            prev.gnutls;
         # nixpkgs now checks that pname is the name in the Python metadata, which is
         # "deluge", not "deluge-gtk" (https://github.com/NixOS/nixpkgs/pull/607276)
         deluge = prev.deluge.overridePythonAttrs { pname = "deluge"; };
@@ -166,7 +174,20 @@ let
     in
     import processedFlake pkgsConfig;
 
-  pkgs = mkPkgs nixpkgs [ ];
+  pkgs = mkPkgs nixpkgs [
+    # opencv: fix cuda build (merged, not in nixos-unstable yet)
+    # https://github.com/NixOS/nixpkgs/pull/607053
+    {
+      url = "https://github.com/NixOS/nixpkgs/commit/0e302ec8f3f57a2fe0aeaebab0293650490f1c69.patch?full_index=1";
+      hash = "sha256-iaSy56L3O7U0L6vnT5sZGJCY6657WiD1p3iCbPPhGAo=";
+    }
+    # platformio: its marshmallow 3 doesn't build with flit-core 4, and it works with 4
+    # https://github.com/NixOS/nixpkgs/pull/607168
+    {
+      url = "https://github.com/NixOS/nixpkgs/commit/085a0d222003cf0adb420f7db7cdb42c356f5910.patch?full_index=1";
+      hash = "sha256-AwjZiEqO5gooMAzGCL/tVRQQbrH9f58PUKntG4i9bc8=";
+    }
+  ];
 
   localPackages = lib.attrsets.genAttrs (lib.attrNames (builtins.readDir ../../packages)) (
     name: import ../../packages/${name}/package.nix (inputs // { inherit pkgs; })
