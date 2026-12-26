@@ -180,6 +180,9 @@ in
           bindsTo = [ "deluge-pre.service" ];
           after = [ "deluge-pre.service" ];
 
+          # The NixOS module's preStart runs cp and ln from PATH, which confinement doesn't look at
+          confinement.packages = [ pkgs.coreutils ];
+
           serviceConfig = {
             BindPaths = [
               config.services.deluge.dataDir
