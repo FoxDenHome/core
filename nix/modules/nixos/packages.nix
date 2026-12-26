@@ -81,6 +81,8 @@ let
         # nixpkgs now checks that pname is the name in the Python metadata, which is
         # "deluge", not "deluge-gtk" (https://github.com/NixOS/nixpkgs/pull/607276)
         deluge = prev.deluge.overridePythonAttrs { pname = "deluge"; };
+        # The same: nixpkgs renames the application (for binwalk) away from its metadata's name
+        uefi-firmware-parser = prev.uefi-firmware-parser.overrideAttrs { pname = "uefi-firmware"; };
         # Qt 6.12's QList::append has more overloads, so `{ ..., {} }` (the {} could
         # be a QString or a QList) no longer picks one. Name the type instead.
         openterface-qt = prev.openterface-qt.overrideAttrs (old: {
@@ -98,6 +100,8 @@ let
                 "test_run_njd_from_mecab_invalid_input_should_not_break_next_call"
               ];
             });
+            # Doesn't build with flit-core 4 (https://github.com/NixOS/nixpkgs/pull/607160)
+            hid-parser = pyPrev.hid-parser.override { flit-core = pyFinal.flit-core_3; };
             # Its aresponses pulls in pytest-asyncio 0.26, which doesn't work with pytest 9.2
             tesla-wall-connector = pyPrev.tesla-wall-connector.override {
               pytestCheckHook = pyFinal.pytest9_1CheckHook;

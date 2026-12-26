@@ -55,7 +55,9 @@ let
   });
 in
 python3Packages.buildPythonApplication {
-  inherit pname version src;
+  # nixpkgs checks that it's the name in pyproject.toml
+  pname = "vacuula-server";
+  inherit version src;
   pyproject = true;
   sourceRoot = "${src.name}/server";
 

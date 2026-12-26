@@ -66,6 +66,8 @@ pkgs.stdenv.mkDerivation (finalAttrs: {
     # New in 1.5 (bundled libssh-gcrypt)
     libgcrypt
     libgpg-error
+    # The bundled libsrt-gnutls wants libnettle.so.8; gnutls brings nettle 4 now
+    nettle_3
   ];
 
   dontBuild = true;
