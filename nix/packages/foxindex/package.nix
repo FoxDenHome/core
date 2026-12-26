@@ -107,6 +107,7 @@ let
     __darwinAllowLocalNetworking = true;
     FOXINDEX_TEST_NGINX = "${nginx}/bin/nginx";
     installPhase = "touch $out";
+    foxdenKeepTests = true; # Hosts skip tests otherwise (modules/nixos/skip-tests.nix)
   };
   testFlags = [
     "-p"

@@ -166,6 +166,7 @@ Typical service pattern (see `systems/x86_64-linux/islandfox/rmfakecloud.nix` + 
 ## Gotchas (from README)
 
 - ZFS datasets must use `mountpoint=legacy`.
+- Hosts don't run packages' tests when they build (`nix/modules/nixos/skip-tests.nix`, a Nix `pre-build-hook`), so a `nix build` on one doesn't either, whatever `doCheck` says; CI's Nix daemon does. A derivation that is only there to run tests needs `foxdenKeepTests = true`. Don't turn tests off with a `doCheck = false` overlay: it changes the hashes, so nothing comes from the binary cache.
 - Our own Python is fully typed: every function annotated, and clean under `mypy --strict` (`mypy.ini`, run by `./lint.sh python`). `Any` only where the data really is untyped (parsed JSON), narrowed from there; prefer TypedDict, dataclasses and Protocols; no `# type: ignore`, and a `cast` only with a comment saying why. A library without types or stubs goes into `mypy.ini`'s `ignore_missing_imports` list, and our side of it is still annotated.
 - Our own JavaScript is always strict TypeScript (`strict` plus the flags of `nix/files/typescript/tsconfig.base.json` in every tsconfig; no `any`, `@ts-ignore`, non-null assertions or unchecked casts of untrusted data): browser pages, inline `<script>`s in firmware pages, Plasma and Emscripten scripts, ESLint configs. Never commit a `.js`: tsc type-checks and esbuild (or tsc) builds the JS at build time, into a gitignored path. Vendored upstream code is exempt.
 - Never use `/var/run`; always use `/run`.

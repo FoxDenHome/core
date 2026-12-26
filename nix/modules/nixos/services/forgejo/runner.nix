@@ -85,7 +85,8 @@ let
   loadNixImage = "${pkgs.podman}/bin/podman --url unix:///var/lib/forgejo-runner/podman.sock load --quiet --input ${nixImage}";
 
   # /etc/nix/nix.conf's settings, except who may use it, and without
-  # nix-cache's ccache directory, which jobs could poison
+  # nix-cache's ccache directory, which jobs could poison, and the hook that
+  # skips tests (skip-tests.nix)
   nixDaemonConfig = pkgs.writeTextDir "nix.conf" (
     lib.concatStrings (
       lib.mapAttrsToList
@@ -103,6 +104,7 @@ let
           lib.filterAttrs (_: value: value != null) (
             removeAttrs config.nix.settings [
               "extra-sandbox-paths"
+              "pre-build-hook"
               "sandbox-paths"
             ]
           )

@@ -8,6 +8,11 @@ let
   updateScript = ''
     set -xeuo pipefail
     nix flake update --flake 'git+https://git.foxden.network/FoxDen/core?dir=nix' || :
+    # Build with the new revision's hook (skip-tests.nix): nix.conf only has the running system's
+    # until the switch, so a fix to the hook couldn't be deployed if builds needed it
+    if hook="$(nix build --no-link --print-out-paths "git+https://git.foxden.network/FoxDen/core?dir=nix#nixosConfigurations.$(hostname).config.foxDen.nix.skipTestsHook")"; then
+      export NIX_CONFIG="pre-build-hook = $hook"
+    fi
     exec nixos-rebuild switch --flake "git+https://git.foxden.network/FoxDen/core?dir=nix#$(hostname)"
   '';
 

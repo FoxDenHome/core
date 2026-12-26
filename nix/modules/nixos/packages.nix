@@ -63,13 +63,6 @@ let
         matrix-tuwunel = prev.matrix-tuwunel.overrideAttrs {
           dontCargoUseSystemLibs = true;
         };
-        # Date-dependent: near a month's end, the document added "1 month, 1 day ago"
-        # falls inside "added:[-1 month to now]" once shifted to a timezone behind UTC
-        paperless-ngx = prev.paperless-ngx.overrideAttrs (old: {
-          disabledTests = (old.disabledTests or [ ]) ++ [
-            "test_search_added_in_last_month_timezone_behind"
-          ];
-        });
         # leancrypto is built with -flto, so linking each of the static gnutls's tools optimizes
         # all of it again, with 7-9 GB of memory each at the same time. The static gnutls isn't on
         # cache.nixos.org, and only the static QEMU (preferStaticEmulators) needs it.
@@ -78,15 +71,6 @@ let
             prev.gnutls.override { withLeancrypto = false; }
           else
             prev.gnutls;
-        # nixpkgs now checks that pname is the name in the Python metadata, which is
-        # "deluge", not "deluge-gtk" (https://github.com/NixOS/nixpkgs/pull/607276)
-        deluge = prev.deluge.overridePythonAttrs { pname = "deluge"; };
-        # The same: nixpkgs renames the application (for binwalk) away from its metadata's name
-        uefi-firmware-parser = prev.uefi-firmware-parser.overrideAttrs { pname = "uefi-firmware"; };
-        # Starts a new Python and imports from it within 30 seconds, too short on a loaded builder.
-        esphome-device-builder = prev.esphome-device-builder.overridePythonAttrs (old: {
-          disabledTests = (old.disabledTests or [ ]) ++ [ "test_helpers_import_standalone" ];
-        });
         # Qt 6.12's QList::append has more overloads, so `{ ..., {} }` (the {} could
         # be a QString or a QList) no longer picks one. Name the type instead.
         openterface-qt = prev.openterface-qt.overrideAttrs (old: {
@@ -98,18 +82,8 @@ let
         });
         pythonPackagesExtensions = prev.pythonPackagesExtensions ++ [
           (pyFinal: pyPrev: {
-            # Only the TypeError wording differs ("Expected str, got int" vs "must be str")
-            pyopenjtalk-plus = pyPrev.pyopenjtalk-plus.overridePythonAttrs (old: {
-              disabledTests = (old.disabledTests or [ ]) ++ [
-                "test_run_njd_from_mecab_invalid_input_should_not_break_next_call"
-              ];
-            });
             # Doesn't build with flit-core 4 (https://github.com/NixOS/nixpkgs/pull/607160)
             hid-parser = pyPrev.hid-parser.override { flit-core = pyFinal.flit-core_3; };
-            # Its aresponses pulls in pytest-asyncio 0.26, which doesn't work with pytest 9.2
-            tesla-wall-connector = pyPrev.tesla-wall-connector.override {
-              pytestCheckHook = pyFinal.pytest9_1CheckHook;
-            };
           })
         ];
       })
@@ -128,13 +102,6 @@ let
                   ln -s ${final.onnxruntime}/lib/libonnxruntime_providers_migraphx.so \
                     $out/${pyFinal.python.sitePackages}/onnxruntime/capi/
                 '';
-              });
-              # Waits 60 seconds for a new process to import torch, too short on a loaded builder.
-              # Only here, as the unchanged one is on cache.nixos.org.
-              sentence-transformers = pyPrev.sentence-transformers.overridePythonAttrs (old: {
-                disabledTests = (old.disabledTests or [ ]) ++ [
-                  "test_multi_process_worker_reports_encode_failure"
-                ];
               });
               # OpenCV dnn and MIGraphX both register tensor_shape.proto in the shared libprotobuf,
               # which aborts the process when both are loaded (e.g. immich-machine-learning)
