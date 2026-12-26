@@ -397,6 +397,12 @@ func system() report.System {
 	return s
 }
 
+// OnBattery says whether this machine (not a Mac) runs on a battery.
+func OnBattery() bool {
+	on, _ := battery("/sys/class/power_supply")
+	return on
+}
+
 // battery says whether a battery is what the machine runs on, and the charge of its emptiest one
 // in percent, nil if there is none that knows. That it discharges isn't enough for the first:
 // Framework laptops report that at times when they are full and plugged in, with the charger

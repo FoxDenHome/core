@@ -65,6 +65,8 @@ type system interface {
 	running(slot int) (bool, error)
 	ids(slot int) (uid, gid int, err error)
 	hostKey(file string) error // with the public one in file.pub
+	onBattery() bool
+	inhibit() (*lock, error) // keeps the machine awake
 }
 
 type Manager struct {
@@ -79,6 +81,9 @@ type Manager struct {
 
 	// What all claims may use together, by the orders and as it is set. Only Run's.
 	memoryMB, limitedMB int
+	// Until when the machine must not sleep, and what keeps it from that. Only Run's.
+	awakeUntil time.Time
+	awake      *lock
 }
 
 func New(cfg Config) *Manager {
@@ -111,9 +116,15 @@ func (m *Manager) Run(ctx context.Context) error {
 		})
 	}
 	var last []byte
-	var failed time.Time
+	var failed, awakeFailed time.Time
 	for ctx.Err() == nil {
 		m.readOrders()
+		if m.now().Sub(awakeFailed) >= retryAfter {
+			if err := m.keepAwake(); err != nil {
+				slog.Error("keeping the machine awake", "err", err)
+				awakeFailed = m.now()
+			}
+		}
 		if m.now().Sub(failed) >= retryAfter {
 			if err := m.limitAll(); err != nil {
 				slog.Error("limiting all claims", "err", err)
@@ -128,6 +139,9 @@ func (m *Manager) Run(ctx context.Context) error {
 			}
 		}
 		sleep(ctx, time.Second)
+	}
+	if m.awake != nil {
+		m.awake.release()
 	}
 	wg.Wait()
 	return nil
@@ -167,6 +181,10 @@ func (m *Manager) readOrders() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.orders, m.known = orders, true
+	m.awakeUntil = o.AwakeUntil
+	if latest := m.now().Add(longest); m.awakeUntil.After(latest) {
+		m.awakeUntil = latest
+	}
 	if o.MemoryMB > 0 && o.MemoryMB <= maxMemoryMB {
 		m.memoryMB = o.MemoryMB
 	}

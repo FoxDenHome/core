@@ -158,7 +158,18 @@ pkgs.testers.runNixOSTest {
         m.wait_until_fails(f"pgrep -U {uid}", timeout=30)
         m.wait_until_fails(f"test -e /nix/foxcompute/{user[-1]}", timeout=30)
 
+    def awake():
+        return "sleep" in m.succeed("busctl get-property org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager BlockInhibited")
+
+    with subtest("work that is only announced keeps the machine awake"):
+        assert not awake()
+        local = mcp("announce_local_work", agent="a", purpose="p", node=machine_name, threads=1, memory_gb=0.1, minutes=60)
+        retry(lambda _: awake(), timeout_seconds=30)
+        mcp("release_claim", claim_id=local["claim"]["id"])
+        retry(lambda _: not awake(), timeout_seconds=30)
+
     one = claim(threads=2)
+    retry(lambda _: awake(), timeout_seconds=30)
     with subtest("the login"):
         out = m.succeed(sh(one, "id; pwd; nproc; nice; cat /proc/self/cgroup /proc/self/oom_score_adj; echo $XDG_RUNTIME_DIR $FOXCOMPUTE_CLAIM; nix --version; df --output=fstype,target /tmp /dev/shm; nix --extra-experimental-features nix-command config show cores"))
         print("RESULT", out)
@@ -255,6 +266,7 @@ pkgs.testers.runNixOSTest {
         m.succeed(sh(one, "nohup sleep 9999 >/dev/null 2>&1 &"))
         m.systemctl("restart foxcompute-logins foxcompute-agent hub")
         m.sleep(15)
+        assert awake()
         m.succeed("pgrep -U 60801 sleep", sh(one, "test -e file"))
 
     with subtest("everything else goes first"):
@@ -392,7 +404,9 @@ pkgs.testers.runNixOSTest {
     with subtest("a claim ends on time without the hub"):
         claim(minutes=1)
         m.succeed("systemctl stop hub")
+        assert awake()
         m.sleep(75)
         gone("foxcompute-1", 60801)
+        assert not awake()
   '';
 }

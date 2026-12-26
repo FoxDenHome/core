@@ -217,6 +217,33 @@ func TestUntrusted(t *testing.T) {
 	}
 }
 
+// The machine stays awake for the longest of what is on it, with a login or without.
+func TestAwakeUntil(t *testing.T) {
+	e := newEnv(t)
+	e.machine("a", 16, 20, nil)
+	check := func(want time.Time) {
+		t.Helper()
+		if o, err := e.Orders(context.Background(), agentToken, "a", ""); err != nil || !o.AwakeUntil.Equal(want) {
+			t.Errorf("awake until %s, not %s: %v", o.AwakeUntil, want, err)
+		}
+	}
+	check(time.Time{})
+	c := e.claimOK(Want{Threads: 1, MemoryGB: 1}) // for an hour
+	check(c.Expires)
+	g, err := e.Announce("t", "agent", "test", Want{Node: "a", Threads: 1, MemoryGB: 1}, 90)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(g.Claim.Expires)
+	if !g.Claim.Expires.After(c.Expires) {
+		t.Errorf("%s isn't after %s", g.Claim.Expires, c.Expires)
+	}
+	if _, err := e.Release("t", g.Claim.ID); err != nil {
+		t.Fatal(err)
+	}
+	check(c.Expires)
+}
+
 // Work that is only announced takes its part of the machine, but gets no login.
 func TestAnnounce(t *testing.T) {
 	e := newEnv(t)

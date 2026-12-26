@@ -20,6 +20,9 @@ type fake struct {
 	silent  bool  // systemd doesn't answer
 	limits  []int // MemoryLimitMB of each change
 	all     []int // limits of all claims together
+	battery bool
+	locks   int // that are held
+	lost    chan error
 }
 
 func (f *fake) start(slot int, o report.Order) error {
@@ -40,6 +43,15 @@ func (f *fake) limitAll(memoryMB int) error {
 	}
 	f.all = append(f.all, memoryMB)
 	return nil
+}
+func (f *fake) onBattery() bool { return f.battery }
+func (f *fake) inhibit() (*lock, error) {
+	if f.failing {
+		return nil, errors.New("no")
+	}
+	f.locks++
+	f.lost = make(chan error, 1)
+	return &lock{release: func() { f.locks-- }, lost: f.lost}, nil
 }
 func (f *fake) stop(slot int) error { delete(f.up, slot); return nil }
 func (f *fake) running(slot int) (bool, error) {

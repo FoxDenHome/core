@@ -392,7 +392,8 @@ Each gets a user that isn't root, for as long as it needs it. For that, this
 - installs Nix for all users, if it isn't there yet,
 - adds the users foxcompute-1 to foxcompute-$count, which the normal SSH server refuses,
 - runs a service as root that starts an SSH server for each on the ports $ports,
-  and opens these ports in ufw or firewalld, if one is active.
+  and opens these ports in ufw or firewalld, if one is active,
+- keeps the machine from sleeping while they work here, unless it runs on battery.
 
 TEXT
 		confirm "Are you sure you want to bind $name to $hub?" || die "nothing was changed"

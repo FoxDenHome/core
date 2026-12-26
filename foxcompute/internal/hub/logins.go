@@ -161,6 +161,11 @@ func (h *Hub) Orders(ctx context.Context, secret, node, hash string) (report.Ord
 			return report.Orders{}, true, errors.New("no such machine; it has to report first")
 		}
 		o := report.Orders{MemoryMB: h.offeredMB(n), Claims: []report.Order{}}
+		for _, c := range h.claimsOn(node) {
+			if c.Expires.After(o.AwakeUntil) {
+				o.AwakeUntil = c.Expires
+			}
+		}
 		for _, c := range h.loginsOn(node) {
 			if c.Slot == 0 {
 				continue

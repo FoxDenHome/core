@@ -196,6 +196,7 @@ and check the key under the claim's ID (`HostKeyAlias`) instead.
   with other claims that did. For the others their devices are hidden, and blocked for the
   whole unit (`DevicePolicy=closed`), except for a few like `/dev/kvm` and `/dev/fuse`. So is what makes
   programs load NVIDIA's EGL library, which crashes without them; they get Mesa's instead.
+- The machine [doesn't sleep](#sleep) while there are claims on it.
 - When the claim ends, by itself, or on the admin page, the unit is stopped,
   which kills everything in it, and the home, `/tmp` and `/dev/shm` are deleted. The host
   does that on time even if the hub can't be reached.
@@ -233,6 +234,16 @@ On machines without NixOS, `internal/hub/install.sh` sets up what `foxcompute-lo
 does here, so change both. A machine that makes no logins can't be claimed.
 
 `nix build ./nix#foxcompute.tests.logins -L` tests all of it in a VM (needs KVM, not in CI).
+
+## Sleep
+
+While a machine has claims on it, also those only announced with `announce_local_work`,
+`foxcompute-logins` holds a `sleep` lock (`systemd-inhibit --list` shows it), so that it neither
+suspends nor hibernates. The screen still turns off. The lock goes when the last claim ends, on
+time even without the hub. `systemctl suspend -i` sleeps anyway.
+
+A laptop on battery may sleep despite claims, so that it does when it is unplugged and closed, and can
+hibernate before it is empty. Machines that are only listed, such as Macs, aren't kept awake.
 
 ## Untrusted claims
 

@@ -30,8 +30,11 @@ type Order struct {
 type Orders struct {
 	Hash string `json:"hash"`
 	// MemoryMB is what all claims together may use, whatever their limits are
-	MemoryMB int     `json:"memory_mb,omitempty"`
-	Claims   []Order `json:"claims"`
+	MemoryMB int `json:"memory_mb,omitempty"`
+	// AwakeUntil is when the last claim ends, also of those that are only announced and so
+	// aren't in Claims. The machine must not sleep before.
+	AwakeUntil time.Time `json:"awake_until,omitzero"`
+	Claims     []Order   `json:"claims"`
 }
 
 // Login is what became of an Order.
