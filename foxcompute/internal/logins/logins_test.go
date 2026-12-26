@@ -168,6 +168,26 @@ func TestRestartKeepsLogins(t *testing.T) {
 	}
 }
 
+func TestExpiredIsNotEnforced(t *testing.T) {
+	e := newEnv(t)
+	o := e.claim("c-b", 2)
+	o.Expires = e.at.Add(2 * time.Hour)
+	e.order(e.claim("c-a", 1), o)
+	e.at = e.at.Add(time.Hour)
+	if got := e.currentOrders(); len(got) != 1 || got[2].Claim != "c-b" {
+		t.Errorf("%+v", got)
+	}
+}
+
+func TestEndAll(t *testing.T) {
+	e := newEnv(t)
+	e.order(e.claim("c-a", 1), e.claim("c-b", 2))
+	e.step()
+	if err := e.EndAll(); err != nil || len(e.sys.up) != 0 || exists(filepath.Join(e.cfg.Dir, "1")) || exists(filepath.Join(e.cfg.Dir, "2")) {
+		t.Errorf("%v, up %v", err, e.sys.up)
+	}
+}
+
 func TestRenewed(t *testing.T) {
 	e := newEnv(t)
 	o := e.claim("c-a", 1)

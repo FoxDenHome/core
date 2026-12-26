@@ -130,8 +130,10 @@ has in `/tmp` and the like are deleted. macOS has no cgroups and namespaces, so 
 - **Memory is only looked at every 5 seconds.** The biggest process of a claim that is over its limit is killed
   then. What it allocates in between can make the Mac swap.
 - **Only permissions of files keep claims from the rest.** They can read what is open to all users, and see all
-  processes with their arguments. The users aren't in `staff`, which homes are open to. The installer says which homes
-  and volumes are open anyway.
+  processes with their arguments. The users aren't in `staff`, which homes are open to. The installer says which homes,
+  volumes and apps are open anyway.
+- What macOS keeps even from root, such as some of what its services put into the user's directory in `/var/folders`,
+  stays there for the next claim with the same number. The log says so.
 - They reach the Mac's `localhost`, and there are no untrusted claims.
 - The GPU is there for all of them, whether they asked for it or not.
 - There is no desktop session, so tests of a Mac app's UI don't work, and no identity to sign with.

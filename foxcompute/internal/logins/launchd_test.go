@@ -47,18 +47,6 @@ func TestProcessesOf(t *testing.T) {
 	}
 }
 
-func TestMountsOf(t *testing.T) {
-	got := mountsOf("foxcompute-1", `/dev/disk3s5 on /System/Volumes/Data (apfs, local, journaled, nobrowse)
-/dev/disk9s1 on /Volumes/An app (1) (hfs, local, nodev, nosuid, mounted by foxcompute-1)
-/dev/disk10s1 on /Volumes/An app (1)/in (hfs, local, nodev, nosuid, mounted by foxcompute-1)
-/dev/disk11s1 on /Volumes/Other (hfs, local, nodev, nosuid, mounted by foxcompute-12)
-//me@nas/share on /Users/me/nas (smbfs, nodev, nosuid, mounted by me)
-`)
-	if want := []string{"/Volumes/An app (1)/in", "/Volumes/An app (1)"}; !slices.Equal(got, want) {
-		t.Errorf("%q", got)
-	}
-}
-
 func TestBeyond(t *testing.T) {
 	claims := map[int]report.Order{1: {MemoryMB: 1000, MemoryLimitMB: 2000}, 2: {MemoryMB: 3000, MemoryLimitMB: 4000}}
 	for name, c := range map[string]struct {
@@ -101,6 +89,13 @@ func TestRemoveOwned(t *testing.T) {
 	}
 	if err := l.removeOwned(dir, os.Getuid()); err != nil || exists(filepath.Join(dir, "sub")) || exists(filepath.Join(dir, "link")) || !exists(keep) {
 		t.Error("not only the user's own is gone", err)
+	}
+	link := filepath.Join(dir, "T")
+	if err := os.Symlink(outside, link); err != nil {
+		t.Fatal(err)
+	}
+	if l.removeOwned(link, os.Getuid()) == nil || !exists(keep) {
+		t.Error("followed a symlink")
 	}
 }
 

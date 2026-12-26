@@ -32,6 +32,7 @@ type launchd struct {
 	cfg     Config
 	checked time.Time
 	awake   *exec.Cmd
+	asleep  chan struct{} // closed once awake has ended
 }
 
 const (
@@ -50,9 +51,10 @@ func (l *launchd) ids(slot int) (uid, gid int, err error) {
 	return uid, gid, err
 }
 
-func (l *launchd) environment(slot int) string {
+// environment has no TMPDIR, as Apple's sshd replaces it with the user's directory in /var/folders.
+func (l *launchd) environment(int) string {
 	// sshd passes on no locale, and much of what builds for Apple's systems wants UTF-8
-	return "TMPDIR=" + filepath.Join(l.cfg.Dir, fmt.Sprint(slot), "tmp") + " LANG=en_US.UTF-8"
+	return "LANG=en_US.UTF-8"
 }
 
 func (l *launchd) hostKey(file string) error { return generateKey(file) }
@@ -63,7 +65,14 @@ func (l *launchd) running(slot int) (bool, error) {
 		return false, err
 	}
 	out, err := exec.Command("/bin/launchctl", "print", fmt.Sprintf("user/%d/%s", uid, label(slot))).CombinedOutput()
-	return jobRuns(string(out), err)
+	runs, err := jobRuns(string(out), err)
+	if err != nil {
+		// Whatever launchd says when the user has no domain, as after a reboot: without a process there is no login
+		if left, err := processes(uid); err == nil && len(left) == 0 {
+			return false, nil
+		}
+	}
+	return runs, err
 }
 
 // jobRuns only takes a clear no for a no, as that ends the claim's processes.
@@ -97,7 +106,11 @@ func (l *launchd) stop(slot int) error {
 			return err
 		}
 		if len(left) == 0 {
-			return errors.Join(l.unmount(slot), l.cleanShared(uid))
+			if err := unmountAll(uid); err != nil {
+				return err // deleting the home would delete what is on them
+			}
+			l.cleanShared(uid)
+			return nil
 		}
 		// All of the user's at once, so that none can start another in between. As the user, so
 		// that it can't hit anyone else's
@@ -131,60 +144,99 @@ func processesOf(uid int, ps string) []string {
 	return left
 }
 
-// unmount detaches disk images, which stay when whoever attached them is gone.
-func (l *launchd) unmount(slot int) error {
-	out, err := exec.Command("/sbin/mount").Output()
+type mount struct {
+	owner        int
+	volume       int32  // its ID, which is the number of the device if it is on one
+	device, path string // as they were when it was mounted, and as the user wanted them
+}
+
+// unmountAll is for disk images and the like, which stay when whoever attached them is gone.
+func unmountAll(uid int) error {
+	all, err := mounts()
 	if err != nil {
 		return fmt.Errorf("listing what is mounted: %w", err)
 	}
 	var errs []error
-	for _, path := range mountsOf(fmt.Sprint(l.cfg.User, slot), string(out)) {
-		if command("/usr/bin/hdiutil", "detach", "-force", path) != nil { // not an image
-			errs = append(errs, command("/sbin/umount", "-f", path))
+	for _, m := range slices.Backward(all) { // what is mounted in another one first
+		if m.owner == uid {
+			errs = append(errs, unmount(m))
 		}
 	}
 	return errors.Join(errs...)
 }
 
-func mountsOf(user, mount string) []string {
-	var paths []string
-	for line := range strings.Lines(mount) {
-		line, ok := strings.CutSuffix(strings.TrimSpace(line), ", mounted by "+user+")")
-		_, rest, ok2 := strings.Cut(line, " on ")
-		if end := strings.LastIndex(rest, " ("); ok && ok2 && end > 0 {
-			paths = append(paths, rest[:end])
+// unmount doesn't go by the path, which may lead to somebody else's volume by now: directories
+// above a mounted volume can be renamed, and replaced with symlinks. This is the volume's root by its ID.
+func unmount(m mount) error {
+	root := fmt.Sprintf("/.vol/%d/2", uint32(m.volume)) //nolint:gosec // as the kernel has it
+	if !m.isAt(root) {
+		// Network shares can't be reached like that. Left mounted, somebody has to look at it
+		if real, err := filepath.EvalSymlinks(m.path); err != nil || real != m.path || !m.isAt(real) {
+			return fmt.Errorf("can't unmount %q of the user %d: it isn't there any more", m.path, m.owner)
+		}
+		root = m.path
+	}
+	if err := forceUnmount(root); err != nil {
+		return fmt.Errorf("unmounting %q: %w", m.path, err)
+	}
+	// The name of the device is made up for some filesystems, but not its number
+	if info, err := os.Lstat(m.device); err == nil && strings.HasPrefix(m.device, "/dev/disk") {
+		if s, ok := info.Sys().(*syscall.Stat_t); ok && uint32(s.Rdev) == uint32(m.volume) { //nolint:gosec,unconvert // differs between systems
+			if err := command("/usr/bin/hdiutil", "detach", m.device); err != nil {
+				slog.Warn("a disk image stays attached", "err", err) // but not mounted
+			}
 		}
 	}
-	slices.Reverse(paths) // what is mounted in another one first
-	return paths
+	return nil
 }
 
-// Where every user can leave files. TMPDIR isn't there, but not everything looks at that.
-var shared = []string{"/private/tmp", "/private/var/tmp", "/Users/Shared", "/Library/Caches"}
+// isAt says whether a path is on this volume, and it still belongs to the same user.
+func (m mount) isAt(path string) bool {
+	owner, volume, err := volumeAt(path)
+	return err == nil && owner == m.owner && volume == m.volume
+}
 
-func (l *launchd) cleanShared(uid int) error {
-	var errs []error
+// Where every user can leave files, besides its own directory in /var/folders.
+var shared = []string{
+	"/private/tmp", "/private/var/tmp", "/Users/Shared", "/Library/Caches",
+	"/Library/AppStore", "/Library/Preferences/Audio/Data", "/private/var/OOPJit", "/private/var/db/AppleIntelligencePlatform",
+	"/private/var/db/DiagnosticsReporter", "/private/var/db/PanicReporter", "/private/var/db/UpdateMetrics/Events",
+}
+
+// cleanShared does what it can: macOS keeps some of what its own services put into /var/folders
+// even from root, which mustn't keep the next claim from its login.
+func (l *launchd) cleanShared(uid int) {
+	clean := func(dir string) {
+		if err := l.removeOwned(dir, uid); err != nil {
+			slog.Warn("a claim left files that can't be deleted", "err", err)
+		}
+	}
 	for _, dir := range shared {
-		errs = append(errs, l.removeOwned(dir, uid))
+		clean(dir)
 	}
 	// The user's own directories for caches and temporary files, which stay as such: macOS only
 	// makes them once
 	dirs, _ := filepath.Glob("/private/var/folders/*/*") // the pattern is fine
 	for _, dir := range dirs {
 		if owner(dir) == uid {
-			errs = append(errs, l.removeOwned(dir, uid))
-			for _, sub := range []string{"0", "C", "T"} {
+			clean(dir)
+			for _, sub := range systemDirs {
 				if sub = filepath.Join(dir, sub); owner(sub) == uid {
-					errs = append(errs, l.removeOwned(sub, uid))
+					clean(sub)
 				}
 			}
 		}
 	}
-	return errors.Join(errs...)
 }
+
+// systemDirs are what macOS makes in a user's directory in /var/folders.
+var systemDirs = []string{"0", "C", "T", "X"}
 
 // removeOwned deletes what a user has in a directory, besides the subdirectories macOS made.
 func (l *launchd) removeOwned(dir string, uid int) error {
+	if info, err := os.Lstat(dir); err == nil && !info.IsDir() {
+		return fmt.Errorf("%s isn't a directory any more", dir) // but a way to somewhere else
+	}
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -195,7 +247,7 @@ func (l *launchd) removeOwned(dir string, uid int) error {
 	var errs []error
 	for _, e := range entries {
 		path := filepath.Join(dir, e.Name())
-		if owner(path) != uid || (strings.HasPrefix(dir, "/private/var/folders/") && slices.Contains([]string{"0", "C", "T", "X"}, e.Name())) {
+		if owner(path) != uid || (strings.HasPrefix(dir, "/private/var/folders/") && slices.Contains(systemDirs, e.Name())) {
 			continue
 		}
 		errs = append(errs, l.remove(path))
@@ -359,10 +411,16 @@ func beyond(all []mactop.Process, claims map[int]report.Order, memoryMB int) []m
 
 // keepAwake only does while the Mac is plugged in (-s), and not with the lid closed.
 func (l *launchd) keepAwake(on bool) {
-	if l.awake != nil && !on {
-		_ = l.awake.Process.Kill()
-		_ = l.awake.Wait()
-		l.awake = nil
+	if l.awake != nil {
+		if !on {
+			_ = l.awake.Process.Kill()
+			<-l.asleep
+		}
+		select {
+		case <-l.asleep: // or someone else ended it
+			l.awake = nil
+		default:
+		}
 	}
 	if l.awake == nil && on {
 		// It ends with us (-w)
@@ -371,6 +429,11 @@ func (l *launchd) keepAwake(on bool) {
 			slog.Error("keeping the Mac awake", "err", err)
 			return
 		}
-		l.awake = c
+		ended := make(chan struct{})
+		go func() {
+			_ = c.Wait()
+			close(ended)
+		}()
+		l.awake, l.asleep = c, ended
 	}
 }

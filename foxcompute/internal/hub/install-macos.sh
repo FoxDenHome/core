@@ -169,10 +169,19 @@ make_dir() { # DIR
 
 delete_dir() { # DIR
 	[ -e "$1" ] || return 0
-	rm -rf "$1" 2>/dev/null || {
-		chflags -R -P nouchg,nouappnd "$1" || true # claims can make files immutable
-		rm -rf "$1"
+	# Never into what may be mounted there (-x)
+	rm -rfx "$1" 2>/dev/null || {
+		chflags -R -P -x nouchg,nouappnd "$1" || true # claims can make files immutable
+		rm -rfx "$1"
 	}
+}
+
+# What can fail for reasons outside of this Mac comes before anything is stopped
+prepare_logins() {
+	# An agent could put a key into its home, and log in outside of its claim
+	grep -qsi '^ *Include  *"*/etc/ssh/sshd_config\.d/' /etc/ssh/sshd_config ||
+		die "/etc/ssh/sshd_config doesn't include /etc/ssh/sshd_config.d, which has to keep claims out"
+	download foxcompute-logins "$logins_program"
 }
 
 set_up_logins() {
@@ -182,13 +191,9 @@ set_up_logins() {
 		make_user "foxcompute-$slot" $((first_uid + slot)) "$dir/$slot/home" /bin/zsh
 		deny_cron "foxcompute-$slot"
 	done
-	# An agent could put a key into its home, and log in outside of its claim
-	grep -qsi '^ *Include  *"*/etc/ssh/sshd_config\.d/' /etc/ssh/sshd_config ||
-		die "/etc/ssh/sshd_config doesn't include /etc/ssh/sshd_config.d, which has to keep claims out"
 	mkdir -p /etc/ssh/sshd_config.d
 	echo "DenyUsers foxcompute-*" >"$sshd_deny"
 
-	download foxcompute-logins "$logins_program"
 	stop "$logins_label" # the logins there are stay
 	mv -f "$logins_program.new" "$logins_program"
 	cat >"$logins_plist" <<PLIST
@@ -231,6 +236,11 @@ PLIST
 remove_logins() {
 	stop "$logins_label"
 	local slot
+	# It knows best what claims leave, such as mounted disk images
+	if [ -x "$logins_program" ] && [ -e "$dir" ]; then
+		"$logins_program" -end-all -slots "$count" -port "$port" -dir "$dir" -run-dir "$dir/run" ||
+			die "the claims' files can't be deleted, see above. Run this again once that is solved"
+	fi
 	for slot in $(seq "$count"); do
 		remove_user "foxcompute-$slot"
 		allow_cron "foxcompute-$slot"
@@ -249,6 +259,9 @@ hints() {
 		fi
 	done
 	mount | sed -n 's/^.* on \(.*\) (.*noowners.*$/Note: claims can read and write \1, as it ignores who owns its files/p'
+	find /Applications -maxdepth 4 ! -type l -perm -0002 2>/dev/null | cut -d / -f 1-3 | sort -u | while IFS= read -r app; do
+		echo "Note: claims can change $app, which runs as you when you open it. To change that: sudo chmod -R o-w \"$app\""
+	done
 	if [ ! -d /Applications/Xcode.app ]; then
 		echo "Note: there is no Xcode here, so claims can't build apps."
 	elif ! /usr/bin/xcodebuild -checkFirstLaunchStatus >/dev/null 2>&1; then
@@ -297,7 +310,12 @@ main() {
 		echo "To be asked again, run this with --reconfigure."
 	else
 		# Kept, as macOS may change the host name by itself, and the token is for one name
-		[ -n "$name" ] || name=$(scutil --get LocalHostName 2>/dev/null || hostname -s)
+		local now
+		now=$(scutil --get LocalHostName 2>/dev/null || hostname -s)
+		if [ -n "$name" ] && [ "$name" != "$now" ]; then
+			confirm "This Mac is $name on the hub, but is called $now now. Keep $name there?" || name="" old_token=""
+		fi
+		name=${name:-$now}
 		cat <<TEXT
 This installs the foxcompute agent on this Mac and binds it to a hub:
 
@@ -326,11 +344,12 @@ TEXT
 		confirm "Are you sure you want to bind $name to $hub?" || die "nothing was changed"
 		claimable=false
 		if confirm "Let AI agents run work here? (No: it is only listed)"; then claimable=true; fi
-		token=${FOXCOMPUTE_TOKEN:-$old_token}
+		token=${FOXCOMPUTE_TOKEN-}
 		if [ -z "$token" ]; then
-			IFS= read -r -s -p "Token (from the hub's admin page): " token <&3 2>&3 ||
+			IFS= read -r -s -p "Token (from the hub's admin page$([ -z "$old_token" ] || echo "; empty keeps the one it has")): " token <&3 2>&3 ||
 				die "no answer; nothing was changed"
 			echo
+			token=${token:-$old_token}
 		fi
 	fi
 	[[ $name =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ ]] || die "that is not a host name: $name"
@@ -351,9 +370,9 @@ TEXT
 	mkdir -p /usr/local/bin "$config"
 	download foxcompute-agent "$program"
 
-	stop "$label"
 	local logins=0
 	if $claimable; then
+		prepare_logins
 		set_up_logins
 		logins=$count
 		# What it writes makes logins, so nothing else may run as this user
@@ -388,6 +407,7 @@ JSON
 	touch "$log"
 	chown "$user" "$log"
 
+	stop "$label"
 	mv -f "$program.new" "$program"
 	cat >"$plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

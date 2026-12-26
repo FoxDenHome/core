@@ -132,10 +132,7 @@ func (m *Manager) Run(ctx context.Context) error {
 				failed = m.now()
 			}
 		}
-		m.mu.Lock()
-		orders := m.orders // replaced as a whole, never changed
-		m.mu.Unlock()
-		m.sys.enforce(orders, m.memoryMB)
+		m.sys.enforce(m.currentOrders(), m.memoryMB)
 		if now := m.statusJSON(); !slices.Equal(now, last) {
 			if err := writeFile(m.cfg.Status, now, 0o644, 0); err != nil {
 				slog.Error("writing the status", "err", err)
@@ -186,6 +183,32 @@ func (m *Manager) readOrders() {
 	if o.MemoryMB > 0 && o.MemoryMB <= maxMemoryMB {
 		m.memoryMB = o.MemoryMB
 	}
+}
+
+// currentOrders are those that aren't over, which they also are if the hub can't say so.
+func (m *Manager) currentOrders() map[int]report.Order {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := map[int]report.Order{}
+	for slot, o := range m.orders {
+		if m.now().Before(o.Expires) {
+			out[slot] = o
+		}
+	}
+	return out
+}
+
+// EndAll ends all claims and deletes what they have, for when this is uninstalled. It must not run already.
+func (m *Manager) EndAll() error {
+	var errs []error
+	for slot := 1; slot <= m.cfg.Slots; slot++ {
+		_, _, err := m.sys.ids(slot)
+		if _, unknown := errors.AsType[user.UnknownUserError](err); unknown {
+			continue // half installed
+		}
+		errs = append(errs, m.clean(slot))
+	}
+	return errors.Join(errs...)
 }
 
 func (m *Manager) limitAll() error {

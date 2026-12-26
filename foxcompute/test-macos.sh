@@ -11,13 +11,13 @@ cd "$(dirname "$0")" || exit 1
 	echo "run this with sudo, on a Mac" >&2
 	exit 1
 }
-program=$PWD/bin/foxcompute-logins
-[ -x "$program" ] || {
+built=$PWD/bin/foxcompute-logins
+[ -x "$built" ] || {
 	echo "build it first: make test-macos" >&2
 	exit 1
 }
 installer=$(sed '$d' internal/hub/install-macos.sh | sed "s|^hub=.*|hub=none|")
-eval "$installer"
+eval "$installer" # sets variables, too, so ours come after
 set +e
 
 user=foxcompute-test-1
@@ -27,12 +27,19 @@ port=23990
 work=$(mktemp -d /private/tmp/foxcompute-test.XXXXXX)
 daemon="" failed=0
 person=${SUDO_USER:-}
+options=(-slots 1 -port "$port" -user foxcompute-test- -dir "$dir" -run-dir "$dir/run")
 
 # shellcheck disable=SC2329 # by the trap
 clean_up() {
 	trap - EXIT
 	[ -z "$daemon" ] || kill "$daemon" 2>/dev/null
 	wait 2>/dev/null
+	# As the uninstaller does it, which also gets rid of what is left after an interruption
+	"$built" -end-all "${options[@]}" 2>>"$work/log" || {
+		echo "NOT CLEANED UP: what the claim left can't be deleted, so $user and $dir stay. See above, and:"
+		tail -n 5 "$work/log"
+		return
+	}
 	(remove_user "$user")
 	allow_cron "$user"
 	delete_dir "$dir"
@@ -98,13 +105,13 @@ echo "macOS $(sw_vers -productVersion), making the user $user ..."
 ssh-keygen -q -t ed25519 -N '' -C '' -f "$work/key"
 key=$(sed 's/ *$//' "$work/key.pub")
 orders c-one 8000 12000
-"$program" -slots 1 -port "$port" -user foxcompute-test- -dir "$dir" -run-dir "$dir/run" -orders "$work/orders.json" \
+"$built" "${options[@]}" -orders "$work/orders.json" \
 	-sshd /usr/sbin/sshd -path /opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin 2>"$work/log" &
 daemon=$!
 
 ready c-one
 result $? "a claim gets a login"
-check "logging in" 15 'test "$(id -un)" = '"$user"' && test "$PWD" = '"$dir"'/1/home && touch file "$TMPDIR/file"'
+check "logging in" 15 'test "$(id -un)" = '"$user"' && test "$PWD" = '"$dir"'/1/home && touch file "$TMPDIR/file" && case "$TMPDIR" in /var/folders/*) ;; *) echo "TMPDIR=$TMPDIR"; false ;; esac'
 check "it isn't in staff or admin" 15 'id; ! id -Gn | tr " " "\n" | grep -qxE "staff|admin|wheel"'
 if [ -n "$person" ]; then
 	check "it can't look into ${person}'s home" 15 "! ls ~$person/"
@@ -140,14 +147,16 @@ login 15 'nohup sleep 9999 >/dev/null 2>&1 & (trap "" TERM HUP; nohup sh -c "whi
 	touch /tmp/'"$user"' /Users/Shared/'"$user"' "$(getconf DARWIN_USER_TEMP_DIR)/left"
 	touch stuck && chflags uchg stuck
 	hdiutil create -quiet -size 5m -fs HFS+ -volname '"$user"' image.dmg && hdiutil attach -quiet -nobrowse image.dmg
+	hdiutil create -quiet -size 5m -fs HFS+ -volname moved moved.dmg && mkdir -p a/mnt && hdiutil attach -quiet -nobrowse -mountpoint a/mnt moved.dmg && mv a b
+	touch b/mnt/file
+	nohup sleep 9998 >/dev/null 2>&1 &
 	launchctl submit -l test-left -- /bin/sleep 9999
 	launchctl disable user/'"$uid"'/network.foxden.foxcompute-claim-1; true' >/dev/null 2>&1
-result "$([ -e "/private/tmp/$user" ] && [ -d "/Volumes/$user" ]; echo $?)" "it could leave files and a disk image"
+result "$([ -e "/private/tmp/$user" ] && [ -d "/Volumes/$user" ] && [ -e "$dir/1/home/b/mnt/file" ] && pgrep -q -U "$uid" sleep; echo $?)" "it could leave files, processes and disk images"
 
 orders c-one 100 300
-login 40 'exec perl -e '"'"'$x = "a" x (1 << 30); $x =~ tr/a/b/; sleep 35'"'" >/dev/null 2>&1
-status=$?
-result "$([ "$status" = 137 ] || [ "$status" = 255 ]; echo $?)" "a process beyond the memory limit is killed (status $status)"
+login 25 'exec perl -e '"'"'$x = "a" x (1 << 30); $x =~ tr/a/b/; sleep 60'"'" >/dev/null 2>&1
+result "$([ $? = 255 ] && grep -q "killing a process.*claim=c-one" "$work/log"; echo $?)" "a process beyond the memory limit is killed"
 
 orders
 for _ in $(seq 60); do
@@ -161,6 +170,12 @@ result "$([ -z "$left" ]; echo $?)" "its processes are gone"
 left=$(ls -d "/private/tmp/$user" "/Users/Shared/$user" "/Volumes/$user" 2>/dev/null; find /private/var/folders -maxdepth 4 -name left -user "$uid" 2>/dev/null)
 result "$([ -z "$left" ]; echo $?)" "nothing is left in shared directories"
 [ -z "$left" ] || echo "$left"
+left=$(mount | grep -E "$user|$dir"; hdiutil info | grep "$dir")
+result "$([ -z "$left" ]; echo $?)" "no disk image is left"
+[ -z "$left" ] || echo "$left"
+# As after a reboot, launchd has to say so in a way that foxcompute-logins understands
+launchctl bootout "user/$uid" 2>/dev/null
+echo "info  launchd without the user's domain: $(launchctl print "user/$uid/x" 2>&1 | tail -n 1)"
 
 orders c-two 1000 2000
 ready c-two
