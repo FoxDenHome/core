@@ -9,7 +9,7 @@ approval step for renting more.
 - `foxcompute-hub` runs on islandfox at <https://compute.foxden.network>:
   - `/` is the admin page, behind the Kanidm login (`superadmins`): approve servers, switch
     machines on and off, describe them, set what they keep for themselves and quiet hours, end claims, add and delete machines, make tokens,
-    and see [how busy they were](#usage).
+    and see [how busy they were](#usage) and how much of their requests claims used.
   - `/mcp` is the MCP server for agents, with a token from the admin page.
   - `/v1/` is the same as an [HTTP API](#http-api) for scripts, with the same tokens.
   - `/agent/` takes the machines' reports, and hands out the agent and its installer.
@@ -74,7 +74,7 @@ asking anything, keeps what was edited in `/etc/foxcompute/meta.json`, and leave
 claims alone. `... | sudo bash -s -- --reconfigure` asks again (and writes a new
 `meta.json`), `--uninstall` removes it (but not Nix).
 
-**Delete** on the admin page makes the hub forget a machine, with its token and claims; it
+**Delete machine** (behind the cog on the admin page) makes the hub forget a machine, with its token and claims; it
 does nothing on the machine itself. Without that, one that is gone stays listed for 30 days.
 A machine that uses the token our machines share has to be offline first.
 
@@ -132,7 +132,7 @@ A claim lasts for up to 24 hours at a time. The hub picks the machine (fast, new
 claim for up to 12 hours. A claim that fits is not held up by an older one that doesn't.
 
 What a machine keeps for its own services, and claims can't have, is set on the admin page
-(**Reserve**) and kept by the hub. Until someone does, that is a quarter of it, up to 2 threads
+(the cog, **Kept for itself**) and kept by the hub. Until someone does, that is a quarter of it, up to 2 threads
 and 8 GB, and nothing on rented servers. Raising it takes nothing from claims that are on the
 machine already: they keep what they requested. Memory that isn't free right now can't be
 claimed either, whatever the reserve is, unless it is claims that use it beyond their requests.
@@ -250,21 +250,21 @@ the host's `localhost`:
   one out once the machine confirms that it is untrusted.
 
 Only NixOS hosts can do this. Other machines, rented servers too, don't get these claims.
-The admin page can switch them off for a host (**Refuse untrusted**), as it is for icefox, whose
+The admin page can switch them off for a host (the cog, **Untrusted code**), as it is for icefox, whose
 services have public addresses that such a claim would reach. At home, it can still reach what everyone on
 the internet can reach there.
 
 ## Describing machines
 
 What agents should know about a machine (what it is good for, that someone sits at it) is
-written on the admin page (**Description**) and kept by the hub. The machines' own config has
+written on the admin page (the cog, **Description**) and kept by the hub. The machines' own config has
 no say in it. A rented server shows what it was rented for until someone writes something else.
 
 ## Switching machines off, and quiet hours
 
 Both are set per machine on the admin page, and kept by the hub:
 
-- **Disable** keeps a machine from getting new claims. Every machine that makes logins
+- **The switch** disables a machine, which keeps it from getting new claims. Every machine that makes logins
   takes them until then; the machines' own config has no say in it.
 - **Quiet hours** are for machines that someone sleeps next to: times during which it
   takes no new claims, on all or some weekdays, in the time zone of the browser they were
@@ -279,14 +279,21 @@ the list, with a warning. Claims that are on it already go on, and can be renewe
 
 ## Usage
 
-The admin page has a chart for every machine: how much CPU, memory or GPU everything on it
-used in the last 6 hours to 30 days, what claims had requested of that, and below, on the
-same time axis, the claims themselves. The agents' reports are averaged over 2 minutes, and
-more for the longer times; the peaks are kept.
+A machine's card on the admin page has small graphs of its last hour. The graph button on it shows
+how much CPU, memory and GPU everything on it used in the last hour to 30 days, what claims had
+requested of that, and below, on the same time axis, the claims themselves. The agents' reports are
+averaged over 2 minutes, and more for the longer times; the peaks are kept.
+
+The **efficiency** of a claim is how much of the threads and memory it requested it used, on average
+over its time. It is worked out for every report, and what a claim uses beyond its request doesn't
+count, so a peak doesn't make up for idling. The graph button of a claim shows it over time. It is
+measured from the cgroup of the claim's login, so it has none for [announced work](#announced-work),
+and **builds of the Nix daemon aren't counted**: a claim that only runs `nix build` looks idle.
 
 The hub keeps this for 30 days in `/var/lib/foxcompute/usage/`, a JSONL file a day, which it
 only adds to. Claims go there a day after they end; until then they are in the state. A machine
-that was deleted, or a rented server that is gone, stays in the charts until its 30 days are over.
+that was deleted, or a rented server that is gone, is below the machines as "No longer listed" until
+its 30 days are over.
 
 ## Renting servers
 

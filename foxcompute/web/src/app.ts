@@ -2,65 +2,10 @@
 // Agents write much of what it shows, so text only ever goes in as text.
 
 import { byId, call, el, when, type Child } from "./dom";
-import { startUsage } from "./usage";
+import { claimItem, machine, type Claim, type Machine } from "./machines";
+import { button, clearRefreshError, failRefresh, onRefresh } from "./page";
+import { iconButton, openMachineStats, reading, startRecent } from "./usage";
 
-interface Room {
-	threads: number;
-	memory_gb: number;
-}
-interface Want {
-	threads: number;
-	memory_gb: number;
-	limit_threads?: number;
-	limit_memory_gb?: number;
-	gpu?: boolean;
-	untrusted?: boolean;
-	exclusive?: boolean;
-	node?: string;
-}
-interface Claim {
-	id: string;
-	token: string;
-	agent: string;
-	purpose: string;
-	want: Want;
-	local?: boolean; // only announced
-	expires: string;
-}
-interface Hours {
-	from: string;
-	to: string;
-	days?: number[];
-}
-interface Quiet {
-	zone?: string;
-	hours?: Hours[];
-}
-interface Machine {
-	name: string;
-	online: boolean;
-	last_seen: string;
-	description?: string;
-	claimable: boolean;
-	closed?: string;
-	warning?: string;
-	closes_at?: string;
-	quiet_hours?: Quiet;
-	free: Room;
-	reserve: Room;
-	priority: number;
-	untrusted: boolean;
-	can_untrusted: boolean;
-	cpu: { model: string; generation?: string; year?: number; cores: number; threads: number; sockets: number; emulated_archs?: string[] };
-	memory: { total_gb: number; available_gb: number; type?: string; speed_mts?: number };
-	gpus?: { name: string; vram_gb?: number; busy_percent?: number }[];
-	disks?: { path: string; fs: string; free_gb: number; total_gb: number }[];
-	system: { os: string; on_battery?: boolean };
-	load: { cpu_percent: number };
-	top_units?: { name: string; cores_used: number; memory_gb: number }[];
-	claims?: Claim[];
-	rental?: string;
-}
 interface Offer {
 	provider: string;
 	plan: string;
@@ -113,45 +58,11 @@ interface State {
 	machine_tokens: Token[];
 	orphans: { provider: string; server_id: string; request: string; ipv4: string }[];
 	can_rent: string[];
+	gone: string[];
 }
 
 function show(id: string, title: string, ...children: Child[]): void {
 	byId(id).replaceChildren(...(children.length > 0 ? [el("h2", "", title), ...children.filter((c) => c !== null)] : []));
-}
-
-// Whether the error on the page is from it refreshing itself, and not from something that was clicked
-let passing = false;
-
-function fail(err: unknown): void {
-	const box = byId("error");
-	box.textContent = err instanceof Error ? err.message : String(err);
-	box.hidden = false;
-	passing = false;
-}
-
-// Goes away once refreshing works again, and leaves alone what a click brought up
-function failRefresh(err: unknown): void {
-	if (!byId("error").hidden && !passing) return;
-	fail(err);
-	passing = true;
-}
-
-function button(label: string, cls: string, act: () => Promise<unknown>, confirmText = ""): HTMLElement {
-	const b = document.createElement("button");
-	b.textContent = label;
-	b.className = cls;
-	b.addEventListener("click", () => {
-		if (confirmText !== "" && !confirm(confirmText)) return;
-		b.disabled = true;
-		byId("error").hidden = true;
-		act()
-			.catch(fail)
-			.finally(() => {
-				b.disabled = false;
-				refresh().catch(failRefresh);
-			});
-	});
-	return b;
 }
 
 function money(v: number, currency: string, digits = 2): string {
@@ -200,214 +111,6 @@ function approvals(s: State): void {
 	}
 	show("approvals", "Waiting for you", ...(cards.length > 0 ? [el("div", "grid", ...cards)] : []));
 	document.title = cards.length > 0 ? `(${cards.length}) foxcompute` : "foxcompute";
-}
-
-function bar(label: string, used: number, total: number, text: string): HTMLElement {
-	const m = document.createElement("meter");
-	m.max = total;
-	m.value = used;
-	m.high = total * 0.9;
-	m.setAttribute("aria-label", `${label}: ${text}`);
-	return el("div", "bar", el("span", "dim", label), m, el("span", "", text));
-}
-
-function claimText(c: Claim): string {
-	const w = c.want;
-	const upTo = (limit: number | undefined, request: number): string => (limit === undefined || limit <= request ? "" : ` (up to ${Number(limit.toFixed(1))})`);
-	return `${c.local === true ? "runs outside of foxcompute, " : ""}${w.threads}${upTo(w.limit_threads, w.threads)} threads, ${w.memory_gb}${upTo(w.limit_memory_gb, w.memory_gb)} GB${w.gpu === true ? ", GPU" : ""}${w.exclusive === true ? ", exclusive" : ""}${w.untrusted === true ? ", untrusted" : ""}`;
-}
-
-function claimItem(c: Claim, until: string): HTMLElement {
-	return el("li", "",
-		el("div", "head", el("strong", "", c.agent), button("End", "small", () => call(`claims/${c.id}/release`, {}), c.local === true
-			? `Forget what ${c.agent} announced? Its work isn't stopped, but others can claim its part of the machine.`
-			: `End the claim of ${c.agent}? This kills what it runs and deletes its files.`)),
-		el("div", "small", c.purpose),
-		el("div", "dim small", `${claimText(c)} · ${until} ${when(c.expires)} · ${c.token}`));
-}
-
-const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-
-function quietText(q: Quiet): string {
-	return (q.hours ?? []).map((h) => `${h.from} to ${h.to}${h.days === undefined ? "" : ` (${h.days.map((d) => weekdays[d] ?? "?").join(", ")})`}`).join("; ");
-}
-
-function save(m: Machine, enabled: boolean, quiet: Quiet): Promise<unknown> {
-	return call(`nodes/${encodeURIComponent(m.name)}/settings`, { enabled, quiet });
-}
-
-// A dialog, as the page behind it is drawn anew every few seconds
-function edit(title: string, about: string, content: HTMLElement, store: () => Promise<unknown>, ...more: HTMLElement[]): void {
-	const dialog = byId("dialog");
-	if (!(dialog instanceof HTMLDialogElement)) throw new Error("#dialog is no dialog");
-	const problem = el("p", "warn", "");
-	const ok = document.createElement("button");
-	ok.textContent = "Save";
-	ok.className = "go";
-	ok.addEventListener("click", () => {
-		const act = async (): Promise<void> => {
-			await store();
-			dialog.close();
-			await refresh();
-		};
-		act().catch((err: unknown) => {
-			problem.textContent = err instanceof Error ? err.message : String(err);
-		});
-	});
-	const cancel = document.createElement("button");
-	cancel.textContent = "Cancel";
-	cancel.addEventListener("click", () => {
-		dialog.close();
-	});
-	dialog.replaceChildren(el("h3", "", title), el("p", "small dim", about), content, problem, el("div", "row", ok, ...more, cancel));
-	dialog.showModal();
-}
-
-function editDescription(m: Machine): Promise<void> {
-	const text = document.createElement("textarea");
-	text.value = m.description ?? "";
-	text.rows = 5;
-	text.maxLength = 1000;
-	text.setAttribute("aria-label", "Description");
-	edit(`Description of ${m.name}`, "What agents should know about it, such as what it is good for. They all get to read it.", text,
-		() => call(`nodes/${encodeURIComponent(m.name)}/description`, { description: text.value }));
-	return Promise.resolve();
-}
-
-function editReserve(m: Machine): Promise<void> {
-	const number = (value: number, most: number, step: string): HTMLInputElement => {
-		const i = document.createElement("input");
-		i.type = "number";
-		i.min = "0";
-		i.max = String(most);
-		i.step = step;
-		i.value = String(value);
-		return i;
-	};
-	const threads = number(m.reserve.threads, m.cpu.threads, "1");
-	const memory = number(m.reserve.memory_gb, m.memory.total_gb, "any");
-	const read = (i: HTMLInputElement, what: string): number => {
-		if (i.value === "" || !i.checkValidity()) throw new Error(`${what}: ${i.validationMessage === "" ? "enter a number" : i.validationMessage}`);
-		return i.valueAsNumber;
-	};
-	edit(`What ${m.name} keeps for itself`,
-		"Claims can't request this. Count in what its own services use. Claims that are on it already keep what they requested.",
-		el("div", "row",
-			el("label", "", threads, ` of ${m.cpu.threads} threads`),
-			el("label", "", memory, ` of ${m.memory.total_gb} GB of memory`)),
-		async () => call(`nodes/${encodeURIComponent(m.name)}/reserve`, { reserve: { threads: read(threads, "Threads"), memory_gb: read(memory, "Memory") } }));
-	return Promise.resolve();
-}
-
-function editPriority(m: Machine): Promise<void> {
-	const priority = document.createElement("input");
-	priority.type = "number";
-	priority.min = "0.01";
-	priority.max = "100";
-	priority.step = "any";
-	priority.value = String(m.priority);
-	priority.setAttribute("aria-label", "Priority");
-	edit(`Priority of ${m.name}`, "How eagerly the hub picks it over others that fit, too: 1 is normal, less is for machines to spare.", priority,
-		async () => {
-			if (priority.value === "" || !priority.checkValidity()) throw new Error(priority.validationMessage === "" ? "Enter a number" : priority.validationMessage);
-			return call(`nodes/${encodeURIComponent(m.name)}/priority`, { priority: priority.valueAsNumber });
-		});
-	return Promise.resolve();
-}
-
-function editQuiet(m: Machine): Promise<void> {
-	const zone = m.quiet_hours?.zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
-	const rows = el("div", "");
-	const read: (() => Hours | null)[] = [];
-	const add = (h: Hours): void => {
-		const time = (value: string, label: string): HTMLInputElement => {
-			const i = document.createElement("input");
-			i.type = "time";
-			i.value = value;
-			i.setAttribute("aria-label", label);
-			return i;
-		};
-		const from = time(h.from, "From");
-		const to = time(h.to, "To");
-		const boxes = weekdays.map((_, d) => {
-			const i = document.createElement("input");
-			i.type = "checkbox";
-			i.checked = h.days === undefined || h.days.includes(d);
-			return i;
-		});
-		const remove = document.createElement("button");
-		remove.textContent = "Remove";
-		const row = el("div", "hours",
-			el("div", "row", from, "to", to, remove),
-			el("div", "row small", ...weekdays.map((name, d) => el("label", "", boxes[d] ?? null, ` ${name}`))));
-		remove.addEventListener("click", () => {
-			row.remove();
-		});
-		rows.append(row);
-		read.push(() => {
-			if (!row.isConnected) return null;
-			const days = weekdays.map((_, d) => d).filter((d) => boxes[d]?.checked === true);
-			if (days.length === 0) throw new Error("Pick at least one day, or remove the hours.");
-			return days.length === 7 ? { from: from.value, to: to.value } : { from: from.value, to: to.value, days };
-		});
-	};
-	const old = m.quiet_hours?.hours ?? [];
-	for (const h of old.length > 0 ? old : [{ from: "22:00", to: "08:00" }]) add(h);
-	const more = document.createElement("button");
-	more.textContent = "Add more hours";
-	more.addEventListener("click", () => {
-		add({ from: "22:00", to: "08:00" });
-	});
-	edit(`Quiet hours of ${m.name}`,
-		`It takes no new claims then, and those made before have to fit in before. Claims that are on it already go on until they end, or you end them. Days are those the hours start on. Times are in ${zone}.`,
-		rows,
-		() => save(m, m.claimable, { zone, hours: read.map((f) => f()).filter((h) => h !== null) }),
-		more);
-	return Promise.resolve();
-}
-
-function machine(m: Machine): HTMLElement {
-	const c = m.cpu;
-	const claims = m.claims ?? [];
-	const claimedThreads = claims.reduce((n, x) => n + x.want.threads, 0);
-	const mem = m.memory;
-	const kind = [mem.type, mem.speed_mts === undefined ? undefined : `${mem.speed_mts}`].filter((x) => x !== undefined).join("-");
-	const status = !m.online
-		? el("span", "warn", `last seen ${m.last_seen}`)
-		: m.claimable && m.closed !== undefined
-			? el("span", "warn", "quiet hours")
-			: m.claimable && m.warning !== undefined
-				? el("span", "warn", "no new claims")
-				: el("span", m.claimable ? "on" : "dim", m.claimable ? `${m.free.threads} threads, ${Math.floor(m.free.memory_gb)} GB free` : m.closed ?? "disabled");
-	const quiet = m.quiet_hours ?? {};
-	const closing = m.closes_at === undefined ? "" : `, next ${when(m.closes_at)}`;
-	return el("div", m.online ? "card" : "card off",
-		el("div", "head", el("h3", "", m.name), el("span", "small", status)),
-		m.warning === undefined ? null : el("p", "small warning", `⚠ ${m.warning}`),
-		m.description === undefined ? null : el("p", "small dim", m.description),
-		el("p", "small", `${c.sockets > 1 ? `${c.sockets}× ` : ""}${c.model}, ${c.cores} cores, ${c.threads} threads`,
-			c.generation === undefined ? null : ` · ${c.generation}, ${c.year ?? ""}`,
-			c.emulated_archs === undefined ? null : ` · emulates ${c.emulated_archs.join(", ")}`),
-		...(m.gpus ?? []).map((g) => el("p", "small", `${g.name}${g.vram_gb === undefined ? "" : `, ${g.vram_gb} GB`}${g.busy_percent === undefined ? "" : `, ${g.busy_percent}% busy`}`)),
-		bar("CPU", m.load.cpu_percent, 100, `${m.load.cpu_percent}% busy`),
-		bar("Requested", claimedThreads, c.threads, `${claimedThreads} of ${c.threads} threads`),
-		bar("Memory", mem.total_gb - mem.available_gb, mem.total_gb, `${(mem.total_gb - mem.available_gb).toFixed(0)} of ${mem.total_gb.toFixed(0)} GB`),
-		el("p", "small dim", [kind, ...(m.disks ?? []).filter((d) => d.fs !== "tmpfs").map((d) => `${d.path}: ${d.free_gb.toFixed(0)} GB free`), m.system.os].filter((x) => x !== "").join(" · ")),
-		(m.top_units ?? []).length === 0 ? null : el("p", "small dim", `Busiest: ${(m.top_units ?? []).slice(0, 3).map((u) => `${u.name} (${u.cores_used} cores, ${u.memory_gb} GB)`).join(", ")}`),
-		el("p", "small dim", `Keeps ${m.reserve.threads} threads, ${m.reserve.memory_gb} GB for itself · priority ${m.priority}${m.can_untrusted ? ` · ${m.untrusted ? "takes" : "no"} untrusted claims` : ""}`),
-		(quiet.hours ?? []).length === 0 ? null : el("p", "small", `Quiet ${quietText(quiet)}${closing}`),
-		claims.length === 0 ? null : el("ul", "", ...claims.map((x) => claimItem(x, "until"))),
-		el("div", "row",
-			button(m.claimable ? "Disable" : "Enable", "small", () => save(m, !m.claimable, quiet),
-				m.claimable && claims.length > 0 ? `Disable ${m.name}? The ${claims.length} claim(s) on it go on until they end, or you end them.` : ""),
-			button("Description", "small", () => editDescription(m)),
-			button("Reserve", "small", () => editReserve(m)),
-			button("Priority", "small", () => editPriority(m)),
-			m.can_untrusted ? button(m.untrusted ? "Refuse untrusted" : "Allow untrusted", "small", () => call(`nodes/${encodeURIComponent(m.name)}/untrusted`, { untrusted: !m.untrusted }),
-				m.untrusted ? "" : `Let ${m.name} take claims for untrusted code? They are kept off private addresses and its own, but reach every public one, also those of services on it.`) : null,
-			button("Quiet hours", "small", () => editQuiet(m)),
-			m.rental !== undefined ? null : button("Delete", "small", () => call(`nodes/${encodeURIComponent(m.name)}/delete`, {}),
-				`Delete ${m.name}?${claims.length > 0 ? ` This ends the ${claims.length} claim(s) on it.` : ""} To add it again, it needs a new token, unless it uses the one our machines share.`)));
 }
 
 function servers(s: State): void {
@@ -521,10 +224,27 @@ function updating(s: State): void {
 		el("div", "row", command, copy));
 }
 
+function machines(s: State): void {
+	if (reading("machines")) return; // not under the pointer of someone who reads a graph
+	const focused = document.activeElement?.id ?? "";
+	const legend = el("div", "legend small dim",
+		el("span", "", "The last hour:"),
+		el("span", "", el("span", "key cpu"), "CPU"),
+		el("span", "", el("span", "key memory"), "memory"),
+		el("span", "", el("span", "key gpu"), "GPU"),
+		el("span", "", el("span", "key requested"), "requested by claims"));
+	show("machines", "Machines", ...(s.nodes.length > 0 ? [legend, el("div", "grid", ...s.nodes.map(machine))] : [el("p", "dim", "No machine has reported yet.")]),
+		s.gone.length === 0 ? null : el("p", "row small dim", "No longer listed:", ...s.gone.map((name) =>
+			el("span", "gone", name, iconButton("chart", `Usage of ${name}`, () => {
+				openMachineStats(name);
+			})))));
+	if (focused !== "") document.getElementById(focused)?.focus({ preventScroll: true });
+}
+
 function render(s: State): void {
 	byId("user").textContent = s.user;
 	approvals(s);
-	show("machines", "Machines", s.nodes.length > 0 ? el("div", "grid", ...s.nodes.map(machine)) : el("p", "dim", "No machine has reported yet."));
+	machines(s);
 	servers(s);
 	show("queue", "Queue", ...(s.queue.length > 0 ? [el("ul", "", ...s.queue.map((c) => claimItem(c, "waits until")))] : []));
 	show("notes", "Notes", ...(s.notes.length > 0 ? [el("ul", "", ...s.notes.map((n) =>
@@ -539,14 +259,14 @@ function render(s: State): void {
 }
 
 function isState(v: unknown): v is State {
-	return typeof v === "object" && v !== null && "nodes" in v && Array.isArray(v.nodes) && "servers" in v && Array.isArray(v.servers);
+	return typeof v === "object" && v !== null && "nodes" in v && Array.isArray(v.nodes) && "servers" in v && Array.isArray(v.servers) && "gone" in v && Array.isArray(v.gone);
 }
 
 async function refresh(): Promise<void> {
 	const s = await call("state");
 	if (!isState(s)) throw new Error("The hub sent something else than its state.");
 	render(s);
-	if (passing) byId("error").hidden = true;
+	clearRefreshError();
 }
 
 async function loop(): Promise<void> {
@@ -554,5 +274,6 @@ async function loop(): Promise<void> {
 	setTimeout(() => void loop(), 5000);
 }
 
-startUsage(failRefresh);
+onRefresh(refresh);
+startRecent(failRefresh);
 void loop();

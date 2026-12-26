@@ -289,9 +289,7 @@ func (h *Hub) Save() {
 func (h *Hub) Close() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	for node := range h.usage.open {
-		h.usage.finish(node, h.cfg.Now())
-	}
+	h.usage.finishAll(h.cfg.Now())
 	h.saveOrLog()
 }
 
@@ -475,6 +473,11 @@ func (h *Hub) Report(secret string, r report.Report) error {
 	old := h.st.Nodes[n.Report.Hostname]
 	h.st.Nodes[n.Report.Hostname] = n
 	h.usage.report(n.Report, now)
+	for _, c := range h.loginsOn(n.Report.Hostname) {
+		if h.login(c).HostKey != "" { // or the login may still be that of the claim before
+			h.usage.reportClaim(c, n.Report, now)
+		}
+	}
 	if h.schedule() || unused != nil || old == nil ||
 		!slices.Equal(old.Report.Logins, n.Report.Logins) {
 		h.saveOrLog()

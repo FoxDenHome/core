@@ -3,10 +3,12 @@ package collect
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 const epyc = `processor	: 0
@@ -126,5 +128,41 @@ func TestCollect(t *testing.T) {
 	}
 	if r.Load.CPUPercent < 0 || r.Load.CPUPercent > 100 {
 		t.Errorf("CPU at %v%%", r.Load.CPUPercent)
+	}
+}
+
+func TestClaimCores(t *testing.T) {
+	dir := t.TempDir()
+	set := func(unit string, usec int) {
+		t.Helper()
+		d := filepath.Join(dir, "foxcompute.slice", unit)
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(d, "cpu.stat"), fmt.Appendf(nil, "usage_usec %d\nuser_usec 1\n", usec), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c := New(Options{})
+	start := time.Now()
+	step := func(after time.Duration) map[int]float64 {
+		_, cores := c.top(start.Add(after), dir)
+		c.lastTime = start.Add(after)
+		return cores
+	}
+	set("foxcompute-claim-1.service", 1_000_000)
+	set("foxcompute-net-1.service", 1_000_000)
+	if got := step(0); len(got) != 0 {
+		t.Errorf("a rate from one number: %v", got)
+	}
+	set("foxcompute-claim-1.service", 26_000_000)
+	set("foxcompute-net-1.service", 26_000_000)
+	set("foxcompute-claim-12.service", 5)
+	if got := step(10 * time.Second); len(got) != 1 || got[1] != 2.5 {
+		t.Errorf("%v", got)
+	}
+	set("foxcompute-claim-1.service", 7) // another claim got the login
+	if got := step(20 * time.Second); len(got) != 1 || got[12] != 0 {
+		t.Errorf("%v", got)
 	}
 }

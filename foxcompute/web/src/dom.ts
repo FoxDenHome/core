@@ -9,6 +9,13 @@ export function el(tag: string, cls: string, ...children: Child[]): HTMLElement 
 	return e;
 }
 
+export function svg(tag: string, attributes: Record<string, string | number>, ...children: (Node | string)[]): SVGElement {
+	const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+	for (const [k, v] of Object.entries(attributes)) e.setAttribute(k, String(v));
+	e.append(...children);
+	return e;
+}
+
 export function byId(id: string): HTMLElement {
 	const e = document.getElementById(id);
 	if (e === null) throw new Error(`no #${id}`);

@@ -21,6 +21,8 @@ type Report struct {
 	Logins   []Login   `json:"logins,omitempty"`
 	// ClaimMemoryGB is what the claims use, by the number of their login
 	ClaimMemoryGB map[int]float64 `json:"claim_memory_gb,omitempty"`
+	// ClaimCores is how many threads they kept busy since the last report
+	ClaimCores map[int]float64 `json:"claim_cores,omitempty"`
 }
 
 // Meta is what the machine's config says about it, not what was measured.

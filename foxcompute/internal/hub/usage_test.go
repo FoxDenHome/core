@@ -199,3 +199,77 @@ func TestUsageAPI(t *testing.T) {
 		t.Errorf("without hours: %d", code)
 	}
 }
+
+func TestClaimEfficiency(t *testing.T) {
+	e := newEnv(t)
+	e.busy("a", 10, nil)
+	c := e.claimOK(Want{Threads: 4, MemoryGB: 8})
+	local, err := e.Announce("t", "agent", "test", Want{Node: "a", Threads: 1, MemoryGB: 1}, 60)
+	if err != nil {
+		t.Fatal(err)
+	}
+	uses := func(key string, cores, memory map[int]float64) {
+		t.Helper()
+		e.machine("a", 16, 64, func(r *report.Report) {
+			r.Logins = []report.Login{{Claim: c.ID, HostKey: key}}
+			r.ClaimCores, r.ClaimMemoryGB = cores, memory
+		})
+	}
+	uses("", map[int]float64{1: 4}, map[int]float64{1: 8}) // still that of whoever had the login before
+	if u := e.usageOf(1); u.Claims[0].Efficiency != nil {
+		t.Fatalf("measured without a login: %+v", u.Claims[0].Efficiency)
+	}
+	uses("key", nil, map[int]float64{1: 2}) // no rate yet
+	e.now = e.now.Add(15 * time.Second)
+	uses("key", map[int]float64{1: 12}, map[int]float64{1: 2}) // three times the request is no more than all of it
+	e.now = e.now.Add(15 * time.Second)
+	uses("key", map[int]float64{1: 2}, map[int]float64{1: 11})
+	check := func(when string) {
+		t.Helper()
+		var found *Efficiency
+		for _, u := range e.usageOf(48).Claims {
+			if u.ID == c.ID {
+				found = u.Efficiency
+			} else if u.ID == local.Claim.ID && u.Efficiency != nil {
+				t.Errorf("%s: announced work isn't measured: %+v", when, u.Efficiency)
+			}
+		}
+		if found == nil || *found.CPUPercent != 75 || *found.Threads != 7 || *found.MemoryPercent != 50 || *found.MemoryGB != 5 || found.MemoryPeakGB != 11 {
+			t.Fatalf("%s: %+v", when, found)
+		}
+		u, err := e.ClaimUsage(c.ID)
+		if err != nil || u.Step != 120 || u.CPUPercent[0] == nil || *u.CPUPercent[0] != 75 || *u.MemoryPercent[0] != 50 || *u.Threads[0] != 7 || *u.MemoryGB[0] != 5 {
+			t.Fatalf("%s: %v %+v", when, err, u)
+		}
+	}
+	check("while it goes on")
+	if _, err := e.Release("t", c.ID); err != nil {
+		t.Fatal(err)
+	}
+	e.now = e.now.Add(3 * time.Minute)
+	e.Tick()
+	if len(e.usage.openClaims) != 0 {
+		t.Error("the sample of a claim that is over stays open")
+	}
+	e.now = e.now.Add(26 * time.Hour)
+	e.Tick()
+	check("a day later")
+	e.open(e.cfg.StateFile)
+	check("after a restart")
+	if _, err := e.ClaimUsage("c-none"); err == nil {
+		t.Error("a claim that never was has usage")
+	}
+}
+
+func TestGoneMachines(t *testing.T) {
+	e := newEnv(t)
+	e.busy("a", 10, nil)
+	e.busy("b", 10, nil)
+	e.now = e.now.Add(time.Hour)
+	if err := e.DeleteNode("a"); err != nil {
+		t.Fatal(err)
+	}
+	if s := e.adminState("me"); len(s.Gone) != 1 || s.Gone[0] != "a" || len(s.Nodes) != 1 {
+		t.Errorf("%+v", s.Gone)
+	}
+}

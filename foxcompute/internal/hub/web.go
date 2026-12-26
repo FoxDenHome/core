@@ -95,21 +95,23 @@ func (h *Hub) MachineHandler(agentDir string) http.Handler {
 
 // adminState is everything the page shows.
 type adminState struct {
-	User     string   `json:"user"`
-	URL      string   `json:"url"`
-	Overview          // nodes, queue, notes, active servers
-	Tokens   []Token  `json:"tokens"`
-	Machines []Token  `json:"machine_tokens"`
-	History  []Rental `json:"history"`
-	Orphans  []Orphan `json:"orphans"`
-	Limits   Limits   `json:"limits"`
-	CanRent  []string `json:"can_rent"`
+	User     string  `json:"user"`
+	URL      string  `json:"url"`
+	Overview         // nodes, queue, notes, active servers
+	Tokens   []Token `json:"tokens"`
+	Machines []Token `json:"machine_tokens"`
+	// Gone are machines that aren't listed any more, but were in the last keepUsage
+	Gone    []string `json:"gone"`
+	History []Rental `json:"history"`
+	Orphans []Orphan `json:"orphans"`
+	Limits  Limits   `json:"limits"`
+	CanRent []string `json:"can_rent"`
 }
 
 func (h *Hub) adminState(user string) adminState {
 	s := adminState{
 		User: user, URL: h.cfg.PublicURL, Overview: h.Overview(), Limits: h.cfg.Limits,
-		History: []Rental{}, Orphans: []Orphan{}, CanRent: []string{},
+		Gone: []string{}, History: []Rental{}, Orphans: []Orphan{}, CanRent: []string{},
 	}
 	for _, p := range h.cfg.Market.Providers {
 		if p.CanRent() {
@@ -132,6 +134,11 @@ func (h *Hub) adminState(user string) adminState {
 	for _, r := range slices.Backward(h.st.Rentals) {
 		if !r.active() && r.State != RentalPending && len(s.History) < 20 {
 			s.History = append(s.History, *r)
+		}
+	}
+	for _, name := range h.usage.nodes() {
+		if h.st.Nodes[name] == nil {
+			s.Gone = append(s.Gone, name)
 		}
 	}
 	s.Orphans = append(s.Orphans, h.orphans...)
@@ -157,6 +164,10 @@ func (h *Hub) AdminHandler() http.Handler {
 			return
 		}
 		u, err := h.Usage(hours)
+		reply(w, u, err)
+	})
+	mux.HandleFunc("GET /api/claims/{id}/usage", func(w http.ResponseWriter, r *http.Request) {
+		u, err := h.ClaimUsage(r.PathValue("id"))
 		reply(w, u, err)
 	})
 	type decision struct {

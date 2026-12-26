@@ -70,7 +70,7 @@ func (c *Collector) collect(ctx context.Context, now time.Time) report.Report {
 	}
 	r.System.VM = slices.Contains(r.CPU.Features, "hypervisor")
 	r.Load = c.load()
-	r.Top = c.top(now)
+	r.Top, r.ClaimCores = c.top(now, "/sys/fs/cgroup")
 	r.ClaimMemoryGB = claimMemory("/sys/fs/cgroup/foxcompute.slice")
 	c.lastTime = now
 	return r
@@ -453,15 +453,24 @@ func pressure(what string) float64 {
 	return 0
 }
 
+// claimSlot is the number of the login a unit is for, 0 if it is for none.
+func claimSlot(unit string) int {
+	number, ok := strings.CutPrefix(strings.TrimSuffix(unit, ".service"), "foxcompute-claim-")
+	if !ok {
+		return 0
+	}
+	slot, _ := strconv.Atoi(number)
+	return slot
+}
+
 // claimMemory is what each claim uses, without the page cache, as that isn't
 // missing from the available memory either.
 func claimMemory(slice string) map[int]float64 {
 	out := map[int]float64{}
 	files, _ := filepath.Glob(slice + "/foxcompute-claim-*.service/memory.stat")
 	for _, file := range files {
-		number := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(filepath.Dir(file)), "foxcompute-claim-"), ".service")
-		slot, err := strconv.Atoi(number)
-		if err != nil {
+		slot := claimSlot(filepath.Base(filepath.Dir(file)))
+		if slot == 0 {
 			continue
 		}
 		var used uint64
@@ -476,12 +485,14 @@ func claimMemory(slice string) map[int]float64 {
 	return out
 }
 
-// top finds the units using the most CPU and memory, from their cgroups.
-func (c *Collector) top(now time.Time) []report.Unit {
+// top finds the units using the most CPU and memory, from their cgroups, and how many
+// threads each claim keeps busy.
+func (c *Collector) top(now time.Time, cgroups string) ([]report.Unit, map[int]float64) {
 	usage := map[string]uint64{}
+	claims := map[int]float64{}
 	var out []report.Unit
 	for _, slice := range []string{"system.slice", "machine.slice", "user.slice", "foxcompute.slice"} {
-		dirs, _ := filepath.Glob("/sys/fs/cgroup/" + slice + "/*/cpu.stat")
+		dirs, _ := filepath.Glob(cgroups + "/" + slice + "/*/cpu.stat")
 		for _, stat := range dirs {
 			dir := filepath.Dir(stat)
 			var usec uint64
@@ -501,14 +512,18 @@ func (c *Collector) top(now time.Time) []report.Unit {
 			}
 			if last, ok := c.units[dir]; ok && usec >= last {
 				if d := now.Sub(c.lastTime).Microseconds(); d > 0 {
-					u.Cores = round(float64(usec-last) / float64(d))
+					cores := float64(usec-last) / float64(d)
+					u.Cores = round(cores)
+					if slot := claimSlot(u.Name); slot > 0 {
+						claims[slot] = math.Round(cores*1000) / 1000
+					}
 				}
 			}
 			out = append(out, u)
 		}
 	}
 	c.units = usage
-	return busiest(out)
+	return busiest(out), claims
 }
 
 // busiest keeps the few that matter, the busiest first.
