@@ -83,6 +83,18 @@ func TestCollectMac(t *testing.T) {
 	}
 }
 
+func TestMacBattery(t *testing.T) {
+	if on, p := macBattery("Now drawing from 'AC Power'\n"); on || p != nil {
+		t.Errorf("without one: %v, %v", on, p)
+	}
+	if on, p := macBattery("Now drawing from 'AC Power'\n -InternalBattery-0 (id=1)\t29%; charging; 1:00 remaining present: true\n"); on || p == nil || *p != 29 {
+		t.Errorf("charging: %v, %v", on, p)
+	}
+	if on, p := macBattery(macOutput["pmset"]); !on || p == nil || *p != 80 {
+		t.Errorf("unplugged: %v, %v", on, p)
+	}
+}
+
 // Nothing it runs has to work.
 func TestCollectMacWithoutOutput(t *testing.T) {
 	c := New(Options{})

@@ -120,6 +120,20 @@ func (h *Hub) suits(n *Node, w Want, minutes int) string {
 	return ""
 }
 
+// minBattery is the charge in percent that a machine needs to take new claims, plugged in or not.
+const minBattery = 30
+
+// unpowered says why a machine's battery keeps it from taking new claims, "" if it doesn't.
+func unpowered(s report.System) string {
+	if s.OnBattery {
+		return "on battery"
+	}
+	if p := s.BatteryPercent; p != nil && *p < minBattery {
+		return fmt.Sprintf("battery at %d%%, below %d%%", *p, minBattery)
+	}
+	return ""
+}
+
 // blocked says why a machine that suits can't take the claim now, "" if it can.
 func (h *Hub) blocked(n *Node, w Want, minutes int) string {
 	r := n.Report
@@ -132,8 +146,8 @@ func (h *Hub) blocked(n *Node, w Want, minutes int) string {
 	if !h.online(n) {
 		return "offline"
 	}
-	if r.System.OnBattery {
-		return "on battery"
+	if why := unpowered(r.System); why != "" {
+		return why
 	}
 	on := h.claimsOn(r.Hostname)
 	if h.freeSlot(n) == 0 {

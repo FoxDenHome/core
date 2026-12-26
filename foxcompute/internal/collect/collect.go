@@ -391,16 +391,37 @@ func system() report.System {
 	}
 	slices.Sort(s.Tools)
 	s.Tools = slices.Compact(s.Tools)
-	supplies, _ := filepath.Glob("/sys/class/power_supply/*")
-	for _, p := range supplies {
-		// Batteries of mice and the like have scope "Device"
-		if readString(p+"/type") == "Battery" && readString(p+"/scope") != "Device" && readString(p+"/status") == "Discharging" {
-			s.OnBattery = true
-		}
-	}
+	s.OnBattery, s.BatteryPercent = battery("/sys/class/power_supply")
 	up, _, _ := strings.Cut(readString("/proc/uptime"), ".")
 	s.UptimeS, _ = strconv.ParseInt(up, 10, 64)
 	return s
+}
+
+// battery says whether a battery is what the machine runs on, and the charge of its emptiest one
+// in percent, nil if there is none that knows. That it discharges isn't enough for the first:
+// Framework laptops report that at times when they are full and plugged in, with the charger
+// still online.
+func battery(dir string) (on bool, percent *int) {
+	discharging, plugged := false, false
+	supplies, _ := filepath.Glob(dir + "/*")
+	for _, p := range supplies {
+		if readString(p+"/scope") == "Device" { // of mice and the like
+			continue
+		}
+		switch readString(p + "/type") {
+		case "Mains":
+			plugged = plugged || readString(p+"/online") == "1"
+		case "Battery":
+			if readString(p+"/present") == "0" {
+				continue
+			}
+			if charge, err := strconv.Atoi(readString(p + "/capacity")); err == nil && (percent == nil || charge < *percent) {
+				percent = &charge
+			}
+			discharging = discharging || readString(p+"/status") == "Discharging"
+		}
+	}
+	return discharging && !plugged, percent
 }
 
 func osName(release string) string {

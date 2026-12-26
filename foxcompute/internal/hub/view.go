@@ -66,8 +66,8 @@ func (h *Hub) Overview() Overview {
 			CPU: r.CPU, Memory: r.Memory, GPUs: r.GPUs, Disks: r.Disks, System: r.System, Load: r.Load, Top: r.Top,
 			Rental: n.Rental,
 		}
-		if v.Online && r.System.OnBattery {
-			v.Warning = "on battery, so it takes no new claims"
+		if why := unpowered(r.System); v.Online && why != "" {
+			v.Warning = why + ", so it takes no new claims"
 		}
 		if v.Online && v.Closed == "" && v.Warning == "" {
 			v.Free = h.room(n)

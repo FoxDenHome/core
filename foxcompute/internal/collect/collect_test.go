@@ -118,6 +118,52 @@ func TestEmulated(t *testing.T) {
 	}
 }
 
+func TestBattery(t *testing.T) {
+	type supply map[string]string
+	mains := func(online string) supply { return supply{"type": "Mains", "online": online} }
+	bat := func(status, capacity string) supply {
+		return supply{"type": "Battery", "status": status, "present": "1", "capacity": capacity}
+	}
+	const unknown = -1
+	for name, c := range map[string]struct {
+		supplies map[string]supply
+		on       bool
+		percent  int
+	}{
+		"none":                    {nil, false, unknown},
+		"desktop with a mouse":    {map[string]supply{"hidpp_battery_0": {"type": "Battery", "scope": "Device", "status": "Discharging", "capacity": "5"}}, false, unknown},
+		"unplugged":               {map[string]supply{"ACAD": mains("0"), "BAT1": bat("Discharging", "80")}, true, 80},
+		"unplugged, no mains":     {map[string]supply{"BAT1": bat("Discharging", "80")}, true, 80},
+		"charging":                {map[string]supply{"ACAD": mains("1"), "BAT1": bat("Charging", "0")}, false, 0},
+		"full":                    {map[string]supply{"ACAD": mains("1"), "BAT1": bat("Not charging", "100")}, false, 100},
+		"plugged in, discharging": {map[string]supply{"ACAD": mains("1"), "BAT1": bat("Discharging", "100")}, false, 100},
+		"mains listed last":       {map[string]supply{"BAT1": bat("Discharging", "100"), "ZAC": mains("1")}, false, 100},
+		"two":                     {map[string]supply{"ACAD": mains("1"), "BAT0": bat("Charging", "5"), "BAT1": bat("Charging", "90")}, false, 5},
+		"not present":             {map[string]supply{"ACAD": mains("1"), "BAT1": {"type": "Battery", "present": "0", "capacity": "0"}}, false, unknown},
+		"charge unknown":          {map[string]supply{"BAT1": {"type": "Battery", "status": "Discharging"}}, true, unknown},
+	} {
+		dir := t.TempDir()
+		for s, files := range c.supplies {
+			if err := os.Mkdir(filepath.Join(dir, s), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			for f, v := range files {
+				if err := os.WriteFile(filepath.Join(dir, s, f), []byte(v+"\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		on, p := battery(dir)
+		percent := unknown
+		if p != nil {
+			percent = *p
+		}
+		if on != c.on || percent != c.percent {
+			t.Errorf("%s: %v, %d%%", name, on, percent)
+		}
+	}
+}
+
 // This machine, whatever it is.
 func TestCollect(t *testing.T) {
 	c := New(Options{Disks: []string{"/", "/tmp"}})

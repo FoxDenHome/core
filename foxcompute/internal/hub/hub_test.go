@@ -331,6 +331,24 @@ func TestOnBattery(t *testing.T) {
 	}
 }
 
+// One that is plugged in with a low battery charges first.
+func TestLowBattery(t *testing.T) {
+	e := newEnv(t)
+	charge := func(percent int) NodeView {
+		e.machine("laptop", 16, 64, func(r *report.Report) { r.System.BatteryPercent = &percent })
+		return e.Overview().Nodes[0]
+	}
+	if n := charge(29); n.Warning != "battery at 29%, below 30%, so it takes no new claims" || n.Free != (Room{}) {
+		t.Errorf("low: %q, %+v", n.Warning, n.Free)
+	}
+	if c := e.claimOK(Want{Threads: 1, MemoryGB: 1}); c.State != ClaimQueued {
+		t.Errorf("claimed with a low battery: %+v", c)
+	}
+	if n := charge(30); n.Warning != "" || len(n.Claims) != 1 {
+		t.Errorf("charged: %+v", n)
+	}
+}
+
 func TestExclusive(t *testing.T) {
 	e := newEnv(t)
 	e.machine("a", 16, 64, nil)

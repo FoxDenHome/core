@@ -93,15 +93,17 @@ const (
 
 type System struct {
 	// Platform is empty in the reports of agents from before there was anything but Linux.
-	Platform  string   `json:"platform,omitempty"`
-	OS        string   `json:"os"`
-	Kernel    string   `json:"kernel"`
-	Machine   string   `json:"machine,omitempty"`
-	VM        bool     `json:"vm"`
-	KVM       bool     `json:"kvm"`
-	OnBattery bool     `json:"on_battery,omitempty"`
-	Tools     []string `json:"tools,omitempty"`
-	UptimeS   int64    `json:"uptime_s"`
+	Platform  string `json:"platform,omitempty"`
+	OS        string `json:"os"`
+	Kernel    string `json:"kernel"`
+	Machine   string `json:"machine,omitempty"`
+	VM        bool   `json:"vm"`
+	KVM       bool   `json:"kvm"`
+	OnBattery bool   `json:"on_battery,omitempty"`
+	// BatteryPercent is the charge of its emptiest battery, nil if there is none that knows.
+	BatteryPercent *int     `json:"battery_percent,omitempty"`
+	Tools          []string `json:"tools,omitempty"`
+	UptimeS        int64    `json:"uptime_s"`
 }
 
 type Load struct {
