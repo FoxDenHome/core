@@ -93,6 +93,7 @@ make test       # go vet + go test (CI also runs golangci-lint)
 # foxcompute (run from foxcompute/; make needs tsc and esbuild, as below)
 make test       # tsc + go vet + go test
 make run        # admin page on http://127.0.0.1:8180, MCP and the HTTP API (/v1/docs) on :8181, with an agent on this machine
+make test-macos # the logins of claims on a Mac, on this one (needs root, not in CI)
 ./claim.py --cpu 8 --ram 16 --time 2h [--gpu] [-- COMMAND]   # an SSH session on a machine (token from the admin page)
 
 # mediashrink (run from mediashrink/; needs ffmpeg-full, mkvtoolnix-cli, dovi-tool and hdr10plus_tool)

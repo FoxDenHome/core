@@ -1,0 +1,176 @@
+#!/bin/bash
+# Tests the logins of claims on this Mac, as macOS can't run in CI: what logins-test.nix is for Linux.
+#   make test-macos    (builds foxcompute-logins, and asks for your password)
+# It makes a user called foxcompute-test-1 with the functions of the installer, runs foxcompute-logins
+# with orders of its own, logs in, builds something, starts a simulator, ends the claim, and
+# looks at what is left. Then it removes all of it. It talks to no hub, and leaves what is installed alone.
+# shellcheck disable=SC2016,SC2319
+set -uo pipefail
+cd "$(dirname "$0")" || exit 1
+[ "$(uname -s)" = Darwin ] && [ "$(id -u)" = 0 ] || {
+	echo "run this with sudo, on a Mac" >&2
+	exit 1
+}
+program=$PWD/bin/foxcompute-logins
+[ -x "$program" ] || {
+	echo "build it first: make test-macos" >&2
+	exit 1
+}
+installer=$(sed '$d' internal/hub/install-macos.sh | sed "s|^hub=.*|hub=none|")
+eval "$installer"
+set +e
+
+user=foxcompute-test-1
+uid=60950
+dir=/opt/foxcompute-test
+port=23990
+work=$(mktemp -d /private/tmp/foxcompute-test.XXXXXX)
+daemon="" failed=0
+person=${SUDO_USER:-}
+
+# shellcheck disable=SC2329 # by the trap
+clean_up() {
+	trap - EXIT
+	[ -z "$daemon" ] || kill "$daemon" 2>/dev/null
+	wait 2>/dev/null
+	(remove_user "$user")
+	allow_cron "$user"
+	delete_dir "$dir"
+	rm -rf "$work"
+	if [ -n "$(user_id "$user")" ] || [ -e "$dir" ]; then echo "NOT CLEANED UP: user $user or $dir"; fi
+}
+
+result() { # STATUS NAME
+	if [ "$1" = 0 ]; then
+		echo "ok    $2"
+	else
+		echo "FAIL  $2"
+		failed=1
+	fi
+}
+
+limited() { # SECONDS COMMAND...
+	perl -e 'alarm shift; exec @ARGV' "$@"
+}
+
+orders() { # CLAIM MEMORY_MB LIMIT_MB, or nothing for none
+	local claims=""
+	[ $# = 0 ] || claims='{"claim":"'$1'","slot":1,"threads":4,"memory_mb":'$2',"memory_limit_mb":'$3',"cpu_limit_percent":400,"oom_score_adjust":900,"expires":"'$(date -u -v+20M +%Y-%m-%dT%H:%M:%SZ)'","keys":["'$key'"]}'
+	echo '{"hash":"x","memory_mb":32000,"claims":['"$claims"']}' >"$work/orders.new"
+	mv "$work/orders.new" "$work/orders.json"
+}
+
+ready() { # CLAIM
+	for _ in $(seq 60); do
+		case "$(cat "$dir/run/status.json" 2>/dev/null)" in *'"'"$1"'","host_key"'*) return 0 ;; esac
+		sleep 0.5
+	done
+	return 1
+}
+
+login() { # SECONDS COMMAND
+	limited "$1" ssh -F none -n -p $((port + 1)) -i "$work/key" -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes \
+		-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR "$user@127.0.0.1" "$2"
+}
+
+check() { # NAME SECONDS COMMAND
+	login "$2" "$3" >"$work/out" 2>&1
+	local status=$?
+	result "$status" "$1"
+	[ "$status" = 0 ] || tail -n 15 "$work/out" | sed 's/^/        /'
+}
+
+[ -z "$(user_id "$user")" ] && [ ! -e "$dir" ] || {
+	echo "$user or $dir is there already, from a test that was killed? Look at them, and remove them first" >&2
+	rm -rf "$work"
+	exit 1
+}
+trap clean_up EXIT
+trap 'exit 130' INT TERM
+
+echo "macOS $(sw_vers -productVersion), making the user $user ..."
+(
+	set -e
+	make_dir "$dir"
+	make_user "$user" "$uid" "$dir/1/home" /bin/zsh
+	deny_cron "$user"
+) || exit 1
+ssh-keygen -q -t ed25519 -N '' -C '' -f "$work/key"
+key=$(sed 's/ *$//' "$work/key.pub")
+orders c-one 8000 12000
+"$program" -slots 1 -port "$port" -user foxcompute-test- -dir "$dir" -run-dir "$dir/run" -orders "$work/orders.json" \
+	-sshd /usr/sbin/sshd -path /opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin 2>"$work/log" &
+daemon=$!
+
+ready c-one
+result $? "a claim gets a login"
+check "logging in" 15 'test "$(id -un)" = '"$user"' && test "$PWD" = '"$dir"'/1/home && touch file "$TMPDIR/file"'
+check "it isn't in staff or admin" 15 'id; ! id -Gn | tr " " "\n" | grep -qxE "staff|admin|wheel"'
+if [ -n "$person" ]; then
+	check "it can't look into ${person}'s home" 15 "! ls ~$person/"
+fi
+check "it can't read its host key's directory of others, or write there" 15 '! touch '"$dir"'/x && ! touch '"$dir"'/run/1/x'
+check "cron refuses it" 15 '! (echo "* * * * * true" | crontab -)'
+# Only told, as nothing here can change it: macOS asks people which programs may use the local network
+gateway=$(route -n get default 2>/dev/null | awk '$1 == "gateway:" { print $2 }')
+login 10 "ping -c 1 -t 3 $gateway" >/dev/null 2>&1 && echo "info  it reaches the LAN" || echo "info  it does not reach the LAN's gateway"
+
+if [ -d /Applications/Xcode.app ]; then
+	(check "a package builds and runs with swift, and builds for iOS with xcodebuild" 150 \
+		'mkdir hello && cd hello && swift package init --type executable --name hello && swift run && cd .. &&
+		mkdir lib && cd lib && swift package init --type library --name lib &&
+		xcodebuild -scheme lib -destination "generic/platform=iOS Simulator" build' >"$work/build" 2>&1
+	exit "$failed") &
+	build=$!
+	# Its own file for the output
+	login 150 'type=$(xcrun simctl list devicetypes | sed -n "s/^iPhone.*(\(com\.apple[^)]*\)).*/\1/p" | head -n 1)
+		id=$(xcrun simctl create test "$type") && xcrun simctl boot "$id" && xcrun simctl bootstatus "$id" &&
+		xcrun simctl spawn "$id" launchctl print system >/dev/null' >"$work/simulator" 2>&1
+	simulator=$?
+	wait "$build" || failed=1
+	cat "$work/build"
+	result "$simulator" "an iOS simulator starts"
+	[ "$simulator" = 0 ] || tail -n 15 "$work/simulator" | sed 's/^/        /'
+else
+	echo "info  no Xcode here, so nothing was built"
+fi
+
+echo "Leaving things behind ..."
+login 15 'nohup sleep 9999 >/dev/null 2>&1 & (trap "" TERM HUP; nohup sh -c "while :; do sleep 1; done" >/dev/null 2>&1 &)
+	touch /tmp/'"$user"' /Users/Shared/'"$user"' "$(getconf DARWIN_USER_TEMP_DIR)/left"
+	touch stuck && chflags uchg stuck
+	hdiutil create -quiet -size 5m -fs HFS+ -volname '"$user"' image.dmg && hdiutil attach -quiet -nobrowse image.dmg
+	launchctl submit -l test-left -- /bin/sleep 9999
+	launchctl disable user/'"$uid"'/network.foxden.foxcompute-claim-1; true' >/dev/null 2>&1
+result "$([ -e "/private/tmp/$user" ] && [ -d "/Volumes/$user" ]; echo $?)" "it could leave files and a disk image"
+
+orders c-one 100 300
+login 40 'exec perl -e '"'"'$x = "a" x (1 << 30); $x =~ tr/a/b/; sleep 35'"'" >/dev/null 2>&1
+status=$?
+result "$([ "$status" = 137 ] || [ "$status" = 255 ]; echo $?)" "a process beyond the memory limit is killed (status $status)"
+
+orders
+for _ in $(seq 60); do
+	[ -e "$dir/1" ] || break
+	sleep 0.5
+done
+result "$([ ! -e "$dir/1" ]; echo $?)" "the claim's files are gone"
+left=$(ps -Axo ruid=,uid=,pid=,comm= | awk -v u="$uid" '$1 == u || $2 == u')
+result "$([ -z "$left" ]; echo $?)" "its processes are gone"
+[ -z "$left" ] || echo "$left"
+left=$(ls -d "/private/tmp/$user" "/Users/Shared/$user" "/Volumes/$user" 2>/dev/null; find /private/var/folders -maxdepth 4 -name left -user "$uid" 2>/dev/null)
+result "$([ -z "$left" ]; echo $?)" "nothing is left in shared directories"
+[ -z "$left" ] || echo "$left"
+
+orders c-two 1000 2000
+ready c-two
+result $? "the next claim gets the same login"
+check "it is empty, and has a place for temporary files" 15 'test -z "$(ls -A | grep -v "^\.")" && touch "$(getconf DARWIN_USER_TEMP_DIR)/x" && ! launchctl list test-left'
+
+if [ "$failed" != 0 ]; then
+	echo "--- foxcompute-logins:"
+	tail -n 40 "$work/log"
+	echo "--- sshd:"
+	tail -n 10 "$dir/run/1/sshd.log" 2>/dev/null
+fi
+exit "$failed"

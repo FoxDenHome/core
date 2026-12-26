@@ -3,6 +3,7 @@
 
     claim.py --cpu 8 --ram 16 --time 2h
     claim.py --cpu 4 --ram 8 --gpu -- nvidia-smi
+    claim.py --os macos -- xcodebuild -version
 
 The session is a login made for the claim, with an empty home. When the session (or the
 command) ends, or this script does, the claim is released: whatever still runs there is
@@ -146,6 +147,7 @@ def arguments() -> argparse.Namespace:
     p.add_argument("--limit-cpu", type=float, metavar="THREADS", help="most you may use while they're idle (default: 1.5 times --cpu)")
     p.add_argument("--limit-ram", type=float, metavar="GB", help="most you may use while nobody else needs it (default: 1.25 times --ram)")
     p.add_argument("-n", "--node", help="this machine, instead of the best one")
+    p.add_argument("--os", choices=("linux", "macos"), help="what the machine runs (default: linux)")
     p.add_argument("-u", "--untrusted", action="store_true", help="for code you don't trust: with the internet, but without the LAN and the machine's localhost")
     p.add_argument("--no-queue", action="store_true", help="fail if there's no room, instead of waiting for it")
     p.add_argument("-k", "--key", type=Path, metavar="FILE", help="log in with this SSH key (its .pub file), instead of one made for the claim")
@@ -205,6 +207,7 @@ def want(args: argparse.Namespace, public_key: str) -> dict[str, object]:
         ("limit_threads", args.limit_cpu),
         ("limit_memory_gb", args.limit_ram),
         ("node", args.node),
+        ("os", args.os),
     ):
         if value is not None:
             body[name] = value

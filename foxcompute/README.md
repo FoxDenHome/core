@@ -31,6 +31,7 @@ add to a `CLAUDE.md`, unless you want it used without being asked.
 ./claim.py --cpu 8 --ram 16 --time 2h          # a shell on the best machine
 ./claim.py --cpu 4 --ram 8 --gpu --node bengalfox
 ./claim.py --cpu 16 --ram 32 -- nix build ...  # a command instead
+./claim.py --os macos                          # on a Mac, see below for what is different there
 ./claim.py --untrusted                         # for code you don't trust: internet, but no LAN
 ```
 
@@ -107,13 +108,44 @@ new command from the admin page there, a minute after `systemctl stop foxcompute
 ### Macs
 
 The same command works on a Mac with Apple silicon, where `install.sh` hands over to
-`internal/hub/install-macos.sh`. The Mac is **only listed**, with its hardware and load: claims can't
-get logins there, as `foxcompute-logins` needs systemd and cgroups. The agent runs as `nobody` under
-launchd (`network.foxden.foxcompute-agent`, log in `/var/log/foxcompute-agent.log`), and reads what
-macOS's own tools print (`internal/collect/mac.go`). While a Mac sleeps, it is shown as offline.
+`internal/hub/install-macos.sh`. It asks whether agents may work there, too; if not, the Mac is only listed. One
+that was added before there were claims on Macs stays that way until it is asked again:
 
-Claims have an `os`, which is `linux` if left out, so that nothing made for Linux ever lands on a Mac.
+```sh
+curl -fsSL https://compute.foxden.network/agent/install.sh | sudo bash -s -- --reconfigure
+```
 
+Claims have an `os`, which is `linux` if left out, so that nothing made for Linux ever lands on a Mac:
+
+```sh
+./claim.py --os macos -- xcodebuild -version
+```
+
+A claim is a user there, too (`foxcompute-1` to `foxcompute-8`, on the ports 2301 to 2308), on macOS itself, with
+the Mac's Xcode and Homebrew. Its SSH server is a job in the launchd domain of that user (`internal/logins/launchd.go`).
+When the claim ends, everything the user runs is killed, its disk images are detached, and its home and what it
+has in `/tmp` and the like are deleted. macOS has no cgroups and namespaces, so this is weaker than on Linux:
+
+- **CPU isn't limited.** Claims only have a lower priority than what else runs (`nice` 10).
+- **Memory is only looked at every 5 seconds.** The biggest process of a claim that is over its limit is killed
+  then. What it allocates in between can make the Mac swap.
+- **Only permissions of files keep claims from the rest.** They can read what is open to all users, and see all
+  processes with their arguments. The users aren't in `staff`, which homes are open to. The installer says which homes
+  and volumes are open anyway.
+- They reach the Mac's `localhost`, and there are no untrusted claims.
+- The GPU is there for all of them, whether they asked for it or not.
+- There is no desktop session, so tests of a Mac app's UI don't work, and no identity to sign with.
+
+While there are claims, the Mac doesn't go to sleep by itself if it is plugged in. With the lid closed it still does. While
+it sleeps, it is shown as offline. On battery it takes no new claims.
+
+The agent runs under launchd (`network.foxden.foxcompute-agent`, log in `/var/log/foxcompute-agent.log`), as
+`_foxcompute`, or `nobody` on a Mac that is only listed, and reads what macOS's own tools print
+(`internal/collect/mac.go`). `network.foxden.foxcompute-logins` makes the logins, as root (log in
+`/var/log/foxcompute-logins.log`). Everything of claims is in `/opt/foxcompute`.
+
+`make test-macos` tests the logins on the Mac it runs on, with a user of its own that it removes again. It needs root,
+and isn't in CI: run it after changes to `launchd.go` or `install-macos.sh`.
 macOS has bash 3.2, so test changes to `install-macos.sh` with that, and to the start of `install.sh`, too.
 
 ## Claims
@@ -162,8 +194,7 @@ runs its work right there, as the user it is. Such a claim is **only accounting*
 - New claims get only what it leaves, and those on the machine can't go beyond their requests into
   its memory.
 - It has no login, and nothing holds it to what it said, or stops it when it ends.
-- It is never queued or refused, also not on machines that are disabled, in quiet hours or only listed (such as
-  Macs): the hub couldn't keep the work from running. If there is no room, or someone has the
+- It is never queued or refused, also not on machines that are disabled, in quiet hours or only listed: the hub couldn't keep the work from running. If there is no room, or someone has the
   machine for themselves, the answer says so.
 
 A claim is still the better way on a machine that several people's agents share, or for work
@@ -178,7 +209,7 @@ Rented servers get `qemu-user-static`, so `search_offers` knows `runs_arch`, too
 
 ## Logins
 
-A claim comes with a login made for it, on every machine: `ssh -p 2300+N foxcompute-N@host`.
+This is how it works on Linux; [Macs](#macs) differ. A claim comes with a login made for it, on every machine: `ssh -p 2300+N foxcompute-N@host`.
 It takes the SSH keys that `sshUsers` have in Kanidm, and the `ssh_key` given with the claim.
 Its host key is made for the claim, too, so it never matches the host's SSHFP records: use the
 command and the `known_hosts` line from the hub, which turn that check off (`VerifyHostKeyDNS=no`)

@@ -37,6 +37,7 @@ func main() {
 	ordersFile := flag.String("orders", "", "file to write the claims that need a login to")
 	untrusted := flag.Bool("untrusted", false, "foxcompute-logins can keep claims off the network here")
 	loginsFile := flag.String("logins", "", "file foxcompute-logins writes what became of them to")
+	claimUIDs := flag.Int("claim-uids", 0, "on a Mac, the UID that login N of the claims is N above")
 	once := flag.Bool("print", false, "print one report and exit")
 	flag.Parse()
 
@@ -59,6 +60,7 @@ func main() {
 		DMI:       *dmi,
 		PCIIDs:    *pciIDs,
 		NvidiaSMI: *nvidiaSMI,
+		ClaimUIDs: *claimUIDs,
 	})
 	collectOne := func() report.Report {
 		r := c.Collect(ctx)

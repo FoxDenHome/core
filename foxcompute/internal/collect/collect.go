@@ -30,6 +30,7 @@ type Options struct {
 	DMI       string   // copy of /sys/firmware/dmi/tables/DMI, which only root can read
 	PCIIDs    string   // pci.ids, for the names of GPUs
 	NvidiaSMI string   // nvidia-smi, for NVIDIA's VRAM and load
+	ClaimUIDs int      // on a Mac, login N of the claims has this UID plus N; 0 if there are none
 }
 
 // Collector keeps the counters of the last call, as rates need two.

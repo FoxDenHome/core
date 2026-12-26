@@ -4,7 +4,8 @@
 //
 // A login is one of a fixed number of users (slots) with their own UID and
 // subordinate UIDs, and an SSH server that runs as that user in a systemd unit.
-// All that is started over it stays in that unit, which has the claim's limits.
+// All that is started over it stays in that unit, which has the claim's limits. On macOS
+// it is a job of launchd's instead, and all that the user runs.
 package logins
 
 import (
@@ -17,9 +18,12 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -56,15 +60,19 @@ type Config struct {
 	Pasta, SocketProxy string
 }
 
-// system is what tests replace.
+// system is what differs between Linux (systemd) and macOS (launchd), and what tests replace.
 type system interface {
 	start(slot int, o report.Order) error
 	limit(slot int, o report.Order) error // changes the limits of what runs
 	limitAll(memoryMB int) error          // of all claims together
+	// enforce is called every second, for limits that nothing else keeps claims to
+	enforce(orders map[int]report.Order, memoryMB int)
 	stop(slot int) error
 	running(slot int) (bool, error)
 	ids(slot int) (uid, gid int, err error)
-	hostKey(file string) error // with the public one in file.pub
+	hostKey(file string) error   // with the public one in file.pub
+	environment(slot int) string // more variables, as in sshd's SetEnv
+	remove(path string) error    // with all that's in it
 }
 
 type Manager struct {
@@ -83,7 +91,11 @@ type Manager struct {
 
 func New(cfg Config) *Manager {
 	m := &Manager{cfg: cfg, now: time.Now, orders: map[int]report.Order{}, status: map[int]report.Login{}}
-	m.sys = systemd{cfg}
+	if runtime.GOOS == "darwin" {
+		m.sys = &launchd{cfg: cfg}
+	} else {
+		m.sys = systemd{cfg}
+	}
 	return m
 }
 
@@ -120,6 +132,10 @@ func (m *Manager) Run(ctx context.Context) error {
 				failed = m.now()
 			}
 		}
+		m.mu.Lock()
+		orders := m.orders // replaced as a whole, never changed
+		m.mu.Unlock()
+		m.sys.enforce(orders, m.memoryMB)
 		if now := m.statusJSON(); !slices.Equal(now, last) {
 			if err := writeFile(m.cfg.Status, now, 0o644, 0); err != nil {
 				slog.Error("writing the status", "err", err)
@@ -341,23 +357,23 @@ func (m *Manager) mark(slot int, o report.Order) error {
 }
 
 func (m *Manager) clean(slot int) error {
-	// Everything the user runs is in the unit, so nobody is left who could
+	// Everything the user runs is stopped, so nobody is left who could
 	// write to the home while it is deleted
 	if err := m.sys.stop(slot); err != nil {
 		return err
 	}
-	if err := os.RemoveAll(filepath.Join(m.cfg.RunDir, fmt.Sprint(slot))); err != nil {
+	if err := m.sys.remove(filepath.Join(m.cfg.RunDir, fmt.Sprint(slot))); err != nil {
 		return err
 	}
-	// RemoveAll doesn't follow symlinks. The marker goes last.
-	if err := os.RemoveAll(filepath.Join(m.slotDir(slot), "home")); err != nil {
+	// This doesn't follow symlinks. The marker goes last.
+	if err := m.sys.remove(filepath.Join(m.slotDir(slot), "home")); err != nil {
 		return err
 	}
-	if err := os.RemoveAll(filepath.Join(m.slotDir(slot), "tmp")); err != nil {
+	if err := m.sys.remove(filepath.Join(m.slotDir(slot), "tmp")); err != nil {
 		return err
 	}
 	slog.Info("cleaned up", "slot", slot)
-	return os.RemoveAll(m.slotDir(slot))
+	return m.sys.remove(m.slotDir(slot))
 }
 
 func (m *Manager) writeKeys(slot, gid int, keys []string) error {
@@ -468,8 +484,8 @@ ClientAliveInterval 60
 ClientAliveCountMax 10
 MaxSessions 100
 Subsystem sftp internal-sftp
-SetEnv FOXCOMPUTE_CLAIM=%s OMP_NUM_THREADS=%d NIX_USER_CONF_FILES=%s/nix.conf XDG_RUNTIME_DIR=/run/%s%s
-`, listen, m.cfg.Port+slot, run, run, m.cfg.User, slot, o.Claim, o.Threads, run, unit(slot), path)
+SetEnv FOXCOMPUTE_CLAIM=%s OMP_NUM_THREADS=%d NIX_USER_CONF_FILES=%s/nix.conf %s%s
+`, listen, m.cfg.Port+slot, run, run, m.cfg.User, slot, o.Claim, o.Threads, run, m.sys.environment(slot), path)
 }
 
 func writeFile(path string, b []byte, mode os.FileMode, gid int) error {
@@ -486,6 +502,35 @@ func writeFile(path string, b []byte, mode os.FileMode, gid int) error {
 		return err
 	}
 	return os.Rename(tmp, path)
+}
+
+// lookup is the UID and GID of a user.
+func lookup(name string) (uid, gid int, err error) {
+	u, err := user.Lookup(name)
+	if err != nil {
+		return 0, 0, err
+	}
+	if uid, err = strconv.Atoi(u.Uid); err != nil {
+		return 0, 0, err
+	}
+	gid, err = strconv.Atoi(u.Gid)
+	return uid, gid, err
+}
+
+func generateKey(file string) error {
+	return command("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "", "-f", file)
+}
+
+// answers waits for the SSH server of a login that was just started.
+func answers(port int) error {
+	var err error
+	for range 50 {
+		if err = greeted(fmt.Sprintf("127.0.0.1:%d", port)); err == nil {
+			return nil
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	return fmt.Errorf("the SSH server doesn't answer: %w", err)
 }
 
 func command(name string, args ...string) error {

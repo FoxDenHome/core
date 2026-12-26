@@ -277,14 +277,14 @@ func TestPickRunsArch(t *testing.T) {
 func TestDownload(t *testing.T) {
 	e := newEnv(t)
 	dir := t.TempDir()
-	for _, file := range []string{"foxcompute-agent-macos-aarch64", "foxcompute-logins-x86_64", "secret-x86_64"} {
+	for _, file := range []string{"foxcompute-agent-macos-aarch64", "foxcompute-logins-macos-aarch64", "foxcompute-logins-x86_64", "secret-x86_64"} {
 		if err := os.WriteFile(filepath.Join(dir, file), []byte(file), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
 	for path, want := range map[string]int{
 		"foxcompute-agent/macos-aarch64": http.StatusOK, "foxcompute-logins/x86_64": http.StatusOK,
-		"foxcompute-logins/macos-aarch64": http.StatusNotFound, "secret/x86_64": http.StatusNotFound,
+		"foxcompute-logins/macos-aarch64": http.StatusOK, "foxcompute-logins/macos-x86_64": http.StatusNotFound, "secret/x86_64": http.StatusNotFound,
 	} {
 		w := httptest.NewRecorder()
 		e.MachineHandler(dir).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/agent/download/"+path, nil))
@@ -816,6 +816,35 @@ change_setting login_port 2300
 		want := strings.NewReplacer("box.example", "new.example", `"logins": 0`, `"logins": 16`, `"login_port" : 1`, `"login_port" : 2300`).Replace(meta)
 		if string(got) != want || !json.Valid(got) {
 			t.Errorf("%s: %s", name, got)
+		}
+	}
+}
+
+// A Mac from before there were claims on Macs stays only listed when it is updated.
+func TestInstallAgainMac(t *testing.T) {
+	functions, ok := strings.CutSuffix(installMac("https://hub.example"), "\nmain \"$@\"\n")
+	if !ok {
+		t.Fatal("main isn't called at the end")
+	}
+	for name, c := range map[string]struct{ hub, meta, want string }{
+		"before claims": {"https://hub.example", "{\n  \"ssh\": \"10.0.0.1\"\n}\n", "mac tok false\n"},
+		"with claims":   {"https://hub.example", "{\n  \"ssh\": \"10.0.0.1\",\n  \"claimable\": true,\n  \"logins\": 8\n}\n", "mac tok true\n"},
+		"only listed":   {"https://hub.example", "{\n  \"ssh\": \"10.0.0.1\",\n  \"claimable\": false,\n  \"logins\": 0\n}\n", "mac tok false\n"},
+		"another hub":   {"https://hub.example.org", "{}", ""},
+	} {
+		dir := t.TempDir()
+		for file, content := range map[string]string{"plist": "<string>" + c.hub + "</string>\n", "meta.json": c.meta, "token": "tok\n", "name": "mac\n"} {
+			if err := os.WriteFile(filepath.Join(dir, file), []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		out, err := exec.Command("bash", "-c", functions+`
+config=`+dir+` plist=`+dir+`/plist
+previous_answers || exit 3
+echo "$name $token $claimable"
+`).CombinedOutput()
+		if string(out) != c.want || (err != nil) != (c.want == "") {
+			t.Errorf("%s: %v: %s", name, err, out)
 		}
 	}
 }

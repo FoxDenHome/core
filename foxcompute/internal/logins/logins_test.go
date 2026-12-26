@@ -41,7 +41,10 @@ func (f *fake) limitAll(memoryMB int) error {
 	f.all = append(f.all, memoryMB)
 	return nil
 }
-func (f *fake) stop(slot int) error { delete(f.up, slot); return nil }
+func (f *fake) enforce(map[int]report.Order, int) {}
+func (f *fake) environment(int) string            { return "A=b" }
+func (f *fake) remove(path string) error          { return os.RemoveAll(path) }
+func (f *fake) stop(slot int) error               { delete(f.up, slot); return nil }
 func (f *fake) running(slot int) (bool, error) {
 	if f.silent {
 		return false, errors.New("no answer")

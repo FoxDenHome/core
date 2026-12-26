@@ -5,11 +5,10 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
 	"os/exec"
-	"os/user"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -22,17 +21,14 @@ func sshUnit(slot int) string { return fmt.Sprintf("foxcompute-ssh-%d", slot) }
 
 type systemd struct{ cfg Config }
 
-func (s systemd) ids(slot int) (uid, gid int, err error) {
-	u, err := user.Lookup(fmt.Sprint(s.cfg.User, slot))
-	if err != nil {
-		return 0, 0, err
-	}
-	if uid, err = strconv.Atoi(u.Uid); err != nil {
-		return 0, 0, err
-	}
-	gid, err = strconv.Atoi(u.Gid)
-	return uid, gid, err
-}
+func (s systemd) ids(slot int) (uid, gid int, err error) { return lookup(fmt.Sprint(s.cfg.User, slot)) }
+
+// enforce has nothing to do, as the kernel does it.
+func (s systemd) enforce(map[int]report.Order, int) {}
+
+func (s systemd) environment(slot int) string { return "XDG_RUNTIME_DIR=/run/" + unit(slot) }
+
+func (s systemd) remove(path string) error { return os.RemoveAll(path) }
 
 // running doesn't take no answer for a no, which would end a claim that runs: systemd may be
 // busy with itself, or systemctl was killed along with us, as we are being restarted.
@@ -163,14 +159,7 @@ func (s systemd) start(slot int, o report.Order) error {
 			return err
 		}
 	}
-	var err error
-	for range 50 {
-		if err = greeted(fmt.Sprintf("127.0.0.1:%d", s.cfg.Port+slot)); err == nil {
-			return nil
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-	return fmt.Errorf("the SSH server doesn't answer: %w", err)
+	return answers(s.cfg.Port + slot)
 }
 
 // hostSockets are where the host's services listen for requests of any user. What a
@@ -203,9 +192,7 @@ func greeted(addr string) error {
 	return nil
 }
 
-func (s systemd) hostKey(file string) error {
-	return command("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "", "-f", file)
-}
+func (s systemd) hostKey(file string) error { return generateKey(file) }
 
 // Devices a claim can use without asking for a GPU, besides null, ptys and the like.
 var devices = []string{"/dev/kvm", "/dev/fuse", "/dev/net/tun", "/dev/vhost-net", "/dev/vhost-vsock"}

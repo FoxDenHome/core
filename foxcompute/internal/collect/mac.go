@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/FoxDenHome/core/foxcompute/internal/cpugen"
+	"github.com/FoxDenHome/core/foxcompute/internal/mactop"
 	"github.com/FoxDenHome/core/foxcompute/internal/report"
 )
 
@@ -83,7 +84,9 @@ func (c *Collector) collectMac(ctx context.Context, now time.Time) report.Report
 		r.Load.Load15, _ = strconv.ParseFloat(f[2], 64)
 	}
 	// The first of the two is from since it started, the second from the 2 seconds between them
-	r.Load.CPUPercent = macCPU(c.run(ctx, "/usr/bin/top", "-l", "2", "-s", "2", "-n", "0"))
+	top := c.run(ctx, "/usr/bin/top", "-l", "2", "-s", "2", "-stats", mactop.Stats)
+	r.Load.CPUPercent = macCPU(top)
+	r.ClaimCores, r.ClaimMemoryGB = macClaims(mactop.Parse(top), c.opt.ClaimUIDs)
 	r.Top = macTop(c.run(ctx, "/bin/ps", "-Aceo", "pcpu=,rss=,comm="))
 
 	// It has the machine's memory, and none of its own
@@ -146,6 +149,25 @@ func macCPU(top string) float64 {
 	}
 	idle, _ := strconv.ParseFloat(all[len(all)-1][1], 64)
 	return round(min(100, max(0, 100-idle)))
+}
+
+// macClaims is what the claims use, by the number of their login: all that its user runs.
+func macClaims(all []mactop.Process, uids int) (cores, memoryGB map[int]float64) {
+	if uids == 0 {
+		return nil, nil
+	}
+	percent, bytes := map[int]float64{}, map[int]uint64{}
+	for _, p := range all {
+		if slot := p.UID - uids; slot >= 1 && slot <= 99 {
+			percent[slot] += p.Percent
+			bytes[slot] += p.Bytes
+		}
+	}
+	cores, memoryGB = map[int]float64{}, map[int]float64{}
+	for slot := range bytes {
+		cores[slot], memoryGB[slot] = round(percent[slot]/100), gb(bytes[slot])
+	}
+	return cores, memoryGB
 }
 
 // macTop adds up the processes of the same name, as there are no units.

@@ -82,7 +82,7 @@ func (h *Hub) MachineHandler(agentDir string) http.Handler {
 		file := r.PathValue("program") + "-" + r.PathValue("arch")
 		if !slices.Contains([]string{
 			"foxcompute-agent-x86_64", "foxcompute-agent-aarch64", "foxcompute-agent-macos-aarch64",
-			"foxcompute-logins-x86_64", "foxcompute-logins-aarch64",
+			"foxcompute-logins-x86_64", "foxcompute-logins-aarch64", "foxcompute-logins-macos-aarch64",
 		}, file) {
 			http.NotFound(w, r)
 			return
