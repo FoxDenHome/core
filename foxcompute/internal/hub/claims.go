@@ -28,6 +28,7 @@ type Room struct {
 	MemoryGB float64 `json:"memory_gb"`
 }
 
+// claimsOn is all that takes a part of a machine: claims with a login, and announced ones.
 func (h *Hub) claimsOn(node string) []*Claim {
 	var out []*Claim
 	for _, c := range h.st.Claims {
@@ -36,6 +37,11 @@ func (h *Hub) claimsOn(node string) []*Claim {
 		}
 	}
 	return out
+}
+
+// loginsOn is the claims that run in foxcompute.slice, unlike those only announced.
+func (h *Hub) loginsOn(node string) []*Claim {
+	return slices.DeleteFunc(h.claimsOn(node), func(c *Claim) bool { return c.Local })
 }
 
 // offers is what claims can have of a machine without any on it.
@@ -75,6 +81,8 @@ func (h *Hub) suits(n *Node, w Want, minutes int) string {
 		return "is disabled"
 	case w.Arch != "" && w.Arch != r.CPU.Arch:
 		return "is " + r.CPU.Arch
+	case w.RunsArch != "" && !r.CPU.Runs(w.RunsArch):
+		return "can't run " + w.RunsArch + ", not even emulated"
 	case w.Threads > offers.Threads:
 		return fmt.Sprintf("offers %d threads", offers.Threads)
 	case w.MemoryGB > offers.MemoryGB:
@@ -166,6 +174,9 @@ func (h *Hub) score(n *Node) float64 {
 	return (1 + idle) * age * h.priority(n)
 }
 
+// nativeFactor is how much better a machine is that needn't emulate what the claim runs.
+const nativeFactor = 8
+
 func (h *Hub) pick(w Want, minutes int) *Node {
 	var best *Node
 	var bestScore float64
@@ -173,7 +184,11 @@ func (h *Hub) pick(w Want, minutes int) *Node {
 		if h.suits(n, w, minutes) != "" || h.blocked(n, w, minutes) != "" {
 			continue
 		}
-		if s := h.score(n); best == nil || s > bestScore ||
+		s := h.score(n)
+		if w.RunsArch == n.Report.CPU.Arch {
+			s *= nativeFactor
+		}
+		if best == nil || s > bestScore ||
 			(s == bestScore && n.Report.Hostname < best.Report.Hostname) {
 			best, bestScore = n, s
 		}
@@ -285,6 +300,56 @@ func (h *Hub) Claim(token, agent, purpose string, w Want, minutes int, queue boo
 	return *c, h.save()
 }
 
+// Announce records work that runs on a machine without going through foxcompute, so that
+// others see it, and claims leave it its part. It is never refused or queued for lack of
+// room: the hub has no say in whether the work runs, only what to tell who starts it.
+func (h *Hub) Announce(token, agent, purpose string, w Want, minutes int) (Granted, error) {
+	if w.Threads < 1 || w.MemoryGB <= 0 {
+		return Granted{}, errors.New("say how many threads and how much memory you'll use")
+	}
+	if strings.TrimSpace(purpose) == "" || strings.TrimSpace(agent) == "" {
+		return Granted{}, errors.New("say who you are and what it is for: other agents and people read it")
+	}
+	if minutes <= 0 {
+		minutes = int(defaultClaim.Minutes())
+	}
+	minutes = min(minutes, int(maxClaim.Minutes()))
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.schedule()
+	n := h.st.Nodes[w.Node]
+	if n == nil { // machines report their host name, which often is only the first part
+		name, _, _ := strings.Cut(w.Node, ".")
+		n = h.st.Nodes[name]
+	}
+	if n == nil {
+		return Granted{}, notFound(fmt.Sprintf("no machine %q; node is the name of the one you are on, as list_compute has it (usually what hostname prints). If it isn't in there, there's nothing to announce", w.Node))
+	}
+	w.Node = n.Report.Hostname
+	crowded := h.crowded(n, w)
+	now := h.cfg.Now().UTC()
+	c := &Claim{
+		ID: newID("c"), Token: token, Agent: short(agent), Purpose: short(purpose), Want: w, Local: true,
+		State: ClaimActive, Node: w.Node, Minutes: minutes, Created: now, Started: now,
+		Expires: now.Add(time.Duration(minutes) * time.Minute),
+	}
+	h.st.Claims = append(h.st.Claims, c)
+	g := h.grantedLocal(*c)
+	g.Next = crowded + g.Next
+	return g, h.save()
+}
+
+// crowded is what to tell who announces work that the machine has no room for, "" if it does.
+func (h *Hub) crowded(n *Node, w Want) string {
+	if slices.ContainsFunc(h.claimsOn(n.Report.Hostname), func(c *Claim) bool { return c.Want.Exclusive }) {
+		return "Someone has claimed this machine for themselves, likely for a benchmark that your work would spoil: wait until that is over, or claim_compute another one. "
+	}
+	if room := h.room(n); w.Threads > room.Threads || w.MemoryGB > room.MemoryGB {
+		return fmt.Sprintf("That is more than is left here (%d threads, %.1f GB): use less, wait for others to finish, or claim_compute another machine. ", room.Threads, room.MemoryGB)
+	}
+	return ""
+}
+
 func (h *Hub) claim(token, id string) (*Claim, error) {
 	for _, c := range h.st.Claims {
 		if c.ID == id && (token == "" || c.Token == token) {
@@ -310,13 +375,14 @@ func (h *Hub) Renew(token, id string, minutes int) (Claim, error) {
 		minutes = c.Minutes
 	}
 	minutes = min(minutes, int(maxClaim.Minutes()))
-	if n := h.st.Nodes[c.Node]; n != nil {
+	// What is only announced goes on whatever the hub says
+	if n := h.st.Nodes[c.Node]; n != nil && !c.Local {
 		if why := h.closed(n); why != "" {
 			return *c, fmt.Errorf("%s is closed (%s), so the claim can't be renewed; it still lasts until %s", c.Node, why, c.Expires.Format(time.RFC3339))
 		}
 	}
 	expires := h.cfg.Now().UTC().Add(time.Duration(minutes) * time.Minute)
-	if at := h.closesAt(c.Node); !at.IsZero() && expires.After(at) {
+	if at := h.closesAt(c.Node); !c.Local && !at.IsZero() && expires.After(at) {
 		// A claim from before the hours were set may last longer already
 		if expires.After(c.Expires) {
 			expires = c.Expires
@@ -352,7 +418,7 @@ func (h *Hub) WaitClaim(ctx context.Context, token, id string) (Claim, error) {
 			return Claim{}, true, err
 		}
 		l := h.login(c)
-		return *c, c.State != ClaimQueued && (c.State != ClaimActive || l.HostKey != "" || l.Error != ""), nil
+		return *c, c.State != ClaimQueued && (c.State != ClaimActive || c.Local || l.HostKey != "" || l.Error != ""), nil
 	})
 }
 

@@ -52,7 +52,8 @@ type Want struct {
 	GPU           bool     `json:"gpu,omitempty" jsonschema:"you want to use a GPU: gives access to all GPUs of the machine, shared with other claims that asked for it. Without it the login can't use any"`
 	VRAMGB        float64  `json:"vram_gb,omitempty" jsonschema:"least VRAM of the GPU, with gpu"`
 	OS            string   `json:"os,omitempty" jsonschema:"linux or macos; linux if left out"`
-	Arch          string   `json:"arch,omitempty" jsonschema:"x86_64 or aarch64"`
+	Arch          string   `json:"arch,omitempty" jsonschema:"what the CPU itself is: x86_64 or aarch64"`
+	RunsArch      string   `json:"runs_arch,omitempty" jsonschema:"architecture whose programs and containers it has to run, natively or emulated (cpu.emulated_archs), such as aarch64. Emulation is several times slower; use arch if you need the real thing"`
 	Level         int      `json:"min_x86_64_level,omitempty" jsonschema:"least x86-64 level: 3 needs AVX2, 4 needs AVX-512"`
 	Features      []string `json:"features,omitempty" jsonschema:"CPU features needed, as list_compute spells them, such as avx512f, sha_ni or amx_tile"`
 	KVM           bool     `json:"kvm,omitempty" jsonschema:"you need to run VMs"`
@@ -77,7 +78,9 @@ type Claim struct {
 	Ended   time.Time `json:"ended,omitzero"`
 	Message string    `json:"message,omitempty" jsonschema:"why it ended early"`
 	// Slot is the login of the machine it has, from 1; 0 if the machine makes none
-	Slot   int    `json:"slot,omitempty"`
+	Slot int `json:"slot,omitempty"`
+	// Local claims are only announced: the work runs outside of foxcompute, as whoever started it
+	Local  bool   `json:"local,omitempty" jsonschema:"only announced with announce_local_work: it has no login and no limits, but what it said it uses is taken into account"`
 	SSHKey string `json:"ssh_key,omitempty"`
 }
 

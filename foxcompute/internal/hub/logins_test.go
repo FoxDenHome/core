@@ -216,3 +216,99 @@ func TestUntrusted(t *testing.T) {
 		t.Errorf("%+v", g)
 	}
 }
+
+// Work that is only announced takes its part of the machine, but gets no login.
+func TestAnnounce(t *testing.T) {
+	e := newEnv(t)
+	e.machine("a", 16, 20, nil)
+	announce := func(node string, threads int, memory float64) Granted {
+		t.Helper()
+		g, err := e.Announce("t", "agent", "test", Want{Node: node, Threads: threads, MemoryGB: memory}, 60)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if g.Claim.State != ClaimActive || !g.Claim.Local || g.Claim.Slot != 0 || g.SSH != "" || g.Problem != "" {
+			t.Errorf("%+v", g)
+		}
+		return g
+	}
+	orders := func() report.Orders {
+		t.Helper()
+		o, err := e.Orders(context.Background(), agentToken, "a", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return o
+	}
+	c := e.claimOK(Want{Threads: 4, MemoryGB: 8, LimitMemoryGB: 20})
+	g := announce("a.example.net", 8, 6)
+	if g.Claim.Node != "a" || strings.Contains(g.Next, "more than is left") {
+		t.Errorf("%+v", g)
+	}
+	if free := e.Overview().Nodes[0].Free; free != (Room{4, 6}) {
+		t.Errorf("%+v free", free)
+	}
+	// The claim can't go into what was announced, and only it has a login
+	if o := orders(); len(o.Claims) != 1 || o.Claims[0].Claim != c.ID || o.Claims[0].MemoryLimitMB != 14*1024 || o.MemoryMB != 14*1024 {
+		t.Errorf("%+v", o)
+	}
+	waits := e.claimOK(Want{Threads: 8, MemoryGB: 1})
+	if waits.State != ClaimQueued {
+		t.Errorf("claimed what was announced: %+v", waits)
+	}
+	if got, err := e.WaitClaim(context.Background(), "t", g.Claim.ID); err != nil || !got.Local {
+		t.Errorf("%+v %v", got, err)
+	}
+	if u := e.usageOf(6); len(u.Claims) != 2 || u.Claims[0].Local == u.Claims[1].Local {
+		t.Errorf("%+v", u.Claims)
+	}
+
+	// More than there is goes through, but isn't kept quiet; claims keep what they have
+	over := announce("a", 16, 100)
+	if !strings.Contains(over.Next, "more than is left here (4 threads, 6.0 GB)") {
+		t.Errorf("%q", over.Next)
+	}
+	if o := orders(); o.Claims[0].MemoryLimitMB != 8*1024 || o.MemoryMB != 8*1024 {
+		t.Errorf("%+v", o)
+	}
+	for _, id := range []string{over.Claim.ID, g.Claim.ID} {
+		if _, err := e.Release("t", id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if o := orders(); len(o.Claims) != 2 || o.Claims[1].Claim != waits.ID {
+		t.Errorf("still waits after the release: %+v", o)
+	}
+
+	for _, w := range []Want{{Node: "unknown", Threads: 1, MemoryGB: 1}, {Threads: 1, MemoryGB: 1}, {Node: "a", MemoryGB: 1}, {Node: "a", Threads: 1}} {
+		if _, err := e.Announce("t", "agent", "test", w, 0); err == nil {
+			t.Errorf("took %+v", w)
+		}
+	}
+}
+
+// Whether claims could go there doesn't matter for what runs there anyway.
+func TestAnnounceWhereClaimsCantGo(t *testing.T) {
+	e := newEnv(t)
+	e.machine("listed", 8, 16, func(r *report.Report) { r.Meta.Logins = 0 })
+	e.machine("disabled", 8, 16, nil)
+	e.set("disabled", false, Quiet{})
+	e.machine("quiet", 8, 16, nil)
+	e.set("quiet", true, Quiet{Zone: "UTC", Hours: []Hours{{From: "11:00", To: "13:00"}}})
+	e.machine("alone", 8, 16, nil)
+	e.claimOK(Want{Node: "alone", Threads: 1, MemoryGB: 1, Exclusive: true})
+	for node, says := range map[string]string{"listed": "", "disabled": "", "quiet": "quiet hours until", "alone": "for themselves"} {
+		g, err := e.Announce("t", "agent", "test", Want{Node: node, Threads: 2, MemoryGB: 2}, 60)
+		if err != nil || !strings.Contains(g.Next, says) {
+			t.Fatalf("%s: %+v %v", node, g, err)
+		}
+		e.now = e.now.Add(time.Second)
+		c, err := e.Renew("t", g.Claim.ID, 120)
+		if err != nil || !c.Expires.Equal(e.now.Add(2*time.Hour)) {
+			t.Errorf("%s: %+v %v", node, c, err)
+		}
+		if g := e.granted(c); g.SSH != "" || !strings.HasPrefix(g.Next, "Announced") {
+			t.Errorf("%s: %+v", node, g)
+		}
+	}
+}

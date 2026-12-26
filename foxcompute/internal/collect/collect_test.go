@@ -90,6 +90,32 @@ func TestClaimMemory(t *testing.T) {
 	}
 }
 
+func TestEmulated(t *testing.T) {
+	const arm64 = "enabled\ninterpreter /run/binfmt/aarch64-linux\nflags: PF\noffset 0\nmagic 7f454c460201010000000000000000000200b700\nmask ffffffffffffff00ffffffffffff00fffeffffff"
+	dir := t.TempDir()
+	for name, entry := range map[string]string{
+		"status":        "enabled",
+		"aarch64-linux": arm64,
+		"qemu-aarch64":  arm64,
+		"qemu-x86_64":   strings.Replace(arm64, "0200b700", "02003e00", 1),
+		"qemu-riscv64":  strings.Replace(strings.Replace(arm64, "0200b700", "0200f300", 1), "enabled", "disabled", 1),
+		"qemu-ppc64le":  strings.Replace(strings.Replace(arm64, "0200b700", "02001500", 1), "PF", "P", 1),
+		"qemu-s390x":    "enabled\ninterpreter /usr/bin/qemu-s390x\nflags: OCF\noffset 0\nmagic 7f454c4602020100000000000000000000020016",
+		"appimage":      "enabled\ninterpreter /x\nflags: F\noffset 0\nmagic 7f454c462e2e2e2e414902",
+		"DOSWin":        "enabled\ninterpreter /usr/bin/wine\nflags: F\noffset 0\nmagic 4d5a",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(entry+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := strings.Join(emulated(dir, "x86_64"), " "); got != "aarch64 s390x" {
+		t.Errorf("%q", got)
+	}
+	if got := emulated(filepath.Join(dir, "none"), "x86_64"); len(got) != 0 {
+		t.Errorf("%v", got)
+	}
+}
+
 // This machine, whatever it is.
 func TestCollect(t *testing.T) {
 	c := New(Options{Disks: []string{"/", "/tmp"}})

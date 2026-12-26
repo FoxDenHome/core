@@ -84,13 +84,18 @@ func (w Want) withLimits() Want {
 }
 
 // offeredMB is the memory all claims on a machine can have together: never less than
-// they requested, which may be from before someone raised the reserve.
+// they requested, which may be from before someone raised the reserve. What is announced
+// for work outside of them isn't theirs.
 func (h *Hub) offeredMB(n *Node) int {
-	requested := 0
+	requested, offered := 0, int(h.offers(n).MemoryGB*1024)
 	for _, c := range h.claimsOn(n.Report.Hostname) {
-		requested += memoryMB(c)
+		if c.Local {
+			offered -= memoryMB(c)
+		} else {
+			requested += memoryMB(c)
+		}
 	}
-	return max(requested, int(h.offers(n).MemoryGB*1024))
+	return max(requested, offered)
 }
 
 // memoryLimitMB is what a claim may use: its limit, but nothing that others
@@ -98,7 +103,7 @@ func (h *Hub) offeredMB(n *Node) int {
 // want it at once, the machine kills what is beyond its request first.
 func (h *Hub) memoryLimitMB(n *Node, c *Claim) int {
 	left := h.offeredMB(n)
-	for _, other := range h.claimsOn(n.Report.Hostname) {
+	for _, other := range h.loginsOn(n.Report.Hostname) {
 		if other.ID != c.ID {
 			left -= memoryMB(other)
 		}
@@ -156,7 +161,7 @@ func (h *Hub) Orders(ctx context.Context, secret, node, hash string) (report.Ord
 			return report.Orders{}, true, errors.New("no such machine; it has to report first")
 		}
 		o := report.Orders{MemoryMB: h.offeredMB(n), Claims: []report.Order{}}
-		for _, c := range h.claimsOn(node) {
+		for _, c := range h.loginsOn(node) {
 			if c.Slot == 0 {
 				continue
 			}

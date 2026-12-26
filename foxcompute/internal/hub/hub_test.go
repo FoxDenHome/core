@@ -246,6 +246,33 @@ func TestPickOS(t *testing.T) {
 	}
 }
 
+// Machines that needn't emulate it come first.
+func TestPickRunsArch(t *testing.T) {
+	e := newEnv(t)
+	e.machine("plain", 64, 128, nil)
+	w := Want{Threads: 1, MemoryGB: 1, RunsArch: "aarch64"}
+	if _, err := e.Claim("t", "agent", "test", w, 60, true, ""); err == nil || !strings.Contains(err.Error(), "plain can't run aarch64") {
+		t.Errorf("%v", err)
+	}
+	e.machine("emulates", 32, 64, func(r *report.Report) { r.CPU.Emulated = []string{"aarch64"} })
+	if c := e.claimOK(w); c.Node != "emulates" {
+		t.Errorf("%+v", c)
+	}
+	e.machine("arm", 8, 16, func(r *report.Report) { r.CPU.Arch = "aarch64" })
+	if c := e.claimOK(w); c.Node != "arm" {
+		t.Errorf("%+v", c)
+	}
+	e.cloud.offer.Arch = "x86_64"
+	for arch, matches := range map[string]int{"": 1, "x86_64": 1, "aarch64": 1, "sparc": 0} {
+		if out := e.search(context.Background(), searchIn{RunsArch: arch}); out.Matches != matches {
+			t.Errorf("%q: %+v", arch, out)
+		}
+	}
+	if out := e.search(context.Background(), searchIn{Arch: "aarch64", RunsArch: "aarch64"}); out.Matches != 0 {
+		t.Errorf("%+v", out)
+	}
+}
+
 func TestDownload(t *testing.T) {
 	e := newEnv(t)
 	dir := t.TempDir()
@@ -953,7 +980,7 @@ func TestMCP(t *testing.T) {
 		return out, !r.IsError
 	}
 	tools, err := s.ListTools(ctx, nil)
-	if err != nil || len(tools.Tools) != 11 {
+	if err != nil || len(tools.Tools) != 12 {
 		t.Fatalf("%d tools, %v", len(tools.Tools), err)
 	}
 	for _, tool := range tools.Tools {
@@ -977,6 +1004,13 @@ func TestMCP(t *testing.T) {
 	id := out["claim"].(map[string]any)["id"]
 	if out, ok := call("release_claim", map[string]any{"claim_id": id}); !ok || out["state"] != "released" || out["token"] != "fennec" {
 		t.Errorf("release_claim: %v", out)
+	}
+	out, ok = call("announce_local_work", map[string]any{"agent": "x", "purpose": "y", "node": "a", "threads": 4, "memory_gb": 8})
+	if !ok || out["ssh"] != nil || out["claim"].(map[string]any)["local"] != true {
+		t.Errorf("announce_local_work: %v", out)
+	}
+	if _, ok := call("search_offers", map[string]any{"runs_arch": "sparc"}); !ok {
+		t.Error("search_offers doesn't know runs_arch")
 	}
 	if out, ok := call("search_offers", map[string]any{"min_threads": 8}); !ok || fmt.Sprint(out["matches"]) != "1" {
 		t.Errorf("search_offers: %v", out)

@@ -151,6 +151,30 @@ What is beyond the request is only there while nobody else needs it:
   request. It looks at single processes, so a claim of many small ones can get away with it
   at the cost of one with a big process: that is the price of limits that add up to more than there is.
 
+### Announced work
+
+An agent that works on the machine it is on doesn't need a login there, least of all on its user's
+own PC: `announce_local_work` (`POST /v1/announcements`) only says what it is going to use. It then
+runs its work right there, as the user it is. Such a claim is **only accounting**:
+
+- It is shown like any other, to agents, on the admin page and in the usage, as `local`.
+- New claims get only what it leaves, and those on the machine can't go beyond their requests into
+  its memory.
+- It has no login, and nothing holds it to what it said, or stops it when it ends.
+- It is never queued or refused, also not on machines that are disabled, in quiet hours or only listed (such as
+  Macs): the hub couldn't keep the work from running. If there is no room, or someone has the
+  machine for themselves, the answer says so.
+
+A claim is still the better way on a machine that several people's agents share, or for work
+that has to be kept in its limits.
+
+### Other architectures
+
+`emulated_archs` of a machine's CPU are the architectures it can emulate: those with an enabled entry in
+`binfmt_misc` that works in containers, too (flag `F`). A claim with `runs_arch` gets a machine
+that runs programs of that architecture, preferably without emulation; `arch` is only about the CPU itself.
+Rented servers get `qemu-user-static`, so `search_offers` knows `runs_arch`, too.
+
 ## Logins
 
 A claim comes with a login made for it, on every machine: `ssh -p 2300+N foxcompute-N@host`.
@@ -169,7 +193,8 @@ and check the key under the claim's ID (`HostKeyAlias`) instead.
   and the first to be killed if memory runs out.
 - Only a claim that asked for it (`gpu`) can use GPUs: all of the machine's, which it shares
   with other claims that did. For the others their devices are hidden, and blocked for the
-  whole unit (`DevicePolicy=closed`), except for a few like `/dev/kvm` and `/dev/fuse`.
+  whole unit (`DevicePolicy=closed`), except for a few like `/dev/kvm` and `/dev/fuse`. So is what makes
+  programs load NVIDIA's EGL library, which crashes without them; they get Mesa's instead.
 - When the claim ends, by itself, or on the admin page, the unit is stopped,
   which kills everything in it, and the home, `/tmp` and `/dev/shm` are deleted. The host
   does that on time even if the hub can't be reached.

@@ -12,6 +12,7 @@ interface UsageClaim {
 	threads: number;
 	memory_gb: number;
 	gpu?: boolean;
+	local?: boolean; // only announced
 	start: string;
 	end?: string; // left out while it lasts
 }
@@ -182,7 +183,7 @@ function showTip(x: number, y: number, title: string, rows: Row[], more = ""): v
 }
 
 function claimRequest(c: UsageClaim): string {
-	return `${c.threads} threads, ${amount(c.memory_gb)} GB${c.gpu === true ? ", GPU" : ""}`;
+	return `${c.threads} threads, ${amount(c.memory_gb)} GB${c.gpu === true ? ", GPU" : ""}${c.local === true ? ", outside of foxcompute" : ""}`;
 }
 
 function chart(u: Usage, n: NodeUsage, width: number): SVGElement {

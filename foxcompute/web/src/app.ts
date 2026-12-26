@@ -24,6 +24,7 @@ interface Claim {
 	agent: string;
 	purpose: string;
 	want: Want;
+	local?: boolean; // only announced
 	expires: string;
 }
 interface Hours {
@@ -50,7 +51,7 @@ interface Machine {
 	priority: number;
 	untrusted: boolean;
 	can_untrusted: boolean;
-	cpu: { model: string; generation?: string; year?: number; cores: number; threads: number; sockets: number };
+	cpu: { model: string; generation?: string; year?: number; cores: number; threads: number; sockets: number; emulated_archs?: string[] };
 	memory: { total_gb: number; available_gb: number; type?: string; speed_mts?: number };
 	gpus?: { name: string; vram_gb?: number; busy_percent?: number }[];
 	disks?: { path: string; fs: string; free_gb: number; total_gb: number }[];
@@ -213,12 +214,14 @@ function bar(label: string, used: number, total: number, text: string): HTMLElem
 function claimText(c: Claim): string {
 	const w = c.want;
 	const upTo = (limit: number | undefined, request: number): string => (limit === undefined || limit <= request ? "" : ` (up to ${Number(limit.toFixed(1))})`);
-	return `${w.threads}${upTo(w.limit_threads, w.threads)} threads, ${w.memory_gb}${upTo(w.limit_memory_gb, w.memory_gb)} GB${w.gpu === true ? ", GPU" : ""}${w.exclusive === true ? ", exclusive" : ""}${w.untrusted === true ? ", untrusted" : ""}`;
+	return `${c.local === true ? "runs outside of foxcompute, " : ""}${w.threads}${upTo(w.limit_threads, w.threads)} threads, ${w.memory_gb}${upTo(w.limit_memory_gb, w.memory_gb)} GB${w.gpu === true ? ", GPU" : ""}${w.exclusive === true ? ", exclusive" : ""}${w.untrusted === true ? ", untrusted" : ""}`;
 }
 
 function claimItem(c: Claim, until: string): HTMLElement {
 	return el("li", "",
-		el("div", "head", el("strong", "", c.agent), button("End", "small", () => call(`claims/${c.id}/release`, {}), `End the claim of ${c.agent}? This kills what it runs and deletes its files.`)),
+		el("div", "head", el("strong", "", c.agent), button("End", "small", () => call(`claims/${c.id}/release`, {}), c.local === true
+			? `Forget what ${c.agent} announced? Its work isn't stopped, but others can claim its part of the machine.`
+			: `End the claim of ${c.agent}? This kills what it runs and deletes its files.`)),
 		el("div", "small", c.purpose),
 		el("div", "dim small", `${claimText(c)} · ${until} ${when(c.expires)} · ${c.token}`));
 }
@@ -383,7 +386,8 @@ function machine(m: Machine): HTMLElement {
 		m.warning === undefined ? null : el("p", "small warning", `⚠ ${m.warning}`),
 		m.description === undefined ? null : el("p", "small dim", m.description),
 		el("p", "small", `${c.sockets > 1 ? `${c.sockets}× ` : ""}${c.model}, ${c.cores} cores, ${c.threads} threads`,
-			c.generation === undefined ? null : ` · ${c.generation}, ${c.year ?? ""}`),
+			c.generation === undefined ? null : ` · ${c.generation}, ${c.year ?? ""}`,
+			c.emulated_archs === undefined ? null : ` · emulates ${c.emulated_archs.join(", ")}`),
 		...(m.gpus ?? []).map((g) => el("p", "small", `${g.name}${g.vram_gb === undefined ? "" : `, ${g.vram_gb} GB`}${g.busy_percent === undefined ? "" : `, ${g.busy_percent}% busy`}`)),
 		bar("CPU", m.load.cpu_percent, 100, `${m.load.cpu_percent}% busy`),
 		bar("Requested", claimedThreads, c.threads, `${claimedThreads} of ${c.threads} threads`),

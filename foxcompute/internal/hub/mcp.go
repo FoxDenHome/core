@@ -16,20 +16,25 @@ import (
 
 const instructions = `foxcompute lists the machines you can run work on over SSH, and keeps agents from getting in each other's way on them.
 
-Before heavy work (big builds, test suites, fuzzing, benchmarks, training) anywhere, also on the machine you are on:
+Before heavy work (big builds, test suites, fuzzing, benchmarks, training) anywhere, tell the hub. There are two ways:
+- On the machine you are on, announce_local_work: say what you'll use, and run it right where you are, as the user you are. It only does the accounting, so that others see that the machine is busy and claims leave you your part. There is no login, nothing to copy, and no limits. list_compute first, to see whether there's room. This is the normal way to work on your user's own machine. renew_claim and release_claim work with it, too.
+- On any other machine, claim_compute, as below. Also do that for the machine you are on if it is one that several people's agents share, such as a server, or if the work needs to be kept in its limits or apart from everything else (untrusted). It isn't worth the copying otherwise.
+
+Claims:
 1. list_compute shows the machines, how busy they are, and what other agents have claimed (what they expect to use, and their limits), wait for, and noted.
 2. claim_compute reserves a part of a machine: threads and memory. There are two numbers for each:
    - The request (threads, memory_gb) is what you expect to use. It is reserved for you, and others wait for it, so be honest: neither more than you need, nor less than your work can't do without.
    - The limit (limit_threads, limit_memory_gb) is the most you may use, for peaks. It reserves nothing, so limits of all claims together can be more than the machine has. Set it to what your tools are set to use at most, so that others can see it; the same as the request if you never go beyond that.
    Let the hub pick the machine unless you need a certain one. If it is queued, wait_for_claim.
-3. The answer has a login made for this claim: a user with an empty home, on the machine's own SSH port for it. What you run there gets only what the machine's own services leave. Bring what you need (git clone, rsync), as the user you run as has no login there and its files can't be read. That goes for the machine you are on, too.
+3. The answer has a login made for this claim: a user with an empty home, on the machine's own SSH port for it. What you run there gets only what the machine's own services leave. Bring what you need (git clone, rsync), as the user you run as has no login there and its files can't be read. That goes for a claim on the machine you are on, too.
    Only the request is sure. CPU time beyond it is there while the machine has it to spare, and memory beyond it while no other claim needs it: when others claim or use it, processes of claims that are beyond their request are killed. So request the memory your work can't lose. A claim that is over its limit has processes killed, too. There is no swap. Without limits of your own you get half more threads and a quarter more memory than you requested.
    nproc and free show the whole machine, so tell your tools what you requested, or your limit if they can take being slowed down or killed (make -j, cargo -j, --max-old-space-size), and make a bigger claim if it isn't enough.
-   Use only that login for work on these machines, not your user's own account, which has none of the limits.
+   Use only that login for work on machines you aren't on, not your user's own account there, which has none of the limits.
    When the claim ends, whatever the reason, all its processes are killed and its files are deleted, so copy results out as you go. Push from where you were started: there are no credentials there, and don't put any there.
    Builds with nix run in the machine's Nix daemon, limited to the threads you requested but not to your memory.
    GPUs can only be used by claims made with gpu: true, which share all GPUs of the machine. It can't be added later. list_compute shows who has it, and how busy the GPUs are.
    For code you don't trust, claim with untrusted: true. That login has the internet, but not the LAN, the machine's localhost, or its Nix daemon: nix works with a store in the home there. It isn't a VM: the kernel is the machine's.
+   For programs or containers of another architecture, ask for runs_arch: cpu.emulated_archs in list_compute are those a machine can emulate (podman run --arch arm64 works as it is). That is several times slower than a machine that is one (arch).
    You are not root, on rented servers neither. All machines have Nix for tools that are missing: nix shell nixpkgs#cmake -c ...
 4. renew_claim if it takes longer, release_claim when done. A machine that is "closed" is disabled or in quiet hours, as someone may sleep next to it: it takes no new claims, so leave it alone unless you have one there already. That one goes on until it ends, but can't be renewed. Release only claims you made, by the ID you got: other agents may share your token.
 
@@ -45,6 +50,16 @@ type claimIn struct {
 	SSHKey  string `json:"ssh_key,omitempty" jsonschema:"content of the .pub file of the SSH key you'll log in with. The keys of the machines' owner work without this"`
 	NoQueue bool   `json:"no_queue,omitempty" jsonschema:"fail instead of queueing when there's no room"`
 	NoWait  bool   `json:"no_wait,omitempty" jsonschema:"answer right away, not once the login is made a few seconds later; get that with wait_for_claim"`
+}
+
+type announceIn struct {
+	Agent    string  `json:"agent" jsonschema:"who you are, so that others can tell you apart: the project and task, such as 'MegaFuse: web build'"`
+	Purpose  string  `json:"purpose" jsonschema:"what you'll run"`
+	Node     string  `json:"node" jsonschema:"the machine you are on, as list_compute names it; usually what hostname prints"`
+	Threads  int     `json:"threads" jsonschema:"CPU threads you expect to keep busy"`
+	MemoryGB float64 `json:"memory_gb" jsonschema:"memory you expect to use in GB, such as 0.5 for 512 MB"`
+	GPU      bool    `json:"gpu,omitempty" jsonschema:"you'll use its GPU"`
+	Minutes  int     `json:"minutes,omitempty" jsonschema:"how long it will take; 120 if left out, at most 1440"`
 }
 
 type claimRef struct {
@@ -76,7 +91,8 @@ type searchIn struct {
 	Threads    int     `json:"min_threads,omitempty"`
 	MemoryGB   float64 `json:"min_memory_gb,omitempty"`
 	DiskGB     int     `json:"min_disk_gb,omitempty"`
-	Arch       string  `json:"arch,omitempty" jsonschema:"x86_64 or aarch64"`
+	Arch       string  `json:"arch,omitempty" jsonschema:"what the CPU itself is: x86_64 or aarch64"`
+	RunsArch   string  `json:"runs_arch,omitempty" jsonschema:"architecture whose programs and containers it has to run, natively or emulated (emulated_archs)"`
 	Kind       string  `json:"kind,omitempty" jsonschema:"vm or bare-metal"`
 	Location   string  `json:"location,omitempty" jsonschema:"the provider's name for it, such as fsn1 or ams"`
 	Dedicated  bool    `json:"dedicated,omitempty" jsonschema:"only threads not shared with other customers"`
@@ -192,6 +208,10 @@ func (h *Hub) operations() []operation {
 				}
 				return h.granted(c), nil
 			}),
+		op("announce_local_work", "POST /v1/announcements", "Say that you'll use this many threads and this much memory on the machine you are on, for heavy work you run there yourself. Only for the accounting: others see it and claims leave you room, but there is no login, nothing to copy, and no limits. Never queued.", write,
+			func(_ context.Context, token string, in announceIn) (Granted, error) {
+				return h.Announce(token, in.Agent, in.Purpose, Want{Node: in.Node, Threads: in.Threads, MemoryGB: in.MemoryGB, GPU: in.GPU}, in.Minutes)
+			}),
 		op("wait_for_claim", "GET /v1/claims/{claim_id}", "Wait for a queued claim to become active, and for its login.", read,
 			func(ctx context.Context, token string, in waitClaimIn) (Granted, error) {
 				if in.Seconds <= 0 {
@@ -205,7 +225,7 @@ func (h *Hub) operations() []operation {
 				}
 				return h.granted(c), nil
 			}),
-		op("renew_claim", "POST /v1/claims/{claim_id}/renew", "Keep an active claim for longer. Not on a machine that is closed, nor into its quiet hours.", write,
+		op("renew_claim", "POST /v1/claims/{claim_id}/renew", "Keep an active claim, or what you announced, for longer. A claim not on a machine that is closed, nor into its quiet hours.", write,
 			func(_ context.Context, token string, in renewIn) (Granted, error) {
 				c, err := h.Renew(token, in.ClaimID, in.Minutes)
 				if err != nil {
@@ -213,7 +233,7 @@ func (h *Hub) operations() []operation {
 				}
 				return h.granted(c), nil
 			}),
-		op("release_claim", "DELETE /v1/claims/{claim_id}", "Give back a claim you made, as soon as you're done with it. Kills what still runs in its login, and deletes its files.", end,
+		op("release_claim", "DELETE /v1/claims/{claim_id}", "Give back a claim you made, as soon as you're done with it. Kills what still runs in its login, and deletes its files. What was only announced goes on, but others don't see it any more.", end,
 			func(_ context.Context, token string, in claimRef) (Claim, error) {
 				return h.Release(token, in.ClaimID)
 			}),
@@ -287,6 +307,7 @@ func (h *Hub) search(ctx context.Context, in searchIn) searchOut {
 	for _, o := range offers {
 		if o.Available && o.Threads >= in.Threads && o.MemoryGB >= in.MemoryGB && o.DiskGB >= in.DiskGB &&
 			(in.Provider == "" || o.Provider == in.Provider) && (in.Arch == "" || o.Arch == in.Arch) &&
+			(in.RunsArch == "" || o.Arch == in.RunsArch || slices.Contains(o.Emulated, in.RunsArch)) &&
 			(in.Kind == "" || o.Kind == in.Kind) && (in.Location == "" || o.Location == in.Location) &&
 			(!in.Dedicated || o.Dedicated) && in.GPU == (o.GPU != "") &&
 			(in.MaxHourly <= 0 || o.PriceHourly <= in.MaxHourly) {

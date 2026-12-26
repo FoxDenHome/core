@@ -47,6 +47,7 @@ type UsageClaim struct {
 	Threads  int       `json:"threads"`
 	MemoryGB float64   `json:"memory_gb"`
 	GPU      bool      `json:"gpu,omitempty"`
+	Local    bool      `json:"local,omitempty"` // only announced
 	Start    time.Time `json:"start"`
 	End      time.Time `json:"end,omitzero"` // zero while it lasts
 }
@@ -54,7 +55,7 @@ type UsageClaim struct {
 func usageClaim(c *Claim) UsageClaim {
 	u := UsageClaim{
 		ID: c.ID, Token: c.Token, Agent: c.Agent, Purpose: c.Purpose, Node: c.Node,
-		Threads: c.Want.Threads, MemoryGB: c.Want.MemoryGB, GPU: c.Want.GPU, Start: c.Started, End: c.Ended,
+		Threads: c.Want.Threads, MemoryGB: c.Want.MemoryGB, GPU: c.Want.GPU, Local: c.Local, Start: c.Started, End: c.Ended,
 	}
 	if u.Start.IsZero() { // from before the hub kept that
 		u.Start = c.Created

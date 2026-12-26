@@ -220,6 +220,11 @@ func gpuDevices() string {
 	return strings.Join(paths, " ")
 }
 
+// nvidiaEGL is what makes libglvnd load NVIDIA's EGL library, which crashes programs like
+// Xvfb if it can't open the devices. Without it, they get Mesa's, which renders in software.
+const nvidiaEGL = "-/usr/share/glvnd/egl_vendor.d/10_nvidia.json -/etc/glvnd/egl_vendor.d/10_nvidia.json" +
+	" -/run/opengl-driver/share/glvnd/egl_vendor.d/10_nvidia.json -/run/opengl-driver-32/share/glvnd/egl_vendor.d/10_nvidia.json"
+
 // gpuDrivers are the names in /proc/devices of what a claim with a GPU can use.
 var gpuDrivers = []string{"char-drm", "char-kfd", "char-nvidia*"}
 
@@ -231,7 +236,7 @@ func (s systemd) gpu(o report.Order) []string {
 		out = append(out, "DeviceAllow="+d+" rw")
 	}
 	if !o.GPU {
-		return append(out, "InaccessiblePaths="+gpuDevices())
+		return append(out, "InaccessiblePaths="+gpuDevices()+" "+nvidiaEGL)
 	}
 	for _, d := range gpuDrivers {
 		out = append(out, "DeviceAllow="+d+" rw")

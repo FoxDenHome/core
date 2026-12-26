@@ -1,7 +1,10 @@
 // Package report is what an agent tells the hub about the machine it runs on.
 package report
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 type Report struct {
 	Hostname string    `json:"hostname"`
@@ -39,6 +42,8 @@ type CPU struct {
 	Generation string `json:"generation,omitempty"`
 	Year       int    `json:"year,omitempty"`
 	Arch       string `json:"arch"`
+	// Emulated is what binfmt_misc hands to an emulator, in containers, too
+	Emulated []string `json:"emulated_archs,omitempty" jsonschema:"other architectures whose programs and containers it runs by emulation, several times slower than a CPU that is one"`
 	// Level is the x86-64 microarchitecture level (1 to 4), 0 elsewhere.
 	Level    int      `json:"x86_64_level,omitempty"`
 	Sockets  int      `json:"sockets"`
@@ -48,6 +53,9 @@ type CPU struct {
 	L3MB     float64  `json:"l3_mb,omitempty"`
 	Features []string `json:"features,omitempty"`
 }
+
+// Runs says whether it runs programs of an architecture, natively or emulated.
+func (c CPU) Runs(arch string) bool { return arch == c.Arch || slices.Contains(c.Emulated, arch) }
 
 type Memory struct {
 	TotalGB     float64 `json:"total_gb"`

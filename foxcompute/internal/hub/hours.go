@@ -337,7 +337,7 @@ func (h *Hub) DeleteNode(name string) error {
 }
 
 // endLost ends claims whose login is gone or about to be: the machine makes none
-// any more, or is a rented server that is being deleted. Claims on a machine that
+// any more (which announced work doesn't need), or is a rented server that is being deleted. Claims on a machine that
 // is disabled or in quiet hours go on until they end; a person can end them.
 func (h *Hub) endLost(now time.Time) (changed bool) {
 	for _, c := range h.st.Claims {
@@ -345,7 +345,7 @@ func (h *Hub) endLost(now time.Time) (changed bool) {
 		if c.State != ClaimActive || n == nil {
 			continue
 		}
-		if m := n.Report.Meta; m.Logins == 0 || (n.Rental != "" && !h.rentalUp(n)) {
+		if m := n.Report.Meta; (m.Logins == 0 && !c.Local) || (n.Rental != "" && !h.rentalUp(n)) {
 			c.State, c.Ended, c.Message, changed = ClaimExpired, now, c.Node+": "+h.closed(n), true
 		}
 	}

@@ -23,7 +23,9 @@ type Offer struct {
 	Kind     string `json:"kind" jsonschema:"vm or bare-metal"`
 	Location string `json:"location"`
 	Arch     string `json:"arch"`
-	Threads  int    `json:"threads" jsonschema:"0 if unknown"`
+	// Emulated is what the hub sets up on it
+	Emulated []string `json:"emulated_archs,omitempty" jsonschema:"architectures whose programs and containers it will run by emulation, several times slower"`
+	Threads  int      `json:"threads" jsonschema:"0 if unknown"`
 	// Dedicated threads aren't shared with other customers.
 	Dedicated    bool    `json:"dedicated"`
 	CPU          string  `json:"cpu,omitempty" jsonschema:"what the provider says about the CPU; VMs don't tell the exact model before they run"`
@@ -195,6 +197,12 @@ func (m *Market) Offers(ctx context.Context) (offers []Offer, problems []string)
 	return offers, problems
 }
 
+// emulated is what qemu-user-static, which userdata.sh installs, adds to an architecture.
+func emulated(arch string) []string {
+	all := []string{"aarch64", "ppc64le", "riscv64", "s390x", "x86_64"}
+	return slices.DeleteFunc(all, func(a string) bool { return a == arch })
+}
+
 func (m *Market) offers(ctx context.Context, p Provider, maxAge time.Duration) ([]Offer, error) {
 	m.mu.Lock()
 	c, ok := m.cached[p.Name()]
@@ -205,6 +213,9 @@ func (m *Market) offers(ctx context.Context, p Provider, maxAge time.Duration) (
 	o, err := p.Offers(ctx)
 	if err != nil {
 		return nil, err
+	}
+	for i := range o {
+		o[i].Emulated = emulated(o[i].Arch)
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()

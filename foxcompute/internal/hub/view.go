@@ -106,6 +106,18 @@ type Granted struct {
 	Next       string `json:"next" jsonschema:"what to do now"`
 }
 
+// grantedLocal is what to do with an active claim that is only announced. h.mu is held.
+func (h *Hub) grantedLocal(c Claim) Granted {
+	next := fmt.Sprintf("Announced: others see it, and new claims leave you %d threads and %g GB. Run your work right where you are, there is no login. Nothing holds it to that, so set your tools to it (-j) and leave some for whoever sits there. release_claim as soon as you're done; renew_claim if it goes on after %s, when others stop seeing it (it isn't stopped).",
+		c.Want.Threads, c.Want.MemoryGB, c.Expires.Format(time.RFC3339))
+	if n := h.st.Nodes[c.Node]; n != nil && h.enabled(n) && n.Report.Meta.Logins > 0 {
+		if why := h.closed(n); why != "" {
+			next += fmt.Sprintf(" The machine has %s, as someone may sleep next to it: only do what your user wants done now.", why)
+		}
+	}
+	return Granted{Claim: c, Next: next}
+}
+
 func (h *Hub) granted(c Claim) Granted {
 	g := Granted{Claim: c}
 	switch c.State {
@@ -114,6 +126,10 @@ func (h *Hub) granted(c Claim) Granted {
 		return g
 	case ClaimActive:
 	default:
+		if c.Local {
+			g.Next = fmt.Sprintf("It is %s, so others don't see your work any more. If it still runs, announce it again. %s", c.State, c.Message)
+			return g
+		}
 		g.Next = strings.TrimSpace(fmt.Sprintf("The claim is %s, and its login is gone with all that was in it. %s", c.State, c.Message))
 		return g
 	}
@@ -124,6 +140,9 @@ func (h *Hub) granted(c Claim) Granted {
 		g.Problem = "the machine is gone"
 		g.Next = "The machine is gone. Release the claim and make a new one."
 		return g
+	}
+	if c.Local {
+		return h.grantedLocal(c)
 	}
 	end := c.Expires.Format(time.RFC3339)
 	quiet := ""

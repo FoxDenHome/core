@@ -20,6 +20,9 @@ install -d -m 700 /etc/foxcompute
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get install -y build-essential clang cmake curl git jq pciutils podman python3-venv ripgrep rsync tmux uidmap xz-utils zstd
+# Runs programs and containers of other architectures (emulated in internal/market/market.go).
+# On its own, so that the rest is there if a release doesn't have it any more
+apt-get install -y qemu-user-static
 
 # The same as on any other machine; with the token from above
 for _ in $(seq 60); do

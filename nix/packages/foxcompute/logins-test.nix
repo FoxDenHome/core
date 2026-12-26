@@ -61,6 +61,7 @@ pkgs.testers.runNixOSTest {
       options.foxDen.services.foxcompute-agent.enable = lib.mkOption { default = true; };
       config = {
         foxDen.services.foxcompute-agent.logins.count = 3;
+        documentation.enable = false; # Python's fails to build now and then
         # A GPU without hardware, open to all users
         boot.kernelModules = [ "vgem" ];
         services.udev.extraRules = ''SUBSYSTEM=="drm", KERNEL=="renderD*", MODE="0666"'';
@@ -94,6 +95,8 @@ pkgs.testers.runNixOSTest {
         systemd.tmpfiles.rules = [
           "d /nix/persist 0755 root root -"
           "d /mnt/data 0755 root root -"
+          "f /usr/share/glvnd/egl_vendor.d/10_nvidia.json 0644 root root - {}"
+          "f /usr/share/glvnd/egl_vendor.d/50_mesa.json 0644 root root - {}"
         ];
         systemd.services = {
           hub = {
@@ -207,6 +210,10 @@ pkgs.testers.runNixOSTest {
         m.fail(sh(two, ": < gpu"))
         gpu = claim(memory=0.1, gpu=True)
         m.succeed(sh(gpu, ": < /dev/dri/renderD128"))
+        # NVIDIA's EGL crashes without its devices
+        egl = "/usr/share/glvnd/egl_vendor.d"
+        m.fail(sh(two, f"cat {egl}/10_nvidia.json"))
+        m.succeed(sh(two, f"cat {egl}/50_mesa.json"), sh(gpu, f"cat {egl}/10_nvidia.json"))
         # and no other devices
         major, minor = [int(n, 16) for n in m.succeed("stat -c '%t %T' /dev/vda").split()]
         m.succeed(f"mknod -m 666 /nix/foxcompute/3/home/disk b {major} {minor}")

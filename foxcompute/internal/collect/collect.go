@@ -6,6 +6,9 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"debug/elf"
+	"encoding/binary"
+	"encoding/hex"
 	"math"
 	"os"
 	"os/exec"
@@ -112,7 +115,72 @@ func cpu() report.CPU {
 	}
 	out.MaxMHz = int(readUint("/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq") / 1000)
 	out.L3MB = l3()
+	out.Emulated = emulated("/proc/sys/fs/binfmt_misc", out.Arch)
 	return out
+}
+
+// elfKind is what tells architectures apart in the header of a program.
+type elfKind struct {
+	class   elf.Class
+	data    elf.Data
+	machine elf.Machine
+}
+
+var elfArchs = map[elfKind]string{
+	{elf.ELFCLASS64, elf.ELFDATA2LSB, elf.EM_X86_64}:    "x86_64",
+	{elf.ELFCLASS64, elf.ELFDATA2LSB, elf.EM_AARCH64}:   "aarch64",
+	{elf.ELFCLASS32, elf.ELFDATA2LSB, elf.EM_ARM}:       "arm",
+	{elf.ELFCLASS64, elf.ELFDATA2LSB, elf.EM_RISCV}:     "riscv64",
+	{elf.ELFCLASS64, elf.ELFDATA2LSB, elf.EM_PPC64}:     "ppc64le",
+	{elf.ELFCLASS64, elf.ELFDATA2MSB, elf.EM_S390}:      "s390x",
+	{elf.ELFCLASS64, elf.ELFDATA2LSB, elf.EM_LOONGARCH}: "loongarch64",
+}
+
+// emulated is the architectures the kernel has an emulator for. Only those it keeps
+// open (flag F), as others aren't found in containers.
+func emulated(dir, native string) []string {
+	var out []string
+	files, _ := filepath.Glob(dir + "/*")
+	for _, file := range files {
+		if name := filepath.Base(file); name == "register" || name == "status" {
+			continue
+		}
+		if arch := emulates(readString(file)); arch != "" && arch != native {
+			out = append(out, arch)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// emulates is the architecture of the programs an entry of binfmt_misc is for, "" if it
+// is off, for something else, or doesn't work in containers.
+func emulates(entry string) string {
+	enabled, fixed, offset := false, false, ""
+	var magic []byte
+	for line := range strings.Lines(entry) {
+		k, v, _ := strings.Cut(strings.TrimSpace(line), " ")
+		switch k {
+		case "enabled":
+			enabled = true
+		case "flags:":
+			fixed = strings.Contains(v, "F")
+		case "offset":
+			offset = v
+		case "magic":
+			magic, _ = hex.DecodeString(v)
+		}
+	}
+	if !enabled || !fixed || offset != "0" || len(magic) < 20 || !bytes.HasPrefix(magic, []byte(elf.ELFMAG)) {
+		return ""
+	}
+	kind := elfKind{class: elf.Class(magic[elf.EI_CLASS]), data: elf.Data(magic[elf.EI_DATA])}
+	if kind.data == elf.ELFDATA2MSB {
+		kind.machine = elf.Machine(binary.BigEndian.Uint16(magic[18:]))
+	} else {
+		kind.machine = elf.Machine(binary.LittleEndian.Uint16(magic[18:]))
+	}
+	return elfArchs[kind]
 }
 
 func arch() string {
