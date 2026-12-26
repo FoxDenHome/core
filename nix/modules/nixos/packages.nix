@@ -185,6 +185,12 @@ let
       url = "https://github.com/NixOS/nixpkgs/commit/0e302ec8f3f57a2fe0aeaebab0293650490f1c69.patch?full_index=1";
       hash = "sha256-iaSy56L3O7U0L6vnT5sZGJCY6657WiD1p3iCbPPhGAo=";
     }
+    # llama-cpp: fix vulkan build with prefetch shaderc deps
+    # https://github.com/NixOS/nixpkgs/pull/605331
+    {
+      url = "https://github.com/NixOS/nixpkgs/commit/8ca15565be41860d17b9ff78c23c6c5a569f14fb.patch?full_index=1";
+      hash = "sha256-Em/i3Ng6EkymUCy+X+jq4EgAB4qq9bRaOjsEPJjJ3wA=";
+    }
     # platformio: its marshmallow 3 doesn't build with flit-core 4, and it works with 4
     # https://github.com/NixOS/nixpkgs/pull/607168
     {

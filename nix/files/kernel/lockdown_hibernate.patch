@@ -8,15 +8,10 @@ they secured their swap properly), and that it can enable hibernation.
 
 Signed-off-by: Kelvie Wong <kelvie@kelvie.ca>
 ---
- Documentation/admin-guide/kernel-parameters.txt |    5 +++++
- kernel/power/hibernate.c                        |   11 +++++++++--
- 2 files changed, 14 insertions(+), 2 deletions(-)
-
 diff --git a/Documentation/admin-guide/kernel-parameters.txt b/Documentation/admin-guide/kernel-parameters.txt
-index 8f75ec1..b6c4edf 100644
 --- a/Documentation/admin-guide/kernel-parameters.txt
 +++ b/Documentation/admin-guide/kernel-parameters.txt
-@@ -3200,6 +3200,11 @@
+@@ -3618,6 +3618,11 @@
  			to extract confidential information from the kernel
  			are also disabled.
  
@@ -29,7 +24,6 @@ index 8f75ec1..b6c4edf 100644
  			Set the time limit in jiffies for a lock
  			acquisition.  Acquisitions exceeding this limit
 diff --git a/kernel/power/hibernate.c b/kernel/power/hibernate.c
-index 5af9c7e..ae91bba 100644
 --- a/kernel/power/hibernate.c
 +++ b/kernel/power/hibernate.c
 @@ -37,7 +37,7 @@
@@ -41,16 +35,16 @@ index 5af9c7e..ae91bba 100644
  static int nocompress;
  static int noresume;
  static int nohibernate;
-@@ -98,7 +98,7 @@ bool hibernation_in_progress(void)
+@@ -114,7 +114,7 @@
  bool hibernation_available(void)
  {
  	return nohibernate == 0 &&
 -		!security_locked_down(LOCKDOWN_HIBERNATION) &&
 +		(lockdown_hibernate || !security_locked_down(LOCKDOWN_HIBERNATION)) &&
- 		!secretmem_active() && !cxl_mem_active();
+ 		!secretmem_active() && !cxl_mem_active() &&
+ 		arch_hibernation_available();
  }
- 
-@@ -1440,6 +1440,12 @@ static int __init nohibernate_setup(char *str)
+@@ -1473,6 +1473,12 @@
  	return 1;
  }
  
@@ -63,7 +57,7 @@ index 5af9c7e..ae91bba 100644
  static const char * const comp_alg_enabled[] = {
  #if IS_ENABLED(CONFIG_CRYPTO_LZO)
  	COMPRESSION_ALGO_LZO,
-@@ -1512,3 +1526,4 @@ __setup("hibernate=", hibernate_setup);
+@@ -1530,3 +1536,4 @@
  __setup("resumewait", resumewait_setup);
  __setup("resumedelay=", resumedelay_setup);
  __setup("nohibernate", nohibernate_setup);
