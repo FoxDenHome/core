@@ -1,11 +1,13 @@
 package logins
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // What a claim can do to mislead whoever unmounts its disk images: a newline in the path, and a parent
@@ -81,5 +83,77 @@ func TestUnmount(t *testing.T) {
 	wrong.owner++
 	if unmount(wrong) == nil || find(victim) == nil {
 		t.Error("unmounted another user's")
+	}
+}
+
+// Its home comes back after a reboot, and is gone with the claim, with what is protected in it.
+func TestHome(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := &launchd{cfg: Config{Dir: dir, User: "foxcompute-gotest-"}}
+	if err := os.Mkdir(filepath.Join(dir, "1"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := l.deleteHome(1); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := l.deleteHome(1); err != nil {
+		t.Error("one that was never made", err)
+	}
+	file := filepath.Join(l.home(1), "Library", "Preferences", "file")
+	real := ""
+	for _, fresh := range []bool{true, false} {
+		if err := l.makeHome(1, os.Getuid(), os.Getgid()); err != nil {
+			t.Fatal(err)
+		}
+		before := real
+		if real, err = filepath.EvalSymlinks(l.home(1)); err != nil || real == before {
+			t.Errorf("the home is at %q again: %v", real, err) // where macOS wouldn't let it
+		}
+		if mounted, err := l.mounted(filepath.Dir(real)); err != nil || !mounted || owner(real) != os.Getuid() {
+			t.Error("not mounted", err)
+		}
+		if exists(file) == fresh {
+			t.Errorf("fresh %v, but there is a file: %v", fresh, exists(file))
+		}
+		if err := errors.Join(os.MkdirAll(filepath.Dir(file), 0o700), os.WriteFile(file, nil, 0o600)); err != nil {
+			t.Fatal(err)
+		}
+		if err := l.detachHome(1); err != nil || exists(file) || exists(filepath.Dir(real)) {
+			t.Error("still mounted", err)
+		}
+	}
+	if err := l.deleteHome(1); err != nil || exists(l.image(1)) {
+		t.Error("still there", err)
+	}
+	if err := l.makeHome(1, os.Getuid(), os.Getgid()); err != nil || exists(file) {
+		t.Error("the next claim gets the last one's files", err)
+	}
+}
+
+func TestNewest(t *testing.T) {
+	dir := t.TempDir()
+	for i, name := range []string{"b", "a", "big"} {
+		content := []byte(name)
+		if name == "big" {
+			content = make([]byte, 2<<20)
+		}
+		file, at := filepath.Join(dir, name), time.Unix(int64(1000+i), 0)
+		if err := errors.Join(os.WriteFile(file, content, 0o600), os.Chtimes(file, at, at)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink("/etc/passwd", filepath.Join(dir, "link")); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(newest(dir + "/*")); got != "a" {
+		t.Errorf("%.20q", got)
+	}
+	if newest(dir+"/none*") != nil {
+		t.Error("something out of nothing")
 	}
 }

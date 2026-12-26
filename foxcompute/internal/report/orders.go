@@ -43,3 +43,6 @@ type Login struct {
 	// login like any other.
 	Untrusted bool `json:"untrusted,omitempty"`
 }
+
+// Blocked is a file next to the status of foxcompute-logins that is there while the system doesn't let it make logins.
+const Blocked = "blocked"

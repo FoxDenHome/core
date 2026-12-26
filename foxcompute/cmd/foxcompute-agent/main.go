@@ -16,6 +16,7 @@ import (
 	neturl "net/url"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -69,6 +70,11 @@ func main() {
 		if b, err := os.ReadFile(*loginsFile); err == nil {
 			if err := json.Unmarshal(b, &r.Logins); err != nil {
 				slog.Error("reading the logins", "err", err)
+			}
+		}
+		if *loginsFile != "" {
+			if _, err := os.Stat(filepath.Join(filepath.Dir(*loginsFile), report.Blocked)); err == nil {
+				r.Meta.Logins, r.Logins = 0, nil
 			}
 		}
 		return r

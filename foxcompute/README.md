@@ -123,8 +123,21 @@ Claims have an `os`, which is `linux` if left out, so that nothing made for Linu
 
 A claim is a user there, too (`foxcompute-1` to `foxcompute-8`, on the ports 2301 to 2308), on macOS itself, with
 the Mac's Xcode and Homebrew. Its SSH server is a job in the launchd domain of that user (`internal/logins/launchd.go`).
-When the claim ends, everything the user runs is killed, its disk images are detached, and its home and what it
-has in `/tmp` and the like are deleted. macOS has no cgroups and namespaces, so this is weaker than on Linux:
+Its home is a disk image of its own, which takes at most 200 GB.
+
+macOS protects the homes of all users, even from root, so `foxcompute-logins` needs **Full Disk Access** to give the next
+claim a new one. Only a person can allow that, in System Settings, which the installer opens; until then the
+Mac is only listed. Claims don't get it: launchd starts their SSH servers. The installer signs the program under a fixed
+name, so that this still holds after an update. Taking it away ends the claims at the next start of the service.
+
+When the claim ends, everything the user runs is killed, disk images it attached are detached, and its home and what it
+has in `/tmp` and the like are deleted. If it had attached any, macOS may tell whoever sits there that a disk was not
+ejected properly.
+
+A new home has nothing but the lists that tell Xcode which simulators go with its SDK, from whoever uses Xcode on that
+Mac: without them, `xcodebuild` finds no simulator that is newer than the SDK.
+
+macOS has no cgroups and namespaces, so this is weaker than on Linux:
 
 - **CPU isn't limited.** Claims only have a lower priority than what else runs (`nice` 10).
 - **Memory is only looked at every 5 seconds.** The biggest process of a claim that is over its limit is killed

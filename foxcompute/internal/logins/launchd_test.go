@@ -102,7 +102,7 @@ func TestRemoveOwned(t *testing.T) {
 func TestJob(t *testing.T) {
 	l := &launchd{cfg: Config{Dir: "/opt/a&b", RunDir: "/opt/run", SSHD: "/usr/sbin/sshd"}}
 	job := l.job(3, "/opt/run/3/sshd.log")
-	for _, want := range []string{"<string>network.foxden.foxcompute-claim-3</string>", "<string>/opt/a&amp;b/3/home</string>", "<string>/opt/run/3/sshd_config</string>"} {
+	for _, want := range []string{"<string>network.foxden.foxcompute-claim-3</string>", "<string>/opt/a&amp;b/homes/3</string>", "<string>/opt/run/3/sshd_config</string>"} {
 		if !strings.Contains(job, want) {
 			t.Errorf("no %s in %s", want, job)
 		}

@@ -100,6 +100,13 @@ download() { # PROGRAM TARGET
 	}
 }
 
+# What a person allows a program holds for its next versions, too, if they have the same name in their signature.
+# As it goes by the path, too, no other program gets it by that name
+sign() { # FILE NAME
+	codesign --force --sign - --identifier "$2" --requirements "=designated => identifier \"$2\"" "$1" 2>/dev/null ||
+		die "can't sign $1"
+}
+
 # Nothing if there is no such user
 user_id() { dscl . -read "/Users/$1" UniqueID 2>/dev/null | awk '{ print $2 }' || true; }
 
@@ -168,12 +175,13 @@ make_dir() { # DIR
 }
 
 delete_dir() { # DIR
-	[ -e "$1" ] || return 0
-	# Never into what may be mounted there (-x)
-	rm -rfx "$1" 2>/dev/null || {
-		chflags -R -P -x nouchg,nouappnd "$1" || true # claims can make files immutable
-		rm -rfx "$1"
-	}
+	# Never into what may be mounted there (-x). macOS protects homes for a while after their users are gone
+	for _ in 1 2 3 4 5 6 7 8 9 10; do
+		rm -rfx "$1" 2>/dev/null || true
+		[ -e "$1" ] || return 0
+		sleep 2
+	done
+	echo "Note: macOS still protects parts of $1. What claims had is gone, so it does no harm; delete it later"
 }
 
 # What can fail for reasons outside of this Mac comes before anything is stopped
@@ -182,13 +190,40 @@ prepare_logins() {
 	grep -qsi '^ *Include  *"*/etc/ssh/sshd_config\.d/' /etc/ssh/sshd_config ||
 		die "/etc/ssh/sshd_config doesn't include /etc/ssh/sshd_config.d, which has to keep claims out"
 	download foxcompute-logins "$logins_program"
+	sign "$logins_program.new" "$logins_label"
+}
+
+# Shows the person at this Mac where to allow it, and waits until it is
+allow() { # PROGRAM DIR
+	local person
+	sleep 2 # it says so soon after its start
+	[ -e "$2/blocked" ] || return 0
+	cat <<TEXT
+
+macOS protects the homes of its users, even from root, so $1 can only
+make and delete those of claims with Full Disk Access. It could then read everything on
+this Mac; claims can't. To allow it, in System Settings, Privacy & Security, Full Disk Access:
+
+  switch on $(basename "$1"). If it isn't in the list, press +, then Cmd-Shift-G, and enter
+  $1
+
+TEXT
+	person=$(stat -f %Su /dev/console)
+	[ "$person" = root ] ||
+		sudo -u "$person" open "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles" 2>/dev/null || true
+	echo "Waiting for that, for up to 5 minutes ..."
+	for _ in $(seq 150); do
+		[ -e "$2/blocked" ] || return 0
+		sleep 2
+	done
+	return 1
 }
 
 set_up_logins() {
 	local slot
 	make_dir "$dir"
 	for slot in $(seq "$count"); do
-		make_user "foxcompute-$slot" $((first_uid + slot)) "$dir/$slot/home" /bin/zsh
+		make_user "foxcompute-$slot" $((first_uid + slot)) "$dir/homes/$slot" /bin/zsh
 		deny_cron "foxcompute-$slot"
 	done
 	mkdir -p /etc/ssh/sshd_config.d
@@ -332,7 +367,10 @@ its Xcode. Each gets a user that isn't an admin, for as long as it needs it. For
 
 - adds the hidden users foxcompute-1 to foxcompute-$count, which Remote Login refuses,
 - runs a service as root that starts an SSH server for each on the ports $ports,
-  and keeps the Mac awake while there are claims and it is plugged in.
+  and keeps the Mac awake while there are claims and it is plugged in,
+- keeps their files in disk images in $dir, for as long as a claim lasts.
+
+The service needs Full Disk Access, which you give it in System Settings at the end.
 
 macOS can't keep them apart as well as Linux: they can read whatever is open to all
 users, reach what listens on localhost and in your network, and use all of the CPU,
@@ -459,7 +497,11 @@ PLIST
 	echo "What it keeps for itself and its description are set on the hub's admin page. Log: $log"
 	if $claimable; then
 		runs "$logins_label" || die "foxcompute-logins doesn't stay up. Its log is $logins_log"
-		echo "Agents log in at $(address), ports $ports. Log: $logins_log"
+		if allow "$logins_program" "$dir/run"; then
+			echo "Agents log in at $(address), ports $ports. Log: $logins_log"
+		else
+			echo "Not allowed yet, so this Mac is only listed. That changes by itself once it is"
+		fi
 		hints
 	fi
 }

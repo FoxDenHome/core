@@ -36,6 +36,7 @@ const (
 	// The hub's claims are at most a day long
 	longest    = 25 * time.Hour
 	retryAfter = 30 * time.Second
+	askAgain   = 5 * time.Second // whether we are allowed now
 
 	maxThreads  = 1 << 16
 	maxMemoryMB = 1 << 30
@@ -72,7 +73,12 @@ type system interface {
 	ids(slot int) (uid, gid int, err error)
 	hostKey(file string) error   // with the public one in file.pub
 	environment(slot int) string // more variables, as in sshd's SetEnv
-	remove(path string) error    // with all that's in it
+	home(slot int) string
+	// makeHome is also for one that is there already, but maybe not mounted since a reboot
+	makeHome(slot, uid, gid int) error
+	deleteHome(slot int) error // once the login is stopped
+	// allowed fails if a person has to allow this program something first
+	allowed() error
 }
 
 type Manager struct {
@@ -105,6 +111,9 @@ func (m *Manager) Run(ctx context.Context) error {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return err
 		}
+	}
+	if err := m.waitAllowed(ctx); err != nil || ctx.Err() != nil {
+		return err
 	}
 	var wg sync.WaitGroup
 	for slot := 1; slot <= m.cfg.Slots; slot++ {
@@ -144,6 +153,37 @@ func (m *Manager) Run(ctx context.Context) error {
 	}
 	wg.Wait()
 	return nil
+}
+
+// waitAllowed returns once logins can be made. Until then the agent reports that there are none here.
+func (m *Manager) waitAllowed(ctx context.Context) error {
+	blocked := filepath.Join(filepath.Dir(m.cfg.Status), report.Blocked)
+	reason := m.sys.allowed()
+	if reason == nil {
+		if err := os.Remove(blocked); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
+	if _, err := os.Lstat(blocked); errors.Is(err, fs.ErrNotExist) { // the first time
+		slog.Error("logins can't be made here", "err", reason)
+		if err := writeFile(blocked, []byte(reason.Error()+"\n"), 0o644, 0); err != nil {
+			return err
+		}
+		if err := m.EndAll(); err != nil { // the hub ends the claims, too
+			slog.Error("ending the claims", "err", err)
+		}
+	}
+	sleep(ctx, askAgain)
+	if ctx.Err() != nil {
+		return nil
+	}
+	// What a program is allowed may only count from its next start
+	program, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	return syscall.Exec(program, os.Args, os.Environ())
 }
 
 func sleep(ctx context.Context, d time.Duration) {
@@ -385,18 +425,40 @@ func (m *Manager) clean(slot int) error {
 	if err := m.sys.stop(slot); err != nil {
 		return err
 	}
-	if err := m.sys.remove(filepath.Join(m.cfg.RunDir, fmt.Sprint(slot))); err != nil {
+	if err := os.RemoveAll(filepath.Join(m.cfg.RunDir, fmt.Sprint(slot))); err != nil {
 		return err
 	}
-	// This doesn't follow symlinks. The marker goes last.
-	if err := m.sys.remove(filepath.Join(m.slotDir(slot), "home")); err != nil {
-		return err
-	}
-	if err := m.sys.remove(filepath.Join(m.slotDir(slot), "tmp")); err != nil {
+	if err := m.sys.deleteHome(slot); err != nil {
 		return err
 	}
 	slog.Info("cleaned up", "slot", slot)
-	return m.sys.remove(m.slotDir(slot))
+	return os.RemoveAll(m.slotDir(slot)) // the marker goes last
+}
+
+// makeDirs makes a home and a /tmp in a slot's directory.
+func makeDirs(slotDir string, uid, gid int) error {
+	for name, mode := range map[string]os.FileMode{"home": 0o700, "tmp": 0o700 | os.ModeSticky} {
+		dir := filepath.Join(slotDir, name)
+		err := os.Mkdir(dir, 0o700)
+		if errors.Is(err, fs.ErrExist) {
+			continue // after a reboot
+		}
+		if err == nil {
+			err = errors.Join(os.Chmod(dir, mode), os.Lchown(dir, uid, gid))
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// removeDirs doesn't follow symlinks.
+func removeDirs(slotDir string) error {
+	if err := os.RemoveAll(filepath.Join(slotDir, "home")); err != nil {
+		return err
+	}
+	return os.RemoveAll(filepath.Join(slotDir, "tmp"))
 }
 
 func (m *Manager) writeKeys(slot, gid int, keys []string) error {
@@ -411,7 +473,6 @@ func (m *Manager) setUp(slot int, o report.Order, fresh bool) (hostKey string, e
 	if err := m.sys.stop(slot); err != nil {
 		return "", err
 	}
-	home, tmp := filepath.Join(m.slotDir(slot), "home"), filepath.Join(m.slotDir(slot), "tmp")
 	if fresh {
 		if err := os.MkdirAll(m.slotDir(slot), 0o755); err != nil {
 			return "", err
@@ -420,17 +481,8 @@ func (m *Manager) setUp(slot int, o report.Order, fresh bool) (hostKey string, e
 			return "", err
 		}
 	}
-	for dir, mode := range map[string]os.FileMode{home: 0o700, tmp: 0o700 | os.ModeSticky} {
-		err := os.Mkdir(dir, 0o700)
-		if errors.Is(err, fs.ErrExist) {
-			continue // after a reboot
-		}
-		if err == nil {
-			err = errors.Join(os.Chmod(dir, mode), os.Lchown(dir, uid, gid))
-		}
-		if err != nil {
-			return "", err
-		}
+	if err := m.sys.makeHome(slot, uid, gid); err != nil {
+		return "", err
 	}
 
 	run := filepath.Join(m.cfg.RunDir, fmt.Sprint(slot))
@@ -460,7 +512,7 @@ func (m *Manager) setUp(slot int, o report.Order, fresh bool) (hostKey string, e
 	// The builds run in the Nix daemon, outside of the claim's limits
 	nix := fmt.Sprintf("cores = %d\nmax-jobs = 1\n", o.Threads)
 	if o.Untrusted {
-		nix += untrustedNix(home)
+		nix += untrustedNix(m.sys.home(slot))
 		if err := writeFile(filepath.Join(run, "resolv.conf"), []byte(untrustedResolvers), 0o644, 0); err != nil {
 			return "", err
 		}

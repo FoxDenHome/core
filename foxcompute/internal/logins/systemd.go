@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -28,7 +27,15 @@ func (s systemd) enforce(map[int]report.Order, int) {}
 
 func (s systemd) environment(slot int) string { return "XDG_RUNTIME_DIR=/run/" + unit(slot) }
 
-func (s systemd) remove(path string) error { return os.RemoveAll(path) }
+func (s systemd) allowed() error { return nil }
+
+func (s systemd) slotDir(slot int) string { return filepath.Join(s.cfg.Dir, fmt.Sprint(slot)) }
+
+func (s systemd) home(slot int) string { return filepath.Join(s.slotDir(slot), "home") }
+
+func (s systemd) makeHome(slot, uid, gid int) error { return makeDirs(s.slotDir(slot), uid, gid) }
+
+func (s systemd) deleteHome(slot int) error { return removeDirs(s.slotDir(slot)) }
 
 // running doesn't take no answer for a no, which would end a claim that runs: systemd may be
 // busy with itself, or systemctl was killed along with us, as we are being restarted.
