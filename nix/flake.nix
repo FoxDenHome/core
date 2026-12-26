@@ -86,7 +86,7 @@
     };
     # Keeps its own nixpkgs: the browser build needs the wasm-bindgen that its
     # Cargo.lock names
-    superbrick.url = "git+https://git.foxden.network/FoxDen/SuperBrick?ref=refs/tags/v0.3.1";
+    superbrick.url = "git+https://git.foxden.network/FoxDen/SuperBrick?ref=refs/tags/v0.3.2";
   };
 
   outputs = inputs: import ./outputs.nix inputs;
