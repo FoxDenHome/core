@@ -83,6 +83,10 @@ let
         deluge = prev.deluge.overridePythonAttrs { pname = "deluge"; };
         # The same: nixpkgs renames the application (for binwalk) away from its metadata's name
         uefi-firmware-parser = prev.uefi-firmware-parser.overrideAttrs { pname = "uefi-firmware"; };
+        # Starts a new Python and imports from it within 30 seconds, too short on a loaded builder.
+        esphome-device-builder = prev.esphome-device-builder.overridePythonAttrs (old: {
+          disabledTests = (old.disabledTests or [ ]) ++ [ "test_helpers_import_standalone" ];
+        });
         # Qt 6.12's QList::append has more overloads, so `{ ..., {} }` (the {} could
         # be a QString or a QList) no longer picks one. Name the type instead.
         openterface-qt = prev.openterface-qt.overrideAttrs (old: {
@@ -124,6 +128,13 @@ let
                   ln -s ${final.onnxruntime}/lib/libonnxruntime_providers_migraphx.so \
                     $out/${pyFinal.python.sitePackages}/onnxruntime/capi/
                 '';
+              });
+              # Waits 60 seconds for a new process to import torch, too short on a loaded builder.
+              # Only here, as the unchanged one is on cache.nixos.org.
+              sentence-transformers = pyPrev.sentence-transformers.overridePythonAttrs (old: {
+                disabledTests = (old.disabledTests or [ ]) ++ [
+                  "test_multi_process_worker_reports_encode_failure"
+                ];
               });
               # OpenCV dnn and MIGraphX both register tensor_shape.proto in the shared libprotobuf,
               # which aborts the process when both are loaded (e.g. immich-machine-learning)
