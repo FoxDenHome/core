@@ -58,7 +58,7 @@ purpose: they need a person's login.
 ## Adding a machine that doesn't run NixOS
 
 Our NixOS hosts have the agent already. For any other Linux with systemd (247 or newer),
-press "Add a machine" on the admin page, and run the command it shows there:
+open "Add or update a machine" on the admin page, press "Add a machine" and run the command it shows:
 
 ```sh
 curl -fsSL https://compute.foxden.network/agent/install.sh | FOXCOMPUTE_TOKEN=... sudo --preserve-env=FOXCOMPUTE_TOKEN bash
@@ -69,7 +69,7 @@ It asks whether agents may run work there; if not, the machine is only listed. W
 `FOXCOMPUTE_TOKEN`, it asks for the token, too.
 
 To update everything, run it again; `curl ... | sudo bash` is enough then (the admin page
-shows it under "Updating a machine"). It uses the answers from before without
+shows it under "Add or update a machine"). It uses the answers from before without
 asking anything, keeps what was edited in `/etc/foxcompute/meta.json`, and leaves running
 claims alone. `... | sudo bash -s -- --reconfigure` asks again (and writes a new
 `meta.json`), `--uninstall` removes it (but not Nix).

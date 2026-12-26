@@ -97,3 +97,23 @@ export function edit(title: string, content: HTMLElement[], store: () => Promise
 			remove === undefined ? null : act(remove.label, "danger", remove.act, remove.confirm)));
 	box.showModal();
 }
+
+// A section that can be closed, which the browser remembers. The note beside its title says what is
+// in it, and it is hidden if there is nothing to show.
+export function fold(id: string, note: string, shown = true): void {
+	const d = byId(id);
+	d.hidden = !shown;
+	const about = d.querySelector("summary > span");
+	if (about !== null) about.textContent = note;
+}
+
+export function rememberFolds(): void {
+	for (const d of byId("folds").querySelectorAll<HTMLDetailsElement>(":scope > details")) {
+		const key = `fold:${d.id}`;
+		const was = localStorage.getItem(key);
+		if (was !== null) d.open = was === "open";
+		d.addEventListener("toggle", () => {
+			localStorage.setItem(key, d.open ? "open" : "closed");
+		});
+	}
+}

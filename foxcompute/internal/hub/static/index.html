@@ -15,11 +15,15 @@
 <section id="machines"></section>
 <section id="servers"></section>
 <section id="queue"></section>
-<section id="notes"></section>
+<div id="folds">
+<details id="notes-fold" open hidden><summary><h2>Notes</h2> <span class="dim small"></span></summary><section id="notes"></section></details>
+<details id="machine-fold"><summary><h2>Add or update a machine</h2> <span class="dim small"></span></summary>
 <section id="machine-tokens"></section>
 <section id="update"></section>
-<section id="tokens"></section>
-<section id="history"></section>
+</details>
+<details id="tokens-fold"><summary><h2>Agents' tokens</h2> <span class="dim small"></span></summary><section id="tokens"></section></details>
+<details id="history-fold" hidden><summary><h2>Earlier requests</h2> <span class="dim small"></span></summary><section id="history"></section></details>
+</div>
 </main>
 <dialog id="dialog"></dialog>
 <dialog id="stats"></dialog>

@@ -3,7 +3,7 @@
 
 import { byId, call, el, when, type Child } from "./dom";
 import { claimItem, machine, type Claim, type Machine } from "./machines";
-import { button, clearRefreshError, failRefresh, onRefresh } from "./page";
+import { button, clearRefreshError, failRefresh, fold, onRefresh, rememberFolds } from "./page";
 import { iconButton, openMachineStats, reading, startRecent } from "./usage";
 
 interface Offer {
@@ -63,6 +63,11 @@ interface State {
 
 function show(id: string, title: string, ...children: Child[]): void {
 	byId(id).replaceChildren(...(children.length > 0 ? [el("h2", "", title), ...children.filter((c) => c !== null)] : []));
+}
+
+// Of a section whose title is in the page already, or that has a smaller one
+function fill(id: string, title: string, ...children: Child[]): void {
+	byId(id).replaceChildren(...[title === "" ? null : el("h3", "", title), ...children].filter((c) => c !== null));
 }
 
 function money(v: number, currency: string, digits = 2): string {
@@ -134,7 +139,7 @@ function servers(s: State): void {
 
 interface TokenList {
 	section: string;
-	title: string;
+	title: string; // "" if it is the only one in its fold
 	about: string;
 	path: string; // of the API
 	// Of the field for its name; null if it gets one when it is used
@@ -149,7 +154,7 @@ interface TokenList {
 
 const machineTokens: TokenList = {
 	section: "machine-tokens",
-	title: "Adding a machine",
+	title: "Add",
 	about: "For Linux with systemd that isn't NixOS, and Macs with Apple silicon, which are only listed. Each token is for one machine: the first that uses it.",
 	path: "machine-tokens",
 	name: null,
@@ -164,7 +169,7 @@ const machineTokens: TokenList = {
 
 const agentTokens: TokenList = {
 	section: "tokens",
-	title: "Agents' tokens",
+	title: "",
 	about: "They let agents look, claim, and ask for servers. They can't approve anything.",
 	path: "tokens",
 	name: { label: "Name of the new token", placeholder: "Name, such as fennec" },
@@ -186,7 +191,7 @@ function tokens(s: State, list: TokenList, all: Token[]): void {
 		name.setAttribute("aria-label", list.name.label);
 		name.maxLength = 64;
 	}
-	show(list.section, list.title,
+	fill(list.section, list.title,
 		el("p", "dim small", list.about),
 		list.fresh === null ? null : el("div", "card ask",
 			...list.usage(s, list.fresh.name, list.fresh.token),
@@ -219,7 +224,7 @@ function updating(s: State): void {
 		copy.textContent = "Copied";
 		setTimeout(() => (copy.textContent = "Copy"), 2000);
 	});
-	show("update", "Updating a machine",
+	fill("update", "Update",
 		el("p", "dim small", "For machines that were added here. It needs no token, asks nothing, and leaves running claims alone. Our NixOS hosts update with their deploys."),
 		el("div", "row", command, copy));
 }
@@ -247,15 +252,20 @@ function render(s: State): void {
 	machines(s);
 	servers(s);
 	show("queue", "Queue", ...(s.queue.length > 0 ? [el("ul", "", ...s.queue.map((c) => claimItem(c, "waits until")))] : []));
-	show("notes", "Notes", ...(s.notes.length > 0 ? [el("ul", "", ...s.notes.map((n) =>
+	fold("notes-fold", String(s.notes.length), s.notes.length > 0);
+	fill("notes", "", el("ul", "", ...s.notes.map((n) =>
 		el("li", "", el("div", "head", el("strong", "", n.agent), button("Delete", "small", () => call(`notes/${n.id}/delete`, {}))),
-			el("div", "", n.text), el("div", "dim small", `${n.token}, ${when(n.created)}`))))] : []));
+			el("div", "", n.text), el("div", "dim small", `${n.token}, ${when(n.created)}`)))));
+	const unused = s.machine_tokens.filter((t) => t.name === "").length;
+	fold("machine-fold", unused === 0 ? "" : `${unused} unused ${unused === 1 ? "token" : "tokens"}`);
 	tokens(s, machineTokens, s.machine_tokens);
 	updating(s);
+	fold("tokens-fold", String(s.tokens.length));
 	tokens(s, agentTokens, s.tokens);
-	show("history", "Earlier requests", ...(s.history.length > 0 ? [el("ul", "", ...s.history.map((r) =>
+	fold("history-fold", String(s.history.length), s.history.length > 0);
+	fill("history", "", el("ul", "", ...s.history.map((r) =>
 		el("li", "", el("strong", "", r.name), ` ${r.state}${r.message === undefined ? "" : `: ${r.message}`}`,
-			el("div", "dim small", `${describe(r.offer)} · ${r.agent} · ${when(r.created)}${r.decided_by === undefined ? "" : ` · decided by ${r.decided_by}`}`))))] : []));
+			el("div", "dim small", `${describe(r.offer)} · ${r.agent} · ${when(r.created)}${r.decided_by === undefined ? "" : ` · decided by ${r.decided_by}`}`)))));
 }
 
 function isState(v: unknown): v is State {
@@ -275,5 +285,6 @@ async function loop(): Promise<void> {
 }
 
 onRefresh(refresh);
+rememberFolds();
 startRecent(failRefresh);
 void loop();

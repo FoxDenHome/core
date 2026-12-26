@@ -139,6 +139,13 @@ rect.claim:hover { fill: color-mix(in srgb, var(--requested) 60%, var(--card)); 
 .tip-row .key { margin: 0; }
 details { margin-top: 1rem; }
 summary { cursor: pointer; }
+/* The sections at the bottom, which can be closed */
+#folds { margin-top: 1.8rem; border-bottom: 1px solid var(--line); }
+#folds > details { margin: 0; border-top: 1px solid var(--line); }
+#folds > details > summary { padding: .6rem 0; }
+#folds > details[open] { padding-bottom: 1rem; }
+#folds h2 { display: inline; margin: 0 .3rem 0 0; }
+#folds section + section { margin-top: 1.4rem; }
 .scroll { overflow-x: auto; }
 table { border-collapse: collapse; width: 100%; font-size: .85rem; font-variant-numeric: tabular-nums; margin-top: .6rem; }
 th, td { text-align: left; vertical-align: top; padding: .3rem .8rem .3rem 0; border-top: 1px solid var(--line); }
