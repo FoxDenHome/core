@@ -45,7 +45,7 @@ sub vcl_recv {
     error 200;
   }
 
-  # SuperBrick's game and sounds, from bricks.doridian.net: the only paths
+  # Brickstead's game and sounds, from bricks.doridian.net: the only paths
   # that go to the backend. Each build has its own, so what's there never
   # changes
   if (req.http.host == "cdn.foxden.network" && req.url.path ~ "^/(game|sounds)/") {

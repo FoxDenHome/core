@@ -3,14 +3,14 @@ let
   mkV6Host = config.lib.foxDenSys.mkV6Host;
 in
 {
-  # SuperBrick in the browser, and its accounts (/account). A closed alpha:
-  # an account takes an invite, which `superbrick-invite` prints (as root)
-  foxDen.services.superbrick-hub = {
+  # Brickstead in the browser, and its accounts (/account). A closed alpha:
+  # an account takes an invite, which `brickstead-invite` prints (as root)
+  foxDen.services.brickstead-hub = {
     enable = true;
     host = "bricks";
     registration = false;
     cdn = "https://cdn.foxden.network";
-    issues = "https://git.foxden.network/FoxDen/SuperBrick-reports";
+    issues = "https://git.foxden.network/FoxDen/Brickstead-reports";
     # On bengalfox
     ownServers = [
       "bricks1.doridian.net:4433"

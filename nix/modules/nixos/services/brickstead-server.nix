@@ -8,7 +8,7 @@
 let
   services = foxDenLib.services;
 
-  servers = lib.filterAttrs (_: cfg: cfg.enable) config.foxDen.services.superbrick-server;
+  servers = lib.filterAttrs (_: cfg: cfg.enable) config.foxDen.services.brickstead-server;
 
   worldOf = cfg: "/var/lib/${cfg.unit}";
   consoleOf = cfg: "/run/${cfg.unit}.console";
@@ -28,7 +28,7 @@ let
       accounts = true;
     };
 
-  consoleCli = pkgs.writeShellScriptBin "superbrick-console" ''
+  consoleCli = pkgs.writeShellScriptBin "brickstead-console" ''
     case "''${1-}" in
     ${lib.concatStrings (
       lib.mapAttrsToList (name: cfg: ''
@@ -36,7 +36,7 @@ let
       '') servers
     )}
     *)
-      echo "usage: superbrick-console ${lib.concatStringsSep "|" (lib.attrNames servers)} COMMAND" >&2
+      echo "usage: brickstead-console ${lib.concatStringsSep "|" (lib.attrNames servers)} COMMAND" >&2
       exit 1
       ;;
     esac
@@ -48,9 +48,9 @@ let
   '';
 in
 {
-  options.foxDen.services.superbrick-server = lib.mkOption {
+  options.foxDen.services.brickstead-server = lib.mkOption {
     default = { };
-    description = "SuperBrick worlds to join, each a server of its own";
+    description = "Brickstead worlds to join, each a server of its own";
     type = lib.types.attrsOf (
       lib.types.submodule (
         { name, ... }:
@@ -58,7 +58,7 @@ in
           options = {
             unit = lib.mkOption {
               type = lib.types.str;
-              default = "superbrick-server-${name}";
+              default = "brickstead-server-${name}";
               description = "Its systemd unit, and the folder in /var/lib its world is in";
             };
             serverName = lib.mkOption {
@@ -94,7 +94,7 @@ in
             };
           }
           // services.mkOptions {
-            name = "a SuperBrick world to join";
+            name = "a Brickstead world to join";
           };
         }
       )
@@ -130,7 +130,7 @@ in
             ${cfg.unit} = {
               serviceConfig = {
                 ExecStartPre = "${lib.getExe' pkgs.coreutils "install"} -m 0600 ${serverToml cfg} ${worldOf cfg}/server.toml";
-                ExecStart = "${lib.getExe pkgs.superbrick-server} --world ${worldOf cfg} --seed ${toString cfg.seed}";
+                ExecStart = "${lib.getExe pkgs.brickstead-server} --world ${worldOf cfg} --seed ${toString cfg.seed}";
                 DynamicUser = true;
                 StateDirectory = cfg.unit;
                 # Keys in here say who the server is

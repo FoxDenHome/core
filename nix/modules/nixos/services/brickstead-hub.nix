@@ -8,24 +8,24 @@
 let
   services = foxDenLib.services;
 
-  svcConfig = config.foxDen.services.superbrick-hub;
+  svcConfig = config.foxDen.services.brickstead-hub;
   proto = if svcConfig.tls.enable then "https" else "http";
   listen = "127.0.0.1:8080";
   # What players send with /report, a folder each, to read without sudo: the
   # state directory is closed to everyone
-  reportsDir = "/var/lib/superbrick-reports";
-  reportsGroup = "superbrick-reports";
+  reportsDir = "/var/lib/brickstead-reports";
+  reportsGroup = "brickstead-reports";
 
   # Fastly fetches files when they're first asked for. This asks for them all
   # beforehand, as browsers do, so that no player waits for that
   warmCdn = pkgs.writeShellApplication {
-    name = "superbrick-warm-cdn";
+    name = "brickstead-warm-cdn";
     runtimeInputs = [
       pkgs.curl
       pkgs.findutils
     ];
     text = ''
-      cd ${pkgs.superbrick-web}
+      cd ${pkgs.brickstead-web}
       find -L game sounds -type f \( -name '*.wasm' -o -name '*.ogg' \) -printf '${svcConfig.cdn}/%p\n' |
         xargs -P 8 -n 1 curl -sSf -o /dev/null --retry 5 --retry-all-errors --retry-delay 30 -H 'Accept-Encoding: br'
     '';
@@ -39,9 +39,9 @@ let
       "--listen"
       listen
       "--data"
-      "/var/lib/superbrick-hub"
+      "/var/lib/brickstead-hub"
       "--game"
-      "${pkgs.superbrick-web}"
+      "${pkgs.brickstead-web}"
       "--reports"
       reportsDir
       "--behind-proxy"
@@ -57,19 +57,19 @@ let
     ]) svcConfig.ownServers
   );
 
-  # (Not for `superbrick-invite`, which has no need of the token.) %d is where
+  # (Not for `brickstead-invite`, which has no need of the token.) %d is where
   # systemd puts it
   issuesArgs = lib.optionalString (
     svcConfig.issues != null
   ) " --issues ${lib.escapeShellArg svcConfig.issues} --issues-token %d/issues-token";
 
-  inviteCli = pkgs.writeShellScriptBin "superbrick-invite" ''
-    exec ${lib.getExe pkgs.superbrick-hub} ${args} --invite
+  inviteCli = pkgs.writeShellScriptBin "brickstead-invite" ''
+    exec ${lib.getExe pkgs.brickstead-hub} ${args} --invite
   '';
 in
 {
-  options.foxDen.services.superbrick-hub = {
-    registration = lib.mkEnableOption "making an account without an invite (superbrick-invite prints one)";
+  options.foxDen.services.brickstead-hub = {
+    registration = lib.mkEnableOption "making an account without an invite (brickstead-invite prints one)";
     cdn = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
       default = null;
@@ -81,7 +81,7 @@ in
     issues = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
       default = null;
-      example = "https://git.foxden.network/FoxDen/SuperBrick-reports";
+      example = "https://git.foxden.network/FoxDen/Brickstead-reports";
       description = ''
         A repository on a Forgejo in which to file what players report, too.
         Takes a token with the scope write:issue, as the secret
@@ -98,19 +98,19 @@ in
     };
   }
   // services.http.mkOptions {
-    name = "SuperBrick's hub (accounts and the server list), and the game in the browser";
+    name = "Brickstead's hub (accounts and the server list), and the game in the browser";
   };
 
   config = lib.mkIf svcConfig.enable (
     lib.mkMerge [
       (services.http.make {
         inherit svcConfig pkgs config;
-        name = "http-superbrick-hub";
+        name = "http-brickstead-hub";
         target = "proxy_pass http://${listen};";
       }).config
       (services.make {
         inherit svcConfig pkgs config;
-        name = "superbrick-hub";
+        name = "brickstead-hub";
       }).config
       {
         environment.systemPackages = [ inviteCli ];
@@ -136,13 +136,13 @@ in
           ];
         };
 
-        systemd.services.superbrick-hub = {
-          confinement.packages = [ pkgs.superbrick-web ];
+        systemd.services.brickstead-hub = {
+          confinement.packages = [ pkgs.brickstead-web ];
 
           serviceConfig = {
-            ExecStart = "${lib.getExe pkgs.superbrick-hub} ${args}${issuesArgs}";
+            ExecStart = "${lib.getExe pkgs.brickstead-hub} ${args}${issuesArgs}";
             DynamicUser = true;
-            StateDirectory = "superbrick-hub";
+            StateDirectory = "brickstead-hub";
             StateDirectoryMode = "0700";
             SupplementaryGroups = [ reportsGroup ];
             BindPaths = [ reportsDir ];
@@ -152,19 +152,41 @@ in
 
           wantedBy = [ "multi-user.target" ];
         };
+
+        # The accounts, from when the game was called SuperBrick: a copy, so the
+        # old ones are there if it goes wrong. Can go once that's been deployed
+        systemd.services.brickstead-hub-copy = {
+          unitConfig.ConditionPathExists = [
+            "/var/lib/private/superbrick-hub"
+            "!/var/lib/private/brickstead-hub"
+          ];
+          after = [ "superbrick-hub.service" ];
+          before = [ "brickstead-hub.service" ];
+          requiredBy = [ "brickstead-hub.service" ];
+          serviceConfig.Type = "oneshot";
+          # (In two steps, so that half a copy is never taken for all of it)
+          script = ''
+            cd /var/lib/private
+            rm -rf brickstead-hub.part
+            cp -aT superbrick-hub brickstead-hub.part
+            mv -T brickstead-hub.part brickstead-hub
+          '';
+        };
       }
       (lib.mkIf (svcConfig.issues != null) {
-        sops.secrets.superbrick-issues-token = config.lib.foxDen.sops.mkIfAvailable {
-          restartUnits = [ "superbrick-hub.service" ];
+        sops.secrets.brickstead-issues-token = config.lib.foxDen.sops.mkIfAvailable {
+          # (What the game was called when it was put there)
+          key = "superbrick-issues-token";
+          restartUnits = [ "brickstead-hub.service" ];
         };
-        systemd.services.superbrick-hub.serviceConfig.LoadCredential =
-          config.lib.foxDen.sops.mkIfAvailable "issues-token:${config.sops.secrets.superbrick-issues-token.path}";
+        systemd.services.brickstead-hub.serviceConfig.LoadCredential =
+          config.lib.foxDen.sops.mkIfAvailable "issues-token:${config.sops.secrets.brickstead-issues-token.path}";
       })
       (lib.mkIf (svcConfig.cdn != null) {
         # On each new version, and daily, as Fastly drops what's rarely used
-        systemd.services.superbrick-warm-cdn = {
+        systemd.services.brickstead-warm-cdn = {
           after = [
-            "superbrick-hub.service"
+            "brickstead-hub.service"
             "nginx.service"
             "network-online.target"
           ];

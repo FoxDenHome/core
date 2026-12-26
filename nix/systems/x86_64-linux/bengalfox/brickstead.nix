@@ -5,18 +5,16 @@ let
   # Their ports are forwarded from one address, so each needs its own
   forward = server: {
     protocol = "udp";
-    port = config.foxDen.services.superbrick-server.${server}.port;
+    port = config.foxDen.services.brickstead-server.${server}.port;
   };
 in
 {
-  # SuperBrick worlds for those with an account at bricks.doridian.net. The
+  # Brickstead worlds for those with an account at bricks.doridian.net. The
   # hub there (icefox) lists these as its `ownServers` has them
-  foxDen.services.superbrick-server = {
+  foxDen.services.brickstead-server = {
     bricks1 = {
       enable = true;
       host = "bricks1";
-      # Its world is from before there were several
-      unit = "superbrick-server";
       serverName = "Bricks 1";
       description = "The first world";
       rules = {

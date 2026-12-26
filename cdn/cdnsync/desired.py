@@ -66,10 +66,10 @@ def load() -> Service:
     return Service(
         name=SERVICE_NAME,
         entities={
-            # The VCL answers everything itself but SuperBrick's game and
+            # The VCL answers everything itself but Brickstead's game and
             # sounds. As the only backend this is the one Fastly's own code
             # picks, through the shield
-            "backend": {"superbrick": BRICKS_BACKEND},
+            "backend": {"brickstead": BRICKS_BACKEND},
             "vcl": {
                 "foxden_cdn_vcl": {
                     "content": (CDN_DIR / "foxden-cdn.vcl").read_text(),
