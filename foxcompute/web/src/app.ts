@@ -502,6 +502,25 @@ function tokens(s: State, list: TokenList, all: Token[]): void {
 		})));
 }
 
+// Made only once, so that refreshing the page doesn't undo a selection in it
+function updating(s: State): void {
+	if (byId("update").hasChildNodes()) return;
+	const command = document.createElement("input");
+	command.readOnly = true;
+	command.className = "command";
+	command.value = `curl -fsSL ${s.url}/agent/install.sh | sudo bash`;
+	command.setAttribute("aria-label", "Command that updates a machine");
+	command.addEventListener("focus", () => command.select());
+	const copy = button("Copy", "", async () => {
+		await navigator.clipboard.writeText(command.value);
+		copy.textContent = "Copied";
+		setTimeout(() => (copy.textContent = "Copy"), 2000);
+	});
+	show("update", "Updating a machine",
+		el("p", "dim small", "For machines that were added here. It needs no token, asks nothing, and leaves running claims alone. Our NixOS hosts update with their deploys."),
+		el("div", "row", command, copy));
+}
+
 function render(s: State): void {
 	byId("user").textContent = s.user;
 	approvals(s);
@@ -512,6 +531,7 @@ function render(s: State): void {
 		el("li", "", el("div", "head", el("strong", "", n.agent), button("Delete", "small", () => call(`notes/${n.id}/delete`, {}))),
 			el("div", "", n.text), el("div", "dim small", `${n.token}, ${when(n.created)}`))))] : []));
 	tokens(s, machineTokens, s.machine_tokens);
+	updating(s);
 	tokens(s, agentTokens, s.tokens);
 	show("history", "Earlier requests", ...(s.history.length > 0 ? [el("ul", "", ...s.history.map((r) =>
 		el("li", "", el("strong", "", r.name), ` ${r.state}${r.message === undefined ? "" : `: ${r.message}`}`,

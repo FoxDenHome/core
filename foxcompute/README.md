@@ -68,7 +68,8 @@ The first time, it says what it is going to do, and does nothing until that is c
 It asks whether agents may run work there; if not, the machine is only listed. Without
 `FOXCOMPUTE_TOKEN`, it asks for the token, too.
 
-To update everything, run it again; `curl ... | sudo bash` is enough then. It uses the answers from before without
+To update everything, run it again; `curl ... | sudo bash` is enough then (the admin page
+shows it under "Updating a machine"). It uses the answers from before without
 asking anything, keeps what was edited in `/etc/foxcompute/meta.json`, and leaves running
 claims alone. `... | sudo bash -s -- --reconfigure` asks again (and writes a new
 `meta.json`), `--uninstall` removes it (but not Nix).

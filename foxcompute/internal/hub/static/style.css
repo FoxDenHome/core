@@ -34,6 +34,7 @@ ul { margin: .5rem 0 0; padding: 0; list-style: none; }
 li { border-top: 1px solid var(--line); padding: .4rem 0; }
 .row { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: .6rem; align-items: center; }
 button, input, textarea { font: inherit; padding: .35rem .8rem; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: inherit; }
+.command { flex: 1 1 20rem; min-width: 0; font-family: ui-monospace, monospace; font-size: .85rem; }
 button { cursor: pointer; }
 button.go { background: var(--accent); border-color: var(--accent); color: var(--card); font-weight: 600; }
 button:disabled { opacity: .5; cursor: default; }
