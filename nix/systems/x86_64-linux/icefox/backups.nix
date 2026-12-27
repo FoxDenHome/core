@@ -4,6 +4,10 @@ let
 in
 {
   foxDen.services = config.lib.foxDen.sops.mkIfAvailable {
+    backupmgr = {
+      enable = true;
+      targetDirs = [ "/mnt/ztank/local/restic" ];
+    };
     gitbackup.enable = true;
     restic-server = {
       enable = true;
