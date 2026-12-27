@@ -9,6 +9,7 @@ Every root-side feature is listed here with its justification (PLAN.md §11 rule
 | `plsrdpd` | `plsrdp` system user, systemd-sandboxed | the network; `/run/plsrdp-helper.sock`; agents via `/run/plsrdp/agent.sock` |
 | `plsrdp-helper` (main) | root | accepts on `/run/plsrdp-helper.sock` only |
 | `plsrdp-helper --worker` | root, then the PAM session leader | one request on stdin |
+| `plsrdp-oauth` (with OAuth only) | `plsrdp-oauth` system user | the OAuth provider's token endpoint; one request on stdin |
 | session (`plsrdp-session` → Plasma) | the user | — |
 | `plsrdp-agent` | the user (user unit) | connects to `/run/plsrdp/agent.sock`; KWin |
 | `plsrdp-pam-hook` | root, inside the display manager's PAM stack (`pam_exec`) | logind; the user's systemd manager |
@@ -20,13 +21,20 @@ Every root-side feature is listed here with its justification (PLAN.md §11 rule
 
 **Who can talk to it.** The socket is `root:plsrdp 0660`, so other users cannot connect (tested in `vm-auth`). The helper additionally checks `SO_PEERCRED` and accepts only the `plsrdp` uid, which also rejects root (tested).
 
-**Parsing.** One postcard-encoded `HelperRequest`. The length prefix is checked against a 4 KiB limit before any allocation, and every field is validated (`HelperRequest::validate`: username charset and length, password length and no NUL, rhost printable ASCII, resolution range) before PAM sees it. The read times out after 10 s.
+**Parsing.** One postcard-encoded `HelperRequest`. The length prefix is checked against an 8 KiB limit before any allocation, and every field is validated (`HelperRequest::validate`: username charset and length, password length and no NUL, OAuth code, verifier and nonce length and printable ASCII, rhost printable ASCII, resolution range) before PAM sees it. The read times out after 10 s.
 
 **One process per request.** The main process only accepts, checks the peer and execs a fresh worker (`/proc/self/exe --worker`, connection on stdin). The worker is single-threaded, so `fork` after PAM is safe, and one request cannot corrupt another's state.
 
 **Secrets.** The password lives in a `Zeroizing` buffer. The PAM conversation copies it into malloc'd memory that PAM frees. The worker's copy is wiped right after `pam_authenticate`, and freed reply buffers are wiped. Passwords are never logged (asserted in `vm-auth` by grepping the journal).
 
 **Order of checks.** Validate → PAM authenticate + account → `allowedUsers` (only after authentication, so the allow-list cannot be probed without a valid password) → per-user lock → logind conflict/reuse rule (docs/spikes/S4.md, with takeover S7) → open session.
+
+**OAuth logins** (`services.plsrdp.oauth`, off by default). Instead of a user name and password, plsrdpd passes on an authorization code, its PKCE verifier and a nonce. The helper never takes plsrdpd's word for who someone is: it has the code redeemed itself, and the user name is the provider's `preferred_username`. A code is single use, so a compromised plsrdpd could use the logins that pass through it (as it could with passwords), but not make one up.
+- **The exchange** is done by `plsrdp-oauth`, which the worker starts as the `plsrdp-oauth` user with an empty environment, so no TLS, HTTP or JSON from the network is handled as root. It is not plsrdpd's user, which could otherwise tamper with it. It posts only to the configured HTTPS endpoint (system CAs, no redirects, no proxy), within 15 s, and reads at most 256 KiB.
+- **The ID token** comes straight from the token endpoint over verified TLS, which vouches for it (OpenID Connect Core 3.1.3.7, item 6), so its signature is not checked. Issuer, audience, expiry and nonce are.
+- **Who may log in:** the name must pass the same check as a typed one (so `alice@example.org` is refused, not shortened), be an existing user, and be in `allowedUsers`. An empty list allows nobody here, unlike with passwords: an account at the provider named like a service account of this machine would otherwise get a session as it.
+- **PAM:** the account phase still runs (expired accounts, nologin), and the session is opened as for a password. Only `pam_authenticate` is skipped, as sshd does for public keys. So a user whose password is locked (`!`) can log in, as over SSH.
+- **Trust:** whoever controls the provider, or an unlocked browser signed in to it, can log in as the listed users, and with takeover continue their unlocked desktop.
 
 **Takeover** (`conflictPolicy = "takeover"`, docs/spikes/S7.md). Only after all of the above may the helper hand someone the user's desktop that is on the machine's seat: it starts `plsrdp-guard` and waits until the session is off the monitors before it unlocks the session's screen for the remote client. If the guard does not take the seat in time, the login fails and the session stays locked. It refuses when another user's desktop on the seat is in front. A new session goes on the seat only when no other user has a desktop there. Such a session is opened with `XDG_SEAT`/`XDG_VTNR` and without `PAM_RHOST` (logind: `Remote=no`). It starts locked (`kwin_wayland_wrapper --lockscreen`), and the helper waits for the lock screen before it starts the guard and unlocks. If anything fails, the session is terminated.
 
@@ -67,7 +75,11 @@ Unprivileged with full systemd hardening (see `nix/module.nix`).
 
 **No password oracle.** A user who authenticates but may not log in (`allowedUsers`, root) gets the same 401 `auth_failed` as a wrong password, and it counts as a failure. Otherwise plsrdp would confirm passwords of accounts it excludes. The journal has the real reason.
 
-**Cross-site requests.** `POST /login` is refused (403) when the browser says it came from another site: `Sec-Fetch-Site` other than `same-origin`, or, from browsers that do not send it, an `Origin` that is not this server. Otherwise any web page could make an intranet visitor's browser try logins against a plsrdp the attacker cannot reach. Non-browser clients send neither header and are not affected.
+With OAuth, the user name is not known before the provider is asked, so only the address is limited. A refused user is told so (403 `not_allowed`): they know who they logged in as at the provider, and no password is being tested.
+
+**OAuth on the page.** The page runs the authorization code flow with PKCE itself and keeps `state`, nonce and verifier in the tab's `sessionStorage`; plsrdpd holds no state for it and never contacts the provider. On `/oauth/callback` (the same static page) it takes the code out of the address bar and posts it to `/login/oauth` only if `state` is the one this tab started with, so a link cannot log someone in to another person's desktop. A login always starts with a click.
+
+**Cross-site requests.** `POST /login` (and `/login/oauth`) is refused (403) when the browser says it came from another site: `Sec-Fetch-Site` other than `same-origin`, or, from browsers that do not send it, an `Origin` that is not this server. Otherwise any web page could make an intranet visitor's browser try logins against a plsrdp the attacker cannot reach. Non-browser clients send neither header and are not affected.
 
 ### Web client
 

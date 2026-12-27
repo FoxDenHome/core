@@ -10,6 +10,7 @@
 pub mod agent;
 pub mod frame;
 pub mod helper;
+pub mod oauth;
 #[cfg(feature = "tokio")]
 pub mod seqpacket;
 

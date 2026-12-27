@@ -283,6 +283,12 @@ impl Pam {
         let rc = unsafe { pam_authenticate(self.handle, PAM_SILENT | PAM_DISALLOW_NULL_AUTHTOK) };
         self.data.password.iter_mut().for_each(|b| *b = 0);
         self.check(rc)?;
+        self.account()
+    }
+
+    /// `pam_acct_mgmt`: whether the account may be used now (not expired, no nologin). On its
+    /// own for users who proved who they are without PAM, like sshd's public key logins.
+    pub fn account(&mut self) -> Result<(), PamError> {
         // SAFETY: valid handle.
         let rc = unsafe { pam_acct_mgmt(self.handle, PAM_SILENT | PAM_DISALLOW_NULL_AUTHTOK) };
         self.check(rc)

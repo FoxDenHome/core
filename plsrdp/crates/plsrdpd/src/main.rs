@@ -7,7 +7,10 @@ use axum::{
     routing::{get, post},
 };
 use clap::Parser;
-use tower_http::{services::ServeDir, set_header::SetResponseHeaderLayer};
+use tower_http::{
+    services::{ServeDir, ServeFile},
+    set_header::SetResponseHeaderLayer,
+};
 
 mod agents;
 mod gateway;
@@ -31,6 +34,8 @@ pub struct AppState {
     /// Logins being checked at once (`login::MAX_CONCURRENT_LOGINS`).
     logins: tokio::sync::Semaphore,
     gateway: gateway::Gateway,
+    /// The OAuth provider the page offers; plsrdp-helper has its own settings for it.
+    oauth: Option<login::OAuthPage>,
     /// Whether sessions sync the clipboard (the agents get the same setting).
     clipboard: bool,
     /// Whether sessions play audio on the client (the agents get the same setting).
@@ -76,6 +81,18 @@ struct Args {
     /// Let the web page play the sessions' audio (set the agents to match).
     #[arg(long, env = "PLSRDP_AUDIO", default_value_t = true, action = clap::ArgAction::Set)]
     audio: bool,
+    /// Offer logging in with this OAuth client (set plsrdp-helper to match).
+    #[arg(long, env = "PLSRDP_OAUTH_CLIENT_ID", requires_all = ["oauth_authorize_url", "oauth_redirect_uri"])]
+    oauth_client_id: Option<String>,
+    /// The OAuth provider's authorization endpoint.
+    #[arg(long, env = "PLSRDP_OAUTH_AUTHORIZE_URL", default_value = "")]
+    oauth_authorize_url: String,
+    /// This server's /oauth/callback, as registered with the OAuth provider.
+    #[arg(long, env = "PLSRDP_OAUTH_REDIRECT_URI", default_value = "")]
+    oauth_redirect_uri: String,
+    /// What the page calls the OAuth provider.
+    #[arg(long, env = "PLSRDP_OAUTH_NAME", default_value = "OAuth")]
+    oauth_name: String,
 }
 
 /// Same-origin only. The web client needs `'wasm-unsafe-eval'` for its inlined WASM, which
@@ -111,11 +128,18 @@ fn app(state: Arc<AppState>, web_dir: &std::path::Path, hsts: bool) -> Router {
     ];
     let mut router = Router::new()
         .route("/login", post(login::login))
+        .route("/login/options", get(login::options))
         .route("/rdp", get(gateway::handler))
         .route("/healthz", get(|| async { "ok" }))
         // Static files; index.html for "/". The Nix package ships .gz next to large files.
-        .fallback_service(ServeDir::new(web_dir).precompressed_gzip())
-        .with_state(state);
+        .fallback_service(ServeDir::new(web_dir).precompressed_gzip());
+    if state.oauth.is_some() {
+        router = router
+            .route("/login/oauth", post(login::oauth_login))
+            // The provider sends the browser back here; the page takes it from there.
+            .route_service("/oauth/callback", ServeFile::new(web_dir.join("index.html")));
+    }
+    let mut router = router.with_state(state);
     for (name, value) in headers {
         router = router.layer(SetResponseHeaderLayer::if_not_present(
             name,
@@ -167,6 +191,12 @@ async fn main() -> anyhow::Result<()> {
         default_height: args.default_height,
         clipboard: args.clipboard,
         audio: args.audio,
+        oauth: args.oauth_client_id.map(|client_id| login::OAuthPage {
+            name: args.oauth_name,
+            authorize_url: args.oauth_authorize_url,
+            client_id,
+            redirect_uri: args.oauth_redirect_uri,
+        }),
         limiter: ratelimit::RateLimiter::new(ratelimit::Limits::default()),
         logins: tokio::sync::Semaphore::new(login::MAX_CONCURRENT_LOGINS),
         gateway: gateway::Gateway {
@@ -215,12 +245,17 @@ mod tests {
     }
 
     fn state_with(clipboard: bool) -> Arc<AppState> {
+        state_for(clipboard, None)
+    }
+
+    fn state_for(clipboard: bool, oauth: Option<login::OAuthPage>) -> Arc<AppState> {
         Arc::new(AppState {
             helper_socket: "/nonexistent".into(),
             default_width: 1024,
             default_height: 768,
             clipboard,
             audio: false,
+            oauth,
             limiter: ratelimit::RateLimiter::new(ratelimit::Limits::default()),
             logins: tokio::sync::Semaphore::new(login::MAX_CONCURRENT_LOGINS),
             gateway: gateway::Gateway {
@@ -244,6 +279,35 @@ mod tests {
             let pp = r.headers()["permissions-policy"].to_str().unwrap();
             assert!(pp.contains(want) && pp.contains("camera=()"), "{on}: {pp}");
         }
+    }
+
+    #[tokio::test]
+    async fn oauth_only_when_configured() {
+        let dir = std::env::temp_dir().join(format!("plsrdp-web-oauth-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("index.html"), "the page").unwrap();
+        let page = login::OAuthPage {
+            name: "Example".into(),
+            authorize_url: "https://idp.example/authorize".into(),
+            client_id: "plsrdp".into(),
+            redirect_uri: "https://desk.example/oauth/callback".into(),
+        };
+        for (oauth, status) in [(None, 404), (Some(page), 200)] {
+            let on = oauth.is_some();
+            let app = app(state_for(false, oauth), &dir, false);
+            let get = |path: &str| Request::get(path).body(Body::empty()).unwrap();
+            let r = app
+                .clone()
+                .oneshot(get("/oauth/callback?code=x&state=y"))
+                .await
+                .unwrap();
+            assert_eq!(r.status(), status);
+            assert!(r.headers().contains_key(header::CONTENT_SECURITY_POLICY));
+            let r = app.oneshot(get("/login/options")).await.unwrap();
+            let body = axum::body::to_bytes(r.into_body(), 4096).await.unwrap();
+            assert_eq!(String::from_utf8_lossy(&body).contains("idp.example"), on);
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[tokio::test]

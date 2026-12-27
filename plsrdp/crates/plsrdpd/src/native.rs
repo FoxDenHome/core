@@ -43,6 +43,7 @@ use ironrdp_pdu::{
 use ironrdp_tokio::TokioStream;
 use plsrdp_ipc::{
     agent::Secret,
+    helper::Credentials,
     helper::{MAX_DIMENSION, MIN_DIMENSION},
 };
 use tokio::{
@@ -218,8 +219,10 @@ impl Native {
         let login = crate::login::authenticate(
             state,
             ip,
-            &username,
-            credentials.password,
+            Credentials::Password {
+                username: credentials.username,
+                password: credentials.password,
+            },
             width,
             height,
             Password::Separate,
@@ -381,7 +384,7 @@ fn redirection_pdu(routing: &[u8], username: &str, password: &str) -> anyhow::Re
 
 fn error_code(e: LoginError) -> ProtocolIndependentCode {
     match e {
-        LoginError::AuthFailed | LoginError::AccountUnavailable => {
+        LoginError::AuthFailed | LoginError::NotAllowed | LoginError::AccountUnavailable => {
             ProtocolIndependentCode::ServerInsufficientPrivileges
         }
         LoginError::InvalidRequest => ProtocolIndependentCode::ServerFreshCredentialsRequired,

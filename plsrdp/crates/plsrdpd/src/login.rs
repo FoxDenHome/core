@@ -1,4 +1,4 @@
-//! `POST /login`.
+//! `POST /login` (user name and password) and `POST /login/oauth` (OAuth).
 
 use std::{
     net::{IpAddr, SocketAddr},
@@ -13,7 +13,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use plsrdp_ipc::helper::{
-    HelperRequest, HelperResponse, MAX_DIMENSION, MIN_DIMENSION, Secret, valid_username,
+    Credentials, HelperRequest, HelperResponse, MAX_DIMENSION, MIN_DIMENSION, Secret, valid_username,
 };
 use serde::{Deserialize, Serialize};
 
@@ -34,6 +34,41 @@ pub struct LoginForm {
     width: Option<String>,
     #[serde(default)]
     height: Option<String>,
+}
+
+/// What the page got back from the OAuth provider, and what it started the login with.
+#[derive(Deserialize)]
+pub struct OAuthForm {
+    code: Secret,
+    verifier: Secret,
+    nonce: String,
+    #[serde(default)]
+    width: Option<String>,
+    #[serde(default)]
+    height: Option<String>,
+}
+
+/// What the page needs to send people to the OAuth provider.
+#[derive(Debug, Clone, Serialize)]
+pub struct OAuthPage {
+    /// What the login button calls the provider.
+    pub name: String,
+    pub authorize_url: String,
+    pub client_id: String,
+    pub redirect_uri: String,
+}
+
+#[derive(Serialize)]
+struct LoginOptions<'a> {
+    oauth: Option<&'a OAuthPage>,
+}
+
+/// `GET /login/options`: the ways to log in besides a password.
+pub async fn options(State(state): State<Arc<AppState>>) -> Response {
+    Json(LoginOptions {
+        oauth: state.oauth.as_ref(),
+    })
+    .into_response()
 }
 
 #[derive(Serialize)]
@@ -82,6 +117,9 @@ pub enum LoginError {
     /// A wrong password, an unknown user, or a user who may not log in here: clients are
     /// not told which, so plsrdp cannot be used to test passwords of excluded accounts.
     AuthFailed,
+    /// The OAuth provider vouches for a user who may not log in here. Unlike with a
+    /// password, saying so gives nothing away: they know who they logged in as.
+    NotAllowed,
     AccountUnavailable,
     LocalSession,
     Internal,
@@ -102,30 +140,37 @@ pub struct LoggedIn {
 pub async fn authenticate(
     state: &AppState,
     ip: IpAddr,
-    username: &str,
-    password: Secret,
+    credentials: Credentials,
     width: u16,
     height: u16,
     rdp_password: Password,
 ) -> Result<LoggedIn, LoginError> {
-    let username = username.trim().to_string();
-    if !valid_username(&username) || password.0.is_empty() {
-        return Err(LoginError::InvalidRequest);
-    }
+    let (credentials, username) = match credentials {
+        Credentials::Password { username, password } => {
+            let username = username.trim().to_string();
+            if !valid_username(&username) || password.0.is_empty() {
+                return Err(LoginError::InvalidRequest);
+            }
+            let name = username.clone();
+            (Credentials::Password { username, password }, Some(name))
+        }
+        oauth @ Credentials::OAuth { .. } => (oauth, None),
+    };
+    let by_password = username.is_some();
+    let user = username.as_deref().unwrap_or("(OAuth)");
     let Ok(_slot) = state.logins.try_acquire() else {
-        tracing::warn!(%ip, user = %username, "too many logins at once; refusing");
+        tracing::warn!(%ip, user, "too many logins at once; refusing");
         return Err(LoginError::Busy);
     };
     // Counts as a failure until the helper says otherwise, so parallel guesses cannot
     // all get past the limit while PAM is still busy with the first ones.
-    let Some(attempt) = state.limiter.begin(ip, &username, Instant::now()) else {
-        tracing::warn!(%ip, user = %username, "login rate-limited");
+    let Some(attempt) = state.limiter.begin(ip, username.as_deref(), Instant::now()) else {
+        tracing::warn!(%ip, user, "login rate-limited");
         return Err(LoginError::RateLimited);
     };
 
     let req = HelperRequest::Login {
-        username: username.clone(),
-        password,
+        credentials,
         rhost: ip.to_string(),
         width,
         height,
@@ -146,7 +191,11 @@ pub async fn authenticate(
         state.limiter.succeeded(attempt);
     }
     match resp {
-        HelperResponse::Ok { session_id, uid } => {
+        HelperResponse::Ok {
+            session_id,
+            uid,
+            username,
+        } => {
             tracing::info!(%ip, user = %username, uid, session = %session_id, "login succeeded");
             let Issued { token, password } = state.gateway.tokens.issue(
                 Grant {
@@ -165,13 +214,18 @@ pub async fn authenticate(
             })
         }
         HelperResponse::AuthFailed => {
-            tracing::warn!(%ip, user = %username, "login failed");
+            tracing::warn!(%ip, user, "login failed");
             Err(LoginError::AuthFailed)
         }
+        HelperResponse::NotAllowed if !by_password => {
+            tracing::warn!(%ip, "OAuth user not allowed to log in (plsrdp-helper's log says who)");
+            Err(LoginError::NotAllowed)
+        }
+        HelperResponse::ProviderUnavailable => Err(LoginError::Unavailable),
         HelperResponse::NotAllowed => {
             // The password was right, but telling the client so would let it test passwords
             // of accounts that may not log in here (root, service accounts).
-            tracing::warn!(%ip, user = %username, "user not allowed to log in; reported as a failed login");
+            tracing::warn!(%ip, user, "user not allowed to log in; reported as a failed login");
             Err(LoginError::AuthFailed)
         }
         HelperResponse::AccountUnavailable => Err(LoginError::AccountUnavailable),
@@ -216,8 +270,41 @@ pub async fn login(
     uri: Uri,
     Form(form): Form<LoginForm>,
 ) -> Response {
+    let credentials = Credentials::Password {
+        username: form.username,
+        password: form.password,
+    };
+    let size = (form.width.as_deref(), form.height.as_deref());
+    web_login(&state, peer, &headers, &uri, credentials, size).await
+}
+
+pub async fn oauth_login(
+    State(state): State<Arc<AppState>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    uri: Uri,
+    Form(form): Form<OAuthForm>,
+) -> Response {
+    let credentials = Credentials::OAuth {
+        code: form.code,
+        verifier: form.verifier,
+        nonce: form.nonce,
+    };
+    let size = (form.width.as_deref(), form.height.as_deref());
+    web_login(&state, peer, &headers, &uri, credentials, size).await
+}
+
+/// Log the page in and answer it.
+async fn web_login(
+    state: &AppState,
+    peer: SocketAddr,
+    headers: &HeaderMap,
+    uri: &Uri,
+    credentials: Credentials,
+    (width, height): (Option<&str>, Option<&str>),
+) -> Response {
     let ip = peer.ip().to_canonical();
-    if cross_site(&headers, &uri) {
+    if cross_site(headers, uri) {
         tracing::warn!(%ip, "refusing a cross-site login request");
         return error(
             StatusCode::FORBIDDEN,
@@ -225,13 +312,16 @@ pub async fn login(
             "Log in from this server's own page.",
         );
     }
+    let auth_failed = match credentials {
+        Credentials::Password { .. } => "Wrong username or password.",
+        Credentials::OAuth { .. } => "The login was not accepted. Try again.",
+    };
     let r = authenticate(
-        &state,
+        state,
         ip,
-        &form.username,
-        form.password,
-        dimension(form.width.as_deref(), state.default_width),
-        dimension(form.height.as_deref(), state.default_height),
+        credentials,
+        dimension(width, state.default_width),
+        dimension(height, state.default_height),
         Password::SameAsToken,
     )
     .await;
@@ -277,10 +367,11 @@ pub async fn login(
             "unavailable",
             "The login service is unavailable.",
         ),
-        Err(LoginError::AuthFailed) => error(
-            StatusCode::UNAUTHORIZED,
-            "auth_failed",
-            "Wrong username or password.",
+        Err(LoginError::AuthFailed) => error(StatusCode::UNAUTHORIZED, "auth_failed", auth_failed),
+        Err(LoginError::NotAllowed) => error(
+            StatusCode::FORBIDDEN,
+            "not_allowed",
+            "This account may not log in to this computer.",
         ),
         Err(LoginError::AccountUnavailable) => error(
             StatusCode::FORBIDDEN,

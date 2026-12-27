@@ -25,6 +25,7 @@ use nix::{
 };
 
 mod logind;
+mod oauth;
 mod pam;
 mod seat;
 mod vt;
@@ -58,6 +59,8 @@ pub struct Config {
     /// Users allowed to log in. Empty means any user PAM accepts.
     #[arg(long = "allowed-user", env = "PLSRDP_ALLOWED_USERS", value_delimiter = ',')]
     allowed_users: Vec<String>,
+    #[command(flatten)]
+    oauth: oauth::Settings,
     /// The only non-root user allowed to talk to us.
     #[arg(long, env = "PLSRDP_DAEMON_USER", default_value = "plsrdp")]
     daemon_user: String,
@@ -75,11 +78,16 @@ impl Config {
     /// except root: a root desktop over the network must be asked for by name.
     pub fn is_allowed(&self, user: &str, uid: u32) -> bool {
         let mut list = self.allowed_users.iter().filter(|u| !u.is_empty()).peekable();
-        let listed = || self.allowed_users.iter().any(|u| u == user);
         if uid == 0 {
-            return listed();
+            return self.is_listed(user);
         }
-        list.peek().is_none() || listed()
+        list.peek().is_none() || self.is_listed(user)
+    }
+
+    /// Whether `user` is allowed by name. OAuth logins need this: with an empty list, an
+    /// account at the provider named like a service account here would get a session as it.
+    pub fn is_listed(&self, user: &str) -> bool {
+        !user.is_empty() && self.allowed_users.iter().any(|u| u == user)
     }
 }
 
@@ -192,6 +200,14 @@ mod tests {
         assert!(!c.is_allowed("bob", 1001));
         assert!(!c.is_allowed("", 1003));
         assert!(!c.is_allowed("root", 0));
+    }
+
+    #[test]
+    fn listed_needs_the_name() {
+        assert!(cfg(&["--allowed-user", "alice"]).is_listed("alice"));
+        assert!(!cfg(&["--allowed-user", "alice"]).is_listed("bob"));
+        assert!(!cfg(&[]).is_listed("alice"));
+        assert!(!cfg(&["--allowed-user", ""]).is_listed(""));
     }
 
     #[test]

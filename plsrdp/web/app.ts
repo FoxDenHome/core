@@ -1,5 +1,6 @@
 // plsrdp web client: log in, then connect IronRDP's web component through plsrdpd's
-// RDCleanPath gateway (/rdp) with the one-time token from /login.
+// RDCleanPath gateway (/rdp) with the one-time token from /login (user name and password) or
+// /login/oauth (an authorization code from the OAuth provider, services.plsrdp.oauth).
 
 import type { IronError, UserInteraction } from "iron-remote-desktop";
 import type * as Rdp from "iron-remote-desktop-rdp";
@@ -53,9 +54,8 @@ function field(name: string): HTMLInputElement {
 
 const usernameField = field("username");
 const passwordField = field("password");
-const widthField = field("width");
-const heightField = field("height");
-const submitButton = form.querySelector("button");
+const oauthButton = byId("oauth", HTMLButtonElement);
+const buttons = form.querySelectorAll("button");
 
 function say(text: string, isError = false): void {
   statusLine.textContent = text;
@@ -338,45 +338,170 @@ function formBody(): URLSearchParams {
   return body;
 }
 
+/** Browsers may only start audio from a user's action, so (also) start it on the next one. */
+function resumeOnInput(player: AudioPlayer | null): () => void {
+  const resume = (): void => player?.resume();
+  const events = ["pointerdown", "keydown"] as const;
+  for (const e of events) window.addEventListener(e, resume, { capture: true });
+  return () => {
+    for (const e of events) window.removeEventListener(e, resume, { capture: true });
+  };
+}
+
+/** Post the credentials to `path`, then run the session until it ends. */
+async function logIn(path: string, body: URLSearchParams): Promise<void> {
+  const size = viewportSize();
+  body.set("width", String(size.width));
+  body.set("height", String(size.height));
+  say("Logging in…");
+  for (const b of buttons) b.disabled = true;
+  const player = audioPlayer();
+  player?.resume();
+  const stopResuming = resumeOnInput(player);
+  try {
+    let reply: LoginReply;
+    try {
+      const r = await fetch(path, { method: "POST", body });
+      reply = loginReply(await r.json().catch(() => ({})));
+      if (!(r.ok && reply.ok)) {
+        say(reply.message || `Login failed (${r.status}).`, true);
+        return;
+      }
+    } catch {
+      say("Could not reach the server.", true);
+      return;
+    } finally {
+      for (const b of buttons) b.disabled = false;
+      passwordField.value = "";
+    }
+    say("Connecting…");
+    try {
+      const reason = await connect(reply.username, reply.token, size, reply.clipboard, reply.audio ? player : null);
+      showLogin(...farewell(reason));
+    } catch (e) {
+      console.error(e);
+      showLogin(describe(e), true);
+    }
+  } finally {
+    stopResuming();
+    player?.close();
+  }
+}
+
+/** The OAuth provider and our client there (/login/options). */
+interface OAuthOptions {
+  name: string;
+  authorizeUrl: string;
+  clientId: string;
+  redirectUri: string;
+}
+
+function oauthOptions(body: unknown): OAuthOptions | null {
+  const o = isRecord(body) ? body.oauth : undefined;
+  if (!isRecord(o)) return null;
+  const { name, authorize_url: authorizeUrl, client_id: clientId, redirect_uri: redirectUri } = o;
+  if (
+    typeof name !== "string" || typeof authorizeUrl !== "string" ||
+    typeof clientId !== "string" || typeof redirectUri !== "string"
+  ) return null;
+  return { name, authorizeUrl, clientId, redirectUri };
+}
+
+/** What has to survive the trip to the provider and back: kept in this tab only. */
+interface PendingOAuth {
+  state: string;
+  nonce: string;
+  verifier: string;
+}
+const PENDING_KEY = "plsrdp-oauth";
+
+function base64url(bytes: Uint8Array): string {
+  return btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+}
+
+function randomString(): string {
+  return base64url(crypto.getRandomValues(new Uint8Array(32)));
+}
+
+/** Go to the provider (authorization code flow with PKCE). */
+async function startOAuth(o: OAuthOptions): Promise<void> {
+  // The provider only sends people back to that address, and what we keep here stays with
+  // this one. So under another name, continue there.
+  const home = new URL("/", o.redirectUri);
+  if (home.origin !== location.origin) {
+    location.assign(home);
+    return;
+  }
+  const pending: PendingOAuth = { state: randomString(), nonce: randomString(), verifier: randomString() };
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(pending.verifier));
+  sessionStorage.setItem(PENDING_KEY, JSON.stringify(pending));
+  const url = new URL(o.authorizeUrl);
+  for (const [k, v] of Object.entries({
+    response_type: "code",
+    client_id: o.clientId,
+    redirect_uri: o.redirectUri,
+    scope: "openid profile",
+    state: pending.state,
+    nonce: pending.nonce,
+    code_challenge: base64url(new Uint8Array(digest)),
+    code_challenge_method: "S256",
+  })) url.searchParams.set(k, v);
+  location.assign(url);
+}
+
+/** The login this tab started, forgotten once read: a code works only once. */
+function takePending(): PendingOAuth | null {
+  const stored = sessionStorage.getItem(PENDING_KEY);
+  sessionStorage.removeItem(PENDING_KEY);
+  if (stored === null) return null;
+  const p: unknown = JSON.parse(stored);
+  if (!isRecord(p)) return null;
+  const { state, nonce, verifier } = p;
+  if (typeof state !== "string" || typeof nonce !== "string" || typeof verifier !== "string") return null;
+  return { state, nonce, verifier };
+}
+
+/** Back from the provider (/oauth/callback): log in with the code it gave us. */
+async function finishOAuth(): Promise<void> {
+  const params = new URLSearchParams(location.search);
+  // The code goes out of the address bar and the history.
+  history.replaceState(null, "", "/");
+  const pending = takePending();
+  // Someone else's link could otherwise log this browser in to their desktop.
+  if (!pending || params.get("state") !== pending.state) {
+    say("This login was not started here. Try again.", true);
+    return;
+  }
+  const code = params.get("code");
+  if (!code) {
+    say("The login was cancelled or refused.", true);
+    return;
+  }
+  await logIn("/login/oauth", new URLSearchParams({ code, verifier: pending.verifier, nonce: pending.nonce }));
+}
+
+/** Offer the OAuth provider, if there is one. */
+async function offerOAuth(): Promise<void> {
+  const r = await fetch("/login/options");
+  const o = oauthOptions(await r.json());
+  if (!o) return;
+  oauthButton.textContent = `Log in with ${o.name}`;
+  oauthButton.hidden = false;
+  oauthButton.addEventListener("click", () => {
+    startOAuth(o).catch((e: unknown) => {
+      console.error(e);
+      say("Could not start the login.", true);
+    });
+  });
+}
+
 form.hidden = false;
 usernameField.focus();
 
-form.addEventListener("submit", async (ev) => {
+form.addEventListener("submit", (ev) => {
   ev.preventDefault();
-  const size = viewportSize();
-  widthField.value = String(size.width);
-  heightField.value = String(size.height);
-  say("Logging in…");
-  if (submitButton) submitButton.disabled = true;
-  // Audio may only start from a user's action; this submit is one.
-  const player = audioPlayer();
-  player?.resume();
-  let reply: LoginReply;
-  try {
-    const r = await fetch("/login", { method: "POST", body: formBody() });
-    reply = loginReply(await r.json().catch(() => ({})));
-    if (!(r.ok && reply.ok)) {
-      say(reply.message || `Login failed (${r.status}).`, true);
-      player?.close();
-      return;
-    }
-  } catch {
-    say("Could not reach the server.", true);
-    player?.close();
-    return;
-  } finally {
-    if (submitButton) submitButton.disabled = false;
-    passwordField.value = "";
-  }
-  say("Connecting…");
-  try {
-    const audio = reply.audio ? player : (player?.close(), null);
-    const reason = await connect(reply.username, reply.token, size, reply.clipboard, audio);
-    showLogin(...farewell(reason));
-  } catch (e) {
-    console.error(e);
-    showLogin(describe(e), true);
-  } finally {
-    player?.close();
-  }
+  void logIn("/login", formBody());
 });
+
+offerOAuth().catch((e: unknown) => console.warn("no login options:", e));
+if (location.pathname === "/oauth/callback") void finishOAuth();

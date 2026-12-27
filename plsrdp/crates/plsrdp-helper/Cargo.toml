@@ -9,11 +9,14 @@ rust-version.workspace = true
 [dependencies]
 plsrdp-ipc = { workspace = true, default-features = false }
 anyhow.workspace = true
+base64.workspace = true
 clap.workspace = true
 libc.workspace = true
 nix.workspace = true
+rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+ureq.workspace = true
 zeroize.workspace = true
 
 [lints]
@@ -26,6 +29,10 @@ path = "src/main.rs"
 [[bin]]
 name = "plsrdp-pam-hook"
 path = "src/pam_hook.rs"
+
+[[bin]]
+name = "plsrdp-oauth"
+path = "src/oauth_exchange.rs"
 
 [[bin]]
 name = "plsrdp-guard"

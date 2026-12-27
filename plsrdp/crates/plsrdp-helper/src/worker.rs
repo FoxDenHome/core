@@ -21,13 +21,15 @@ use nix::{
     unistd::{ForkResult, Gid, Pid, Uid, User, chdir, execve, fork, initgroups, setgid, setsid, setuid},
 };
 use plsrdp_ipc::{
-    helper::{HelperRequest, HelperResponse, MAX_FRAME},
+    helper::{Credentials, HelperRequest, HelperResponse, MAX_FRAME},
+    oauth::ExchangeResponse,
     read_frame_sync, write_frame_sync,
 };
 
 use crate::{
     Config, log,
     logind::{self, Decision},
+    oauth,
     pam::{self, Pam, PamError},
     seat,
 };
@@ -51,40 +53,21 @@ pub fn run(cfg: &Config) -> anyhow::Result<()> {
         return reply(&mut conn, HelperResponse::InvalidRequest);
     }
     let HelperRequest::Login {
-        username,
-        password,
+        credentials,
         rhost,
         width,
         height,
     } = req;
 
-    let mut pam = match Pam::start(logind::PAM_SERVICE, &username, &password.0) {
-        Ok(p) => p,
-        Err(PamError(rc)) => {
-            log!("pam_start failed: {rc}");
-            return reply(&mut conn, HelperResponse::InternalError);
-        }
-    };
-    drop(password);
-    if !rhost.is_empty() {
-        let _ = pam.set_rhost(&rhost);
-    }
-    if let Err(e) = pam.authenticate() {
-        log!(
-            "authentication for {username:?} from {rhost} failed: {}",
-            pam.strerror(e)
-        );
-        return reply(&mut conn, map_auth_error(e));
-    }
-    let Some(user) = User::from_name(&username)? else {
-        log!("{username:?} authenticated but has no passwd entry");
-        return reply(&mut conn, HelperResponse::InternalError);
+    let Authenticated {
+        mut pam,
+        username,
+        user,
+    } = match authenticate(cfg, credentials, &rhost)? {
+        Ok(a) => a,
+        Err(refusal) => return reply(&mut conn, refusal),
     };
     let uid = user.uid.as_raw();
-    if !cfg.is_allowed(&username, uid) {
-        log!("{username:?} (uid {uid}) authenticated but may not log in (allowedUsers; root only by name)");
-        return reply(&mut conn, HelperResponse::NotAllowed);
-    }
 
     // Serialise concurrent logins of the same user between the logind check and session creation.
     let lock_path = cfg.lock_dir.join(format!("user-{uid}.lock"));
@@ -109,12 +92,26 @@ pub fn run(cfg: &Config) -> anyhow::Result<()> {
         }
         Decision::Reuse(session_id) => {
             log!("{username:?} reattaching to session {session_id}");
-            return reply(&mut conn, HelperResponse::Ok { session_id, uid });
+            return reply(
+                &mut conn,
+                HelperResponse::Ok {
+                    session_id,
+                    uid,
+                    username,
+                },
+            );
         }
         Decision::Hold(session_id) => {
             log!("{username:?} takes over session {session_id} on the seat");
             return match seat::hold(cfg, &session_id) {
-                Ok(()) => reply(&mut conn, HelperResponse::Ok { session_id, uid }),
+                Ok(()) => reply(
+                    &mut conn,
+                    HelperResponse::Ok {
+                        session_id,
+                        uid,
+                        username,
+                    },
+                ),
                 Err(e) => {
                     log!("taking over session {session_id} failed: {e:#}");
                     reply(&mut conn, HelperResponse::InternalError)
@@ -201,6 +198,7 @@ pub fn run(cfg: &Config) -> anyhow::Result<()> {
         HelperResponse::Ok {
             session_id: session_id.clone(),
             uid,
+            username,
         },
     )?;
     drop(conn);
@@ -214,6 +212,85 @@ pub fn run(cfg: &Config) -> anyhow::Result<()> {
         log!("closed PAM session {session_id}");
     }
     Ok(())
+}
+
+/// A user who proved who they are and may log in here.
+struct Authenticated {
+    pam: Pam,
+    username: String,
+    user: User,
+}
+
+/// Check the credentials, that they belong to a user of this machine who may log in, and
+/// the account. The inner error is the answer to a login that is refused.
+fn authenticate(
+    cfg: &Config,
+    credentials: Credentials,
+    rhost: &str,
+) -> anyhow::Result<Result<Authenticated, HelperResponse>> {
+    let (username, password) = match credentials {
+        Credentials::Password { username, password } => (username, Some(password)),
+        Credentials::OAuth {
+            code,
+            verifier,
+            nonce,
+        } => match oauth::exchange(&cfg.oauth, code, verifier, nonce) {
+            Ok(Some(ExchangeResponse::User(username))) => (username, None),
+            Ok(Some(ExchangeResponse::Rejected)) => {
+                log!("OAuth login from {rhost} failed");
+                return Ok(Err(HelperResponse::AuthFailed));
+            }
+            Ok(Some(ExchangeResponse::Unavailable)) => return Ok(Err(HelperResponse::ProviderUnavailable)),
+            Ok(None) => {
+                log!("OAuth login from {rhost}, but OAuth is off");
+                return Ok(Err(HelperResponse::InvalidRequest));
+            }
+            Err(e) => {
+                log!("OAuth login from {rhost}: {e:#}");
+                return Ok(Err(HelperResponse::InternalError));
+            }
+        },
+    };
+
+    let secret = password.as_ref().map_or("", |p| p.0.as_str());
+    let mut pam = match Pam::start(logind::PAM_SERVICE, &username, secret) {
+        Ok(p) => p,
+        Err(PamError(rc)) => {
+            log!("pam_start failed: {rc}");
+            return Ok(Err(HelperResponse::InternalError));
+        }
+    };
+    let by_password = password.is_some();
+    drop(password);
+    if !rhost.is_empty() {
+        let _ = pam.set_rhost(rhost);
+    }
+    if by_password && let Err(e) = pam.authenticate() {
+        log!(
+            "authentication for {username:?} from {rhost} failed: {}",
+            pam.strerror(e)
+        );
+        return Ok(Err(map_auth_error(e)));
+    }
+    let Some(user) = User::from_name(&username)? else {
+        log!("{username:?} authenticated but has no passwd entry");
+        return Ok(Err(if by_password {
+            HelperResponse::InternalError
+        } else {
+            HelperResponse::NotAllowed
+        }));
+    };
+    let uid = user.uid.as_raw();
+    if !cfg.is_allowed(&username, uid) || !(by_password || cfg.is_listed(&username)) {
+        log!("{username:?} (uid {uid}) authenticated but may not log in (allowedUsers; root only by name)");
+        return Ok(Err(HelperResponse::NotAllowed));
+    }
+    // With a password, `Pam::authenticate` did this.
+    if !by_password && let Err(e) = pam.account() {
+        log!("account {username:?} may not be used: {}", pam.strerror(e));
+        return Ok(Err(map_auth_error(e)));
+    }
+    Ok(Ok(Authenticated { pam, username, user }))
 }
 
 fn reply(conn: &mut UnixStream, resp: HelperResponse) -> anyhow::Result<()> {

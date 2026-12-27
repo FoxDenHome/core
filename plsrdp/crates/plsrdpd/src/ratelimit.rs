@@ -1,4 +1,5 @@
-//! Failed-login limiter, keyed independently by client IP and by username.
+//! Failed-login limiter, keyed independently by client IP and by username
+//! (which an OAuth login does not have yet, so that is limited by IP only).
 //!
 //! Only authentication failures count. Once a key has `max_failures` failures inside
 //! `window`, attempts for it are refused until the oldest failure ages out.
@@ -39,7 +40,7 @@ enum Key {
 /// A started attempt. Dropping it without [`RateLimiter::succeeded`] keeps it as a failure.
 #[must_use]
 pub struct Attempt {
-    keys: [Key; 2],
+    keys: Vec<Key>,
     at: Instant,
 }
 
@@ -57,13 +58,14 @@ impl RateLimiter {
         }
     }
 
-    fn keys(ip: IpAddr, user: &str) -> [Key; 2] {
-        [Key::Ip(ip), Key::User(user.to_ascii_lowercase())]
+    fn keys(ip: IpAddr, user: Option<&str>) -> Vec<Key> {
+        let user = user.map(|u| Key::User(u.to_ascii_lowercase()));
+        std::iter::once(Key::Ip(ip)).chain(user).collect()
     }
 
-    /// Start an attempt from `ip` for `user`: `None` if it is refused, otherwise a
+    /// Start an attempt from `ip` for `user` (if known): `None` if it is refused, otherwise a
     /// reservation that counts as a failure until [`RateLimiter::succeeded`] takes it back.
-    pub fn begin(&self, ip: IpAddr, user: &str, now: Instant) -> Option<Attempt> {
+    pub fn begin(&self, ip: IpAddr, user: Option<&str>, now: Instant) -> Option<Attempt> {
         let mut map = self.failures.lock().unwrap_or_else(|e| e.into_inner());
         let keys = Self::keys(ip, user);
         let blocked = keys.iter().any(|k| match map.get_mut(k) {
@@ -126,7 +128,7 @@ mod tests {
     }
 
     fn fail(r: &RateLimiter, ip: IpAddr, user: &str, t: Instant) {
-        drop(r.begin(ip, user, t).expect("not blocked yet"));
+        drop(r.begin(ip, Some(user), t).expect("not blocked yet"));
     }
 
     #[test]
@@ -137,10 +139,10 @@ mod tests {
             fail(&r, IP1, &format!("user{i}"), t);
         }
         assert!(
-            r.begin(IP1, "fresh", t).is_none(),
+            r.begin(IP1, Some("fresh"), t).is_none(),
             "IP must be blocked regardless of username"
         );
-        assert!(r.begin(IP2, "fresh", t).is_some());
+        assert!(r.begin(IP2, Some("fresh"), t).is_some());
     }
 
     #[test]
@@ -151,9 +153,20 @@ mod tests {
             fail(&r, IpAddr::V4(std::net::Ipv4Addr::new(10, 0, 0, i)), "Alice", t);
         }
         assert!(
-            r.begin(IP2, "alice", t).is_none(),
+            r.begin(IP2, Some("alice"), t).is_none(),
             "username key is case-insensitive"
         );
+    }
+
+    #[test]
+    fn attempts_without_a_username_only_count_for_the_ip() {
+        let r = rl();
+        let t = Instant::now();
+        for _ in 0..3 {
+            drop(r.begin(IP1, None, t).expect("not blocked yet"));
+        }
+        assert!(r.begin(IP1, None, t).is_none());
+        assert!(r.begin(IP2, None, t).is_some());
     }
 
     #[test]
@@ -163,8 +176,8 @@ mod tests {
         for _ in 0..3 {
             fail(&r, IP1, "a", t);
         }
-        assert!(r.begin(IP1, "a", t + Duration::from_secs(59)).is_none());
-        assert!(r.begin(IP1, "a", t + Duration::from_secs(60)).is_some());
+        assert!(r.begin(IP1, Some("a"), t + Duration::from_secs(59)).is_none());
+        assert!(r.begin(IP1, Some("a"), t + Duration::from_secs(60)).is_some());
     }
 
     #[test]
@@ -172,13 +185,16 @@ mod tests {
         let r = rl();
         let t = Instant::now();
         // Three attempts at once, none finished yet: the fourth is refused.
-        let pending: Vec<_> = (0..3).map(|_| r.begin(IP1, "a", t).unwrap()).collect();
-        assert!(r.begin(IP1, "a", t).is_none());
-        assert!(r.begin(IP2, "a", t).is_none(), "the username is blocked too");
+        let pending: Vec<_> = (0..3).map(|_| r.begin(IP1, Some("a"), t).unwrap()).collect();
+        assert!(r.begin(IP1, Some("a"), t).is_none());
+        assert!(
+            r.begin(IP2, Some("a"), t).is_none(),
+            "the username is blocked too"
+        );
         // Successes are taken back; the slots free up again.
         for p in pending {
             r.succeeded(p);
         }
-        assert!(r.begin(IP1, "a", t).is_some());
+        assert!(r.begin(IP1, Some("a"), t).is_some());
     }
 }

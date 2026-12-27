@@ -19,6 +19,8 @@ you close the tab, so you can come back to it later.
   [Native RDP clients](#native-rdp-clients).
 - **NixOS module:** one `services.plsrdp.enable = true;` sets up the units, the PAM
   service and the session plumbing.
+- **Single sign-on (optional):** a login button for an OAuth provider such as Kanidm. See
+  [Logging in with OAuth](#logging-in-with-oauth).
 
 Status: working end to end, covered by NixOS VM tests (`tests/vm-*.nix`). Not yet
 released; expect option changes. Only `x86_64-linux` and nixos-unstable are tested.
@@ -86,6 +88,7 @@ All options are under `services.plsrdp`.
 | `rdp.port` | `3389` | TCP port for native RDP clients. Listens on `listenAddress`. |
 | `tls.certFile`, `tls.keyFile` | `null` | PEM certificate chain and key. Both `null`: a self-signed certificate in `/var/lib/plsrdp`. |
 | `allowedUsers` | `[ ]` | Users allowed to log in. Empty allows every user PAM accepts except root, which must be listed by name. **Restricting it is recommended.** Refused users are told their password was wrong. |
+| `oauth.*` | off | Log in to the web page through an OAuth provider, too. See [Logging in with OAuth](#logging-in-with-oauth). |
 | `defaultResolution.width`, `.height` | `1920`, `1080` | Session size when the browser does not report one. Sessions follow the browser window afterwards. |
 | `idleLogoutMinutes` | `null` | Log a session out once no client has been connected for this many minutes. `null`: sessions stay until the user logs out. |
 | `clipboard.enable` | `true` | Plain-text clipboard sync between the session and the browser. Off: no clipboard channel, and the page may not touch the clipboard. |
@@ -98,6 +101,40 @@ All options are under `services.plsrdp`.
 | `conflictPolicy` | `"refuse"` | What to do when the user logs in remotely while they have a desktop on the computer itself. `"refuse"`: turn the login away. `"takeover"`: take that desktop off the monitors and continue it remotely, until they log in at the computer again. See [Taking over the computer's desktop](#taking-over-the-computers-desktop). |
 | `seatSessions` | `true` | With `conflictPolicy = "takeover"`: a remote login without a desktop starts one on the computer's display (held off the monitors), so it can be continued at the computer. Off, or when someone else has a desktop there: a session without a seat. |
 | `package`, `webPackage` | `pkgs.plsrdp`, `pkgs.plsrdp.web` | The server package and the static web client. |
+
+### Logging in with OAuth
+
+The login page can offer an OAuth (OpenID Connect) provider besides the password. With
+Kanidm, for example:
+
+```nix
+services.plsrdp = {
+  allowedUsers = [ "alice" ];
+  oauth = {
+    enable = true;
+    name = "Kanidm"; # "Log in with Kanidm"
+    publicUrl = "https://desk.example.org";
+    clientId = "plsrdp";
+    issuer = "https://idm.example.org/oauth2/openid/plsrdp";
+    authorizeUrl = "https://idm.example.org/ui/oauth2";
+    tokenUrl = "https://idm.example.org/oauth2/token";
+  };
+};
+```
+
+The client at the provider must be a public one (no secret, PKCE with S256) with
+`https://desk.example.org/oauth/callback` as its redirect URI. In Kanidm, also set
+`preferShortUsername`, so that `preferred_username` is `alice` and not `alice@idm.example.org`.
+
+- **Only users of this machine:** the provider's `preferred_username` must be the name of an
+  existing user who is listed in `allowedUsers` (which may not be empty then). Everyone else
+  is refused; no users are created. Expired accounts are refused, too.
+- A user without a local password can log in this way, but cannot unlock the session's
+  screen, or bring it back at the computer (takeover), without one.
+- KWallet is not unlocked by it, as there is no password to unlock it with; it asks when
+  something needs it.
+- Native RDP clients still log in with the password.
+- The machine itself must reach `tokenUrl` and trust its certificate (`security.pki`).
 
 ### GPU encoding
 
@@ -236,6 +273,10 @@ How it works, and what was tried first, is in
   from it or for them are refused until the oldest failure is 15 minutes old.
 - *"Wrong username or password" with the right password:* the user is not in
   `allowedUsers`, or is root. `journalctl -u plsrdp-helper` says which.
+- *"This account may not log in to this computer"* (OAuth): the provider's user is not a
+  user here, or not in `allowedUsers`. `journalctl -u plsrdp-helper` says who it was.
+- *"The login was not accepted"* (OAuth): the provider refused the code, or its answer was
+  not for this login. `journalctl -u plsrdp-helper` says why.
 - *"Log in from this server's own page":* the login came from a page on another site (or
   through a proxy that changes the origin). Open plsrdp's own address.
 

@@ -59,6 +59,10 @@ let
   helperSocket = "/run/plsrdp-helper.sock";
   # Created by plsrdpd in its RuntimeDirectory; agents connect to it (see docs/security.md).
   agentSocket = "/run/plsrdp/agent.sock";
+
+  # The page starts OAuth logins with it and plsrdp-helper redeems the code with it; the
+  # provider must have it registered.
+  oauthRedirectUri = "${cfg.oauth.publicUrl}/oauth/callback";
 in
 {
   options.services.plsrdp = {
@@ -108,6 +112,47 @@ in
         restricting this is recommended. root can only log in when listed here by name.
         Refused users are told their password was wrong.
       '';
+    };
+
+    oauth = {
+      enable = lib.mkEnableOption ''
+        logging in to the web page through an OAuth provider (OpenID Connect), besides
+        passwords. The provider's `preferred_username` must be a user of this machine
+        listed in {option}`services.plsrdp.allowedUsers`; everyone else is refused. The
+        client at the provider must be a public one (no secret, PKCE with S256), with
+        `<publicUrl>/oauth/callback` as its redirect URI
+      '';
+      name = lib.mkOption {
+        type = lib.types.str;
+        default = "OAuth";
+        example = "Kanidm";
+        description = "What the login button calls the provider.";
+      };
+      publicUrl = lib.mkOption {
+        type = lib.types.strMatching "https://[^/]+";
+        example = "https://desk.example.org";
+        description = "Where browsers reach plsrdp, without a trailing slash.";
+      };
+      issuer = lib.mkOption {
+        type = lib.types.str;
+        example = "https://idm.example.org/oauth2/openid/plsrdp";
+        description = "The provider's issuer, exactly as in its ID tokens.";
+      };
+      clientId = lib.mkOption {
+        type = lib.types.str;
+        default = "plsrdp";
+        description = "The client's ID at the provider.";
+      };
+      authorizeUrl = lib.mkOption {
+        type = lib.types.strMatching "https://.+";
+        example = "https://idm.example.org/ui/oauth2";
+        description = "The provider's authorization endpoint.";
+      };
+      tokenUrl = lib.mkOption {
+        type = lib.types.strMatching "https://.+";
+        example = "https://idm.example.org/oauth2/token";
+        description = "The provider's token endpoint, which this machine must reach.";
+      };
     };
 
     defaultResolution = {
@@ -280,6 +325,10 @@ in
         assertion = config.services.desktopManager.plasma6.enable;
         message = "services.plsrdp requires services.desktopManager.plasma6.enable.";
       }
+      {
+        assertion = cfg.oauth.enable -> cfg.allowedUsers != [ ];
+        message = "services.plsrdp.oauth lets in only users listed in services.plsrdp.allowedUsers, which is empty.";
+      }
     ];
 
     # A display manager normally enables this. Without it KWin finds no EGL vendor and aborts.
@@ -413,6 +462,13 @@ in
         PLSRDP_SEAT_SESSIONS = lib.boolToString cfg.seatSessions;
         PLSRDP_ALLOWED_USERS = lib.concatStringsSep "," cfg.allowedUsers;
         PLSRDP_DAEMON_USER = "plsrdp";
+      }
+      // lib.optionalAttrs cfg.oauth.enable {
+        PLSRDP_OAUTH_ISSUER = cfg.oauth.issuer;
+        PLSRDP_OAUTH_CLIENT_ID = cfg.oauth.clientId;
+        PLSRDP_OAUTH_TOKEN_URL = cfg.oauth.tokenUrl;
+        PLSRDP_OAUTH_REDIRECT_URI = oauthRedirectUri;
+        PLSRDP_OAUTH_USER = "plsrdp-oauth";
       };
       serviceConfig = {
         ExecStart = lib.getExe' cfg.package "plsrdp-helper";
@@ -480,6 +536,15 @@ in
     };
     users.groups.plsrdp = { };
 
+    # Runs the part of plsrdp-helper that talks to the OAuth provider. Not plsrdpd's user:
+    # that one must not be able to tamper with the answer.
+    users.users.plsrdp-oauth = lib.mkIf cfg.oauth.enable {
+      isSystemUser = true;
+      group = "plsrdp-oauth";
+      description = "plsrdp OAuth client";
+    };
+    users.groups.plsrdp-oauth = lib.mkIf cfg.oauth.enable { };
+
     networking.firewall.allowedTCPPorts = lib.mkIf cfg.openFirewall (
       [ cfg.port ] ++ lib.optional cfg.rdp.enable cfg.rdp.port
     );
@@ -516,6 +581,12 @@ in
       // lib.optionalAttrs (cfg.tls.certFile != null) {
         PLSRDP_TLS_CERT = toString cfg.tls.certFile;
         PLSRDP_TLS_KEY = toString cfg.tls.keyFile;
+      }
+      // lib.optionalAttrs cfg.oauth.enable {
+        PLSRDP_OAUTH_CLIENT_ID = cfg.oauth.clientId;
+        PLSRDP_OAUTH_AUTHORIZE_URL = cfg.oauth.authorizeUrl;
+        PLSRDP_OAUTH_REDIRECT_URI = oauthRedirectUri;
+        PLSRDP_OAUTH_NAME = cfg.oauth.name;
       };
       serviceConfig = {
         ExecStart = lib.getExe' cfg.package "plsrdpd";

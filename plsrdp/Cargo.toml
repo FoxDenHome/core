@@ -40,11 +40,14 @@ openh264 = { version = "0.9", default-features = false, features = ["source"] }
 # H.264 on the GPU: FFmpeg's h264_vaapi (linked against the system FFmpeg).
 ffmpeg-sys-next = { version = "9.1", default-features = false, features = ["avcodec"] }
 pipewire = "0.10"
+# The OAuth code exchange (plsrdp-oauth): system CAs, and the same crypto as plsrdpd.
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
 wayland-client = "0.31"
 wayland-scanner = "0.31"
 wayland-backend = "0.3"
 wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 wayland-protocols-plasma = { version = "0.3", features = ["client"] }
+base64 = "0.23"
 axum = { version = "0.8", features = ["ws"] }
 axum-server = { version = "0.9", features = ["tls-rustls-no-provider"] }
 clap = { version = "4.6", features = ["derive", "env"] }
