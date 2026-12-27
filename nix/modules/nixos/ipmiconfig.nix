@@ -484,8 +484,7 @@ in
     lib.mkIf ipmiconfig.enable {
       assertions = [
         {
-          assertion =
-            !ipmiconfig.acme.enable || (user.passwordFile != null && netconfig.ipv4.address != null);
+          assertion = !certEnabled || (user.passwordFile != null && netconfig.ipv4.address != null);
           message = "foxDen.ipmiconfig.acme needs user.passwordFile and network.ipv4.address";
         }
       ];

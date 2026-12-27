@@ -192,7 +192,18 @@ let
 in
 {
   inherit nixosConfigurations;
-  installer.x86_64-linux = mkInstaller "x86_64-linux";
+  installer = {
+    x86_64-linux = mkInstaller "x86_64-linux";
+    # foxden-install in a VM with each host's disks (installer/foxden-install/tests.nix)
+    tests = nixpkgs.lib.mapAttrs (
+      _: system:
+      import ./installer/foxden-install/tests.nix {
+        pkgs = nixpkgs.legacyPackages.x86_64-linux;
+        inherit (system.config.foxDen.install) manifest;
+        ukiModule = ./modules/nixos/boot/uki.nix;
+      }
+    ) nixosConfigurations;
+  };
   dns = {
     attrset = dns;
     json = builtins.toFile "dns.json" (builtins.toJSON dns);

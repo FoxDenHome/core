@@ -1,6 +1,6 @@
 { config, lib, ... }:
 {
-  # Set to false for first boot after reinstall (before secrets exist)
+  # foxden-install turns this off by itself for a first boot before the secrets can be read
   foxDen.sops.available = true;
   foxDen.boot.secure = true;
   foxDen.boot.espMounts = [ "/boot2" ];

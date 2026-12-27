@@ -13,6 +13,9 @@ router (the UniFi console) itself, so it works with every server down.
 3. iPXE fetches `boot.ipxe` and then `installer.efi` from it over HTTP. The
    latter is a UKI of about 600 MB with the whole system in its initrd.
 
+There, `foxden-install <host>` installs, repairs or restores one of our hosts:
+`nix/installer/foxden-install/README.md`.
+
 x86_64 UEFI only: UniFi's DHCP has a single file name for every client.
 
 ## The image

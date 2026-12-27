@@ -38,6 +38,14 @@ in
       "nix-command"
       "flakes"
     ];
+    # The hosts' own cache (modules/nixos/services/nix-cache.nix), if it's there: it has what
+    # cache.nixos.org doesn't, like the workstations' kernel
+    substituters = [ "http://nix-cache.foxden.network" ];
+    trusted-public-keys = [
+      "nix-cache.foxden.network-1:d9rS/tOXkE+v/mwq14ZgtGJ/SI4G5Nl51aM3OpeDHFI="
+    ];
+    connect-timeout = 5;
+    fallback = true;
   };
 
   # Serial too, for the servers; the last console (screen) gets the login prompt
@@ -54,9 +62,14 @@ in
     "ext4"
   ];
 
+  # Don't assemble arrays when their disks show up (upstream's installer does): that already writes
+  # to them. foxden-install does it itself; by hand, it's "mdadm --assemble --scan"
+  boot.swraid.enable = lib.mkForce false;
+
   # Hosts and workstations: GPT + ESP, LUKS (TPM2 via systemd-cryptenroll), LVM
   # (VG "main"), XFS, ZFS on the servers, secure boot keys via sbctl
   environment.systemPackages = with pkgs; [
+    (import ./foxden-install/package.nix { inherit pkgs; })
     age
     arch-install-scripts
     cryptsetup

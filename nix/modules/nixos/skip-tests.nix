@@ -5,6 +5,9 @@
 # happens outside of the derivation: Nix runs the hook before each build, which mounts a copy of the
 # derivation's stdenv over the original in the sandbox, whose runPhase skips the test phases.
 #
+# foxden-install (installer/) builds into the new system's store, below /mnt: there the paths the hook
+# gets are relative to FOXDEN_STORE_ROOT, which it sets.
+#
 # Derivations that are only there to run tests set foxdenKeepTests = true. The daemon CI builds
 # through (services/forgejo/runner.nix) doesn't have the hook.
 {
@@ -44,10 +47,12 @@ let
     }
     umask 022
 
+    root="''${FOXDEN_STORE_ROOT-}"
+
     # The .drv has it as ("stdenv","/nix/store/...") or, with structured attrs, in escaped JSON
-    stdenv="$(grep -aoE '\("stdenv","/nix/store/[^"]+"|\\"stdenv\\":\\"/nix/store/[^"\\]+' "$1" 2>/dev/null \
+    stdenv="$(grep -aoE '\("stdenv","/nix/store/[^"]+"|\\"stdenv\\":\\"/nix/store/[^"\\]+' "$root$1" 2>/dev/null \
       | grep -aoE '/nix/store/[^"]+' | head -n1)"
-    [ -n "$stdenv" ] && [ -f "$stdenv/setup" ] || exit 0
+    [ -n "$stdenv" ] && [ -f "$root$stdenv/setup" ] || exit 0
 
     # By skipScript, so a change to it doesn't use the old copies
     dir=/run/nix-skip-tests/${builtins.hashString "sha256" (toString skipScript)}
@@ -55,7 +60,7 @@ let
     if [ ! -d "$copy" ]; then
       mkdir -p "$dir" || exit 0
       tmp="$(mktemp -d "$dir/.tmp.XXXXXXXX")" || exit 0
-      cp -r "$stdenv" "$tmp/stdenv" \
+      cp -r "$root$stdenv" "$tmp/stdenv" \
         && chmod -R u+w "$tmp/stdenv" \
         && cat ${skipScript} >> "$tmp/stdenv/setup" \
         && mv -T "$tmp/stdenv" "$copy" 2>/dev/null # Fails if another build was faster

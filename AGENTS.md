@@ -50,6 +50,8 @@ nix build .#nixosConfigurations.<host>.config.system.build.toplevel   # build a 
 nix build .#dns.json --no-link --print-out-paths   # inspect a generated output (also dhcp.json.router, firewall.json.router, …)
 ./repl.sh                                          # nix repl on the flake
 ./installer-uki.sh [out.efi]                       # build the live installer UKI, signed with ~/Documents/foxden_pxe.key (USB: EFI/BOOT/BOOTX64.EFI)
+nix build .#installer.tests.<host> -L              # foxden-install on that host's disks in a VM, in every state (needs KVM, not in CI)
+installer/e2e.py <host>                            # the real installer image, end to end: install, reboot, backup, restore (needs KVM, 16 GB, not in CI)
 
 # DNS (run from dns/; needs CLOUDNS_AUTH_ID, CLOUDNS_PASSWORD, and OVH_ENDPOINT,
 # OVH_APPLICATION_KEY, OVH_APPLICATION_SECRET, OVH_CONSUMER_KEY)
@@ -152,6 +154,7 @@ CI (`.forgejo/workflows/lint.yml`) runs nixfmt and `./lint.sh`: ruff (`uvx ruff@
 - **NixOS modules**: every `.nix` under `modules/nixos/` is imported into **every** host. Modules declare `options.foxDen.*` and gate their config behind `enable`.
 - **Library (`foxDenLib`)**: every file under `modules/lib/` is imported with the flake inputs and merged into a nested attrset by path (`modules/lib/services/http.nix` → `foxDenLib.services.http`, and a `main.nix` maps to its directory). A lib file may also export `nixosModule`, which is added to every host. `foxDenLib`, all flake inputs, `hostName` and `systemArch` are available as module arguments.
 - **Packages**: each `packages/<name>/package.nix` is merged into `pkgs`, along with the `packages` of every flake input (`modules/nixos/packages.nix`). The flake also exports a few of them as `packages.x86_64-linux` (on plain nixpkgs), with their `passthru.devShell` as `devShells.x86_64-linux`, for CI and local builds (`projectPackages` in `outputs.nix`).
+- **Installing a host**: `foxden-install <host>` in the live installer (`installer/foxden-install`, see its README) checks the disks against the host's `disks.nix` (`foxDen.install`, `modules/nixos/install.nix`, with the layouts in `modules/lib/install.nix`), makes only what's missing after confirmation, and installs from zero or from the host's backupmgr backup (`--restore`). A change to a host's file systems, LUKS devices or pools has to go into its `disks.nix`, too: assertions compare them. `foxDen.install.bringup` is the host without its secrets, for a first boot before its new key is in `.sops.yaml`.
 - **Cross-host global config**: `modules/lib/global/*` builds `dns`, `dhcp`, `firewall`, `kanidm`, `kerberos`, `foxIngress`, `foxMail` and similar from *all* `nixosConfigurations` plus `landevices/`. The results are passed back into each host as `specialArgs` and exported as flake outputs for unifi/dns. A change on one host can therefore change DNS, DHCP or firewall output for the gateway and for other hosts.
 
 Typical service pattern (see `systems/x86_64-linux/islandfox/rmfakecloud.nix` + `modules/nixos/services/rmfakecloud.nix`):
