@@ -36,7 +36,6 @@ in
       serverName = "Redzone";
       description = "Anarchy: everything breaks, and everyone's out for themselves";
       port = 4434;
-      seed = 2;
       rules = {
         mode = "survival";
         breaking = true;
