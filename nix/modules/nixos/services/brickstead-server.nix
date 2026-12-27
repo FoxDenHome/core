@@ -80,9 +80,9 @@ in
               description = "UDP port";
             };
             seed = lib.mkOption {
-              type = lib.types.ints.unsigned;
-              default = 1;
-              description = "What the world is made from. Changing it later breaks the world";
+              type = lib.types.nullOr lib.types.ints.unsigned;
+              default = null;
+              description = "What a new world is made from; random if null. The world keeps its own";
             };
             rules = lib.mkOption {
               type = (pkgs.formats.toml { }).type;
@@ -130,7 +130,10 @@ in
             ${cfg.unit} = {
               serviceConfig = {
                 ExecStartPre = "${lib.getExe' pkgs.coreutils "install"} -m 0600 ${serverToml cfg} ${worldOf cfg}/server.toml";
-                ExecStart = "${lib.getExe pkgs.brickstead-server} --world ${worldOf cfg} --seed ${toString cfg.seed}";
+                ExecStart = lib.concatStringsSep " " (
+                  [ "${lib.getExe pkgs.brickstead-server} --world ${worldOf cfg}" ]
+                  ++ lib.optional (cfg.seed != null) "--seed ${toString cfg.seed}"
+                );
                 DynamicUser = true;
                 StateDirectory = cfg.unit;
                 # Keys in here say who the server is
