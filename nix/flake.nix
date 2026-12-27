@@ -86,7 +86,7 @@
     };
     # Keeps its own nixpkgs: the browser build needs the wasm-bindgen that its
     # Cargo.lock names
-    brickstead.url = "git+https://git.foxden.network/FoxDen/Brickstead?ref=refs/tags/v0.4.1";
+    brickstead.url = "git+https://git.foxden.network/FoxDen/Brickstead?ref=refs/tags/v0.4.2";
   };
 
   outputs = inputs: import ./outputs.nix inputs;

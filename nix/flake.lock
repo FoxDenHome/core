@@ -5,16 +5,16 @@
         "nixpkgs": "nixpkgs"
       },
       "locked": {
-        "lastModified": 1798337869,
-        "narHash": "sha256-pzmZzoGeXlBcABV/berEh8EiKNLohcwxI17fU9doYYk=",
-        "ref": "refs/tags/v0.4.1",
-        "rev": "d0c2651f8be57bf8d2b56a4c197e85703fe35304",
-        "revCount": 440,
+        "lastModified": 1798342972,
+        "narHash": "sha256-RQ0j3GEHKUixDXbt3drAkldZCqVSs57y8rcg44+m2S4=",
+        "ref": "refs/tags/v0.4.2",
+        "rev": "b41159e629f84fe4e88642d082180bcf019af016",
+        "revCount": 443,
         "type": "git",
         "url": "https://git.foxden.network/FoxDen/Brickstead"
       },
       "original": {
-        "ref": "refs/tags/v0.4.1",
+        "ref": "refs/tags/v0.4.2",
         "type": "git",
         "url": "https://git.foxden.network/FoxDen/Brickstead"
       }
