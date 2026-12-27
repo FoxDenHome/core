@@ -24,19 +24,32 @@ in
       shell = "/bin/zsh";
     };
 
-    # macOS keeps the password in /etc/kcpassword, for root only. sysadminctl doesn't say
-    # with its exit code whether it worked
+    # What sysadminctl -autologin does, which only works from a graphical session, so not
+    # in a deploy: loginwindow reads the password from /etc/kcpassword, XORed with a key that
+    # is the same on every Mac, and padded with zeros to a multiple of 12 bytes
     system.activationScripts.etc.text = lib.mkAfter ''
       autoLoginUser="$(defaults read /Library/Preferences/com.apple.loginwindow autoLoginUser 2>/dev/null)" || autoLoginUser=""
       if [ "$autoLoginUser" != ${user} ] || ! [ -s /etc/kcpassword ]; then
         echo "setting up automatic login..." >&2
         password="$(${lib.getExe pkgs.openssl} rand -hex 16)"
         dscl . -passwd /Users/${user} "$password"
-        sysadminctl -autologin set -userName ${user} -password "$password" >&2 || true
+        key=(125 137 82 35 210 188 221 234 163 185 31)
+        rm -f /etc/kcpassword.new
+        (
+          umask 077
+          for ((i = 0; i < 36; i++)); do
+            char=0
+            if ((i < ''${#password})); then
+              letter="''${password:i:1}"
+              printf -v char %d "'$letter"
+            fi
+            printf -v byte %02x "$((char ^ key[i % 11]))"
+            printf "\\x$byte"
+          done >/etc/kcpassword.new
+        )
+        mv -f /etc/kcpassword.new /etc/kcpassword
         unset password
-        if ! [ -s /etc/kcpassword ]; then
-          echo "warning: automatic login could not be set up. Is FileVault on?" >&2
-        fi
+        defaults write /Library/Preferences/com.apple.loginwindow autoLoginUser ${user}
       fi
     '';
   };
