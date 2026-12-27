@@ -45,7 +45,6 @@
       keep-derivations = true;
       keep-outputs = true;
     };
-    daemonProcessType = "Background";
     gc = {
       automatic = true;
       options = "--delete-older-than 30d";

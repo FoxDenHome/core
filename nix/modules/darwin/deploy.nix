@@ -13,7 +13,14 @@ let
   updateScript = "/etc/foxden/nixos/update.sh";
 
   switch = pkgs.writeShellScript "darwin-switch.sh" ''
-    set -xeuo pipefail
+    set -euo pipefail
+    # After a boot, sshd is there a while before the Nix daemon
+    for _ in {1..60}; do
+      nix store info --store daemon >/dev/null 2>&1 && break
+      echo "waiting for the Nix daemon..."
+      sleep 2
+    done
+    set -x
     rev="$(nix flake metadata --refresh --json ${lib.escapeShellArg flake} | jq -er .locked.rev)"
     exec darwin-rebuild switch --flake ${lib.escapeShellArg flake}"&rev=$rev#${hostName}"
   '';
