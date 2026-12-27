@@ -44,7 +44,7 @@ in
               printf -v char %d "'$letter"
             fi
             printf -v byte %02x "$((char ^ key[i % 11]))"
-            printf "\\x$byte"
+            printf %b "\\x$byte"
           done >/etc/kcpassword.new
         )
         mv -f /etc/kcpassword.new /etc/kcpassword
