@@ -9,7 +9,6 @@
 }:
 let
   cfg = config.foxDen.dotfiles;
-  dotfiles = "${pkgs.foxden-dotfiles}/share/foxden-dotfiles";
   # Servers get doridian from Kanidm; workstations declare a local user (profiles/workstation/users.nix)
   fromKanidm = config.foxDen.services.kanidm.login;
 
@@ -59,18 +58,14 @@ in
     home-manager.users.doridian =
       { lib, ... }:
       {
+        imports = [
+          (import ../../home/doridian.nix {
+            inherit pkgs;
+            inherit (cfg) endpoint;
+          })
+        ];
+
         home.stateVersion = config.system.stateVersion;
-
-        xdg.configFile."fish/config.fish".source = "${dotfiles}/config.fish";
-
-        home.file = {
-          ".gitconfig".source = "${dotfiles}/user/gitconfig-${if cfg.endpoint then "endpoint" else "server"}";
-          ".ssh/config".source = "${dotfiles}/user/ssh.config";
-          ".screenrc".source = "${dotfiles}/user/screenrc";
-          ".terraformrc".source = "${dotfiles}/user/terraformrc";
-          ".tmux.conf".source = "${dotfiles}/user/tmux.conf";
-          ".wezterm.lua".source = "${dotfiles}/user/wezterm.lua";
-        };
 
         # Remove them before home-manager checks for collisions, so it doesn't back
         # them up, and environment.d stops pointing into the old checkout

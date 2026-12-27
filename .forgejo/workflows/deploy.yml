@@ -134,11 +134,14 @@ jobs:
     # the runner this runs on still finishes, even though the job fails
     runs-on: nix
     strategy:
+      # One host that is down must not cancel the others
+      fail-fast: false
       matrix:
         target:
           - bengalfox.foxden.network
           - islandfox.foxden.network
           - icefox.foxden.network
+          - silverfox.foxden.network
     steps:
       - uses: https://data.forgejo.org/actions/checkout@v7
       - name: Deploy to target

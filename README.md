@@ -42,6 +42,15 @@ The gateway, a UniFi Dream Machine Pro Max (`unifi`), is configured from nix by 
 		- MIRROR: 2 * 8 TB SATA3 HDD
 - **Network**: 1GbE (no traffic limit)
 
+### SilverFox
+
+- **Locator**: MacBook Pro 16" (2021) with a broken display and no battery, lid closed
+- **OS**: macOS, configured with nix-darwin
+- **CPU**: Apple M1 Max
+- **RAM**: 64GB
+- **Storage**: 2TB internal SSD
+- **Network**: 1GbE (USB adapter)
+
 ### UniFi
 
 - **Locator**: Rack; 1U, UniFi Dream Machine Pro Max
@@ -84,6 +93,20 @@ The sops key: `age-keygen -o foxden-ci.age` prints its public key. Make it the `
 The SSH key: `ssh-keygen -t ed25519 -N '' -C foxden-ci-apply -f foxden-ci`, store `foxden-ci` as `UNIFI_SSH_KEY`, and add the public half to `sshKeys` in `nix/modules/lib/udm.nix` as `from="10.6.11.0/24",restrict ssh-ed25519 AAAA… foxden-ci-apply`. `unifi.py apply --only apps` installs it; run that by hand the first time, since CI needs the key to do it. CI connects over IPv4 to the console's VLAN 6 address (10.6.0.1), since over IPv6 the runners pick a SLAAC source address outside that range. The console puts the keys back at every boot (`unifi/README.md`, apps). The console's SSH host key is pinned in `unifi/known_hosts`: update it if the console is replaced or reset.
 
 The runners reach foxMail's DKIM keys (for `dns.py`) through the forward rules in `nix/landevices/ci-firewall.nix`.
+
+## Macs
+
+Macs keep macOS and get everything else from `nix/systems/aarch64-darwin/<host>/` and `nix/modules/darwin/` (nix-darwin). `deploy.yml` updates them like the other hosts. One that runs unattended needs FileVault off: with it on, macOS waits for someone's password after every reboot, before anything here starts.
+
+Setting one up, over SSH as its admin (Remote Login with "Allow full disk access for remote users" on):
+
+1. Declare its address, DNS name and MAC in `nix/landevices/workstations.nix`, its SSH rule in `nix/landevices/ci-firewall.nix`, and its SSHFP records with `nix/landevices/sshfp/update.sh`.
+2. Install Nix: `curl -L https://nixos.org/nix/install | sh -s -- --daemon`.
+3. `sudo nix --extra-experimental-features 'nix-command flakes' run 'git+https://git.foxden.network/FoxDen/core?dir=nix#darwinConfigurations.<host>.config.system.build.darwin-rebuild' -- switch --flake 'git+https://git.foxden.network/FoxDen/core?dir=nix#<host>'`
+4. Secrets: add the host key (`ssh-to-age < /etc/ssh/ssh_host_ed25519_key.pub`) to `nix/.sops.yaml`, run `sops updatekeys` on `secrets/shared.yaml` and `secrets/foxcompute-agent.yaml`, then set `foxDen.sops.available = true`.
+5. For a Forgejo runner, make `secrets/<host>.yaml` with `forgejo-runner-registration` (the runner's `.runner` file), then set `foxDen.services.forgejo-runner.enable = true`.
+
+With a runner, workflows get a Mac with `runs-on: macos`. Jobs run on the machine itself, as the user `forgejo-runner`, two at a time, and what they leave outside of their work directory stays. The Mac's firewall keeps them off the LAN, except for git and DNS.
 
 ## TODO: Not-yet automated update cycles
 

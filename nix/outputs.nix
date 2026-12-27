@@ -1,6 +1,7 @@
 inputs@{
   nixpkgs,
   home-manager,
+  nix-darwin,
   self,
   ...
 }:
@@ -138,7 +139,36 @@ let
     value = nixpkgs.lib.nixosSystem (mkSystemArgs system);
   };
 
-  nixosConfigurations = nixpkgs.lib.attrsets.listToAttrs (map mkSystemConfig systems);
+  isDarwin = system: nixpkgs.lib.strings.hasSuffix "-darwin" system.system;
+
+  nixosConfigurations = nixpkgs.lib.attrsets.listToAttrs (
+    map mkSystemConfig (nixpkgs.lib.filter (system: !isDarwin system) systems)
+  );
+
+  # Macs, with nix-darwin and the modules in modules/darwin. They aren't part of the
+  # global config (their options aren't the same): their DNS, DHCP and firewall rules
+  # are in landevices/.
+  darwinModules = mkModuleList ./modules/darwin;
+  darwinConfigurations = nixpkgs.lib.attrsets.listToAttrs (
+    map (system: {
+      name = system.name;
+      value = nix-darwin.lib.darwinSystem {
+        specialArgs = allLibs // {
+          systemArch = system.system;
+          hostName = system.name;
+        };
+        modules = [
+          {
+            nixpkgs.hostPlatform = system.system;
+            networking.hostName = system.name;
+            sops.defaultSopsFile = ./secrets/${system.name}.yaml;
+          }
+        ]
+        ++ system.modules
+        ++ darwinModules;
+      };
+    }) (nixpkgs.lib.filter isDarwin systems)
+  );
 
   # The devices on the network that don't run NixOS, and the DNS, firewall rules, ...
   # that belong to no host. Evaluated like a host, so it can use every foxDen option,
@@ -191,7 +221,7 @@ let
     };
 in
 {
-  inherit nixosConfigurations;
+  inherit nixosConfigurations darwinConfigurations;
   installer = {
     x86_64-linux = mkInstaller "x86_64-linux";
     # foxden-install in a VM with each host's disks (installer/foxden-install/tests.nix)

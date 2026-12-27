@@ -48,6 +48,20 @@
           "10.2.10.1/16"
         ];
       });
+      # The Mac (systems/aarch64-darwin/silverfox). The MAC is that of its USB network
+      # adapter: another adapter needs its own here
+      silverfox = {
+        ssh = true;
+      }
+      // (mkIntf {
+        dns = {
+          fqdns = [ "silverfox.foxden.network" ];
+        };
+        mac = "6c:6e:07:1b:1d:24";
+        addresses = [
+          "10.2.10.7/16"
+        ];
+      });
       wizzy-desktop = mkIntf {
         dns = {
           fqdns = [ "wizzy-desktop.foxden.network" ];

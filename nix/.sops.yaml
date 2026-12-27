@@ -5,6 +5,7 @@ keys:
   - &device_icefox age1krll9fy0w566ahcxh8rnfdvsq0f376glgcknq9lztfhkuzkem3tswm3xrp
   - &device_fennec age1tnyp9eyaujf3q68tykek6wxgpj3d9dwn8rnzmgn8rq4tt4y6y4xq6k6hu0
   - &device_capefox age1649434zrnfl6r3msmfld4v0yva95827gkpn9hjxd8tv476f7palqpjy3zv
+  - &device_silverfox age1g3glut7m649ul9wg7dvwumpqg94aupaxt7ms6395hzhk4a6w7dgslhyxn4
 # First hit rule counts
 creation_rules:
   - path_regex: '^secrets/shared\.'
@@ -16,6 +17,7 @@ creation_rules:
         - *device_icefox
         - *device_fennec
         - *device_capefox
+        - *device_silverfox
   - path_regex: '^secrets/foxcompute-agent\.'
     key_groups:
       - age:
@@ -25,6 +27,7 @@ creation_rules:
         - *device_icefox
         - *device_fennec
         - *device_capefox
+        - *device_silverfox
   - path_regex: '^secrets/foxcompute\.'
     key_groups:
       - age:
@@ -65,3 +68,8 @@ creation_rules:
       - age:
         - *admin_doridian_keepassxc
         - *device_capefox
+  - path_regex: '^secrets/silverfox\.'
+    key_groups:
+      - age:
+        - *admin_doridian_keepassxc
+        - *device_silverfox

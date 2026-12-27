@@ -37,6 +37,6 @@ pkgs.stdenvNoCC.mkDerivation {
 
   meta = {
     description = "doridian's dotfiles";
-    platforms = lib.platforms.linux;
+    platforms = lib.platforms.unix;
   };
 }

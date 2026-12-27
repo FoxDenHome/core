@@ -11,6 +11,7 @@ let
   internalPackages = {
     "nixpkgs" = true;
     "impermanence" = true;
+    "nix-darwin" = true;
     "sops-nix" = true;
     "self" = true;
     # ~60 kernel variants; listing them in pkgs would evaluate every one on every host.

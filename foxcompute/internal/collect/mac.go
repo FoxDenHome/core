@@ -32,10 +32,17 @@ var sysctls = []string{
 	"kern.osproductversion", "kern.osrelease", "kern.boottime", "kern.hv_vmm_present", "vm.loadavg", "vm.swapusage",
 }
 
-var macCharge = regexp.MustCompile(`InternalBattery.*\t(\d+)%`)
+var (
+	macCharge    = regexp.MustCompile(`InternalBattery.*\t(\d+)%`)
+	macNoVoltage = regexp.MustCompile(`"Voltage" = 0\s`)
+)
 
-// macBattery is battery for what pmset prints.
-func macBattery(out string) (on bool, percent *int) {
+// macBattery is battery for what pmset and ioreg (of AppleSmartBattery) print. A MacBook whose
+// battery was taken out still says that it has one, at 1%, but without any voltage.
+func macBattery(out, details string) (on bool, percent *int) {
+	if macNoVoltage.MatchString(details) {
+		return false, nil
+	}
 	if m := macCharge.FindStringSubmatch(out); m != nil {
 		if charge, err := strconv.Atoi(m[1]); err == nil {
 			percent = &charge
@@ -71,7 +78,10 @@ func (c *Collector) collectMac(ctx context.Context, now time.Time) report.Report
 		Platform: report.MacOS, OS: strings.TrimSpace("macOS " + sys["kern.osproductversion"]), Kernel: sys["kern.osrelease"],
 		Machine: strings.TrimSpace("Apple " + sys["hw.model"]), VM: sys["kern.hv_vmm_present"] == "1", Tools: macTools(),
 	}
-	r.System.OnBattery, r.System.BatteryPercent = macBattery(c.run(ctx, "/usr/bin/pmset", "-g", "batt"))
+	r.System.OnBattery, r.System.BatteryPercent = macBattery(
+		c.run(ctx, "/usr/bin/pmset", "-g", "batt"),
+		c.run(ctx, "/usr/sbin/ioreg", "-r", "-d", "1", "-w", "0", "-n", "AppleSmartBattery"),
+	)
 	if m := macBoot.FindStringSubmatch(sys["kern.boottime"]); m != nil {
 		boot, _ := strconv.ParseInt(m[1], 10, 64)
 		r.System.UptimeS = max(0, now.Unix()-boot)

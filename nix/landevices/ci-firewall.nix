@@ -51,6 +51,13 @@ let
       ];
       ports = [ 80 ];
     }
+    # deploy.yml, as modules/nixos/deploy/push.nix does for the NixOS hosts
+    {
+      name = "silverfox";
+      comment = "nixpush-allow-ssh";
+      addresses = [ "10.2.10.7" ];
+      ports = [ 22 ];
+    }
   ];
 in
 {

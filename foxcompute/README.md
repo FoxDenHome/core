@@ -288,7 +288,8 @@ be renewed while it is closed. End them on the admin page if they have to stop n
 A laptop that runs on battery takes no new claims either, until it is plugged in, and neither
 does one whose battery is below 30%, even while it is plugged in. It stays in the list, with a
 warning. On Linux, a battery that says it is discharging doesn't count while the charger is
-online, as Framework laptops say that at times when they are full.
+online, as Framework laptops say that at times when they are full. A MacBook whose battery was
+taken out counts as a machine without one, although macOS still shows it, at 1%.
 
 Whatever the reason a machine is unavailable for, being offline included, claims that are on it
 already go on until the end they had, but can't be renewed until it is available again.

@@ -3,14 +3,9 @@
   pkgs,
   hostName,
   lib,
+  foxDenLib,
   ...
 }:
-let
-  pusherSubnets = [
-    "10.6.11.0/24"
-    "fd2c:f4cb:63be:6::b00/120"
-  ];
-in
 {
   options.foxDen.deploy.push = with lib.types; {
     enable = lib.mkEnableOption "Enable push updates";
@@ -32,9 +27,7 @@ in
         "maintainers"
         "wheel"
       ];
-      openssh.authorizedKeys.keys = [
-        "command=\"/etc/foxden/nixos/update.sh\" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPe7TWvlE5VP9fn5YBHE0qsYZpD4Ev0He2aTUWHJBo2y nixpush"
-      ];
+      openssh.authorizedKeys.keys = [ foxDenLib.deploy.authorizedKey ];
     };
     users.groups.nixpush = { };
 
@@ -51,6 +44,6 @@ in
       dstport = 22;
       protocol = "tcp";
       comment = "nixpush-allow-ssh";
-    }) pusherSubnets;
+    }) foxDenLib.deploy.pusherSubnets;
   };
 }
