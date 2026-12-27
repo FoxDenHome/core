@@ -146,11 +146,12 @@ let
         REPO = "/var/backup"
         if HOST == "bengalfox":
             REPO = "/mnt/zhdd/restic/bengalfox/main"
-        BACKUPS = {
-            "args": {"default": [], "backup": ["/nix/persist"]},
-            "environment": [],
-            "repos": {"gone": {"uri": "/nowhere", "password": "x"}, "main": {"uri": REPO, "password": "restic"}},
+        REPOS = {
+            "gone": {"uri": "/nowhere", "password": "x"},
+            "stale": {"uri": "/var/stale", "password": "restic"},
+            "main": {"uri": REPO, "password": "restic"},
         }
+        BACKUPS = {"args": {"default": [], "backup": ["/nix/persist"]}, "environment": [], "repos": REPOS}
         SECRETS = json.dumps({"backupmgr": json.dumps(BACKUPS)})
 
 
@@ -575,6 +576,12 @@ let
                     repaired(before, "esp:root0")
 
 
+        def chosen(text):
+            # The repository in the plan
+            found = re.search(r"restore /nix/persist from the backup \w+ of [\d :-]+ in (\w+)", text)
+            return found and found[1]
+
+
         def restore():
             before = installed()
             with subtest("A backup, as backupmgr makes it"):
@@ -587,6 +594,12 @@ let
                     paths += " /mnt/zssd"
                     m.succeed("mkdir -p /run/secrets; cp /var/zfs.key /run/secrets/zfs-zhdd.key; zpool import -N -d /dev zhdd; zfs load-key zhdd/ROOT")
                     m.succeed("mount -t zfs zhdd/ROOT/restic/bengalfox /mnt/zhdd/restic/bengalfox --mkdir")
+                # A repository that stopped getting backups. As text, its time would be the newest
+                m.succeed("mkdir -p /tmp/old/nix/persist; echo old > /tmp/old/nix/persist/old")
+                stale = m.succeed("TZ=Pacific/Kiritimati date -d '-1 hour' '+%F %T'").strip()
+                m.succeed("export RESTIC_REPOSITORY=/var/stale RESTIC_PASSWORD=restic; restic init;"
+                          f" TZ=Pacific/Kiritimati unshare -m sh -c \"mount --bind /tmp/old/nix/persist /nix/persist; restic backup --host {HOST} --time '{stale}' /nix/persist\"")
+                assert "+14:00" in m.succeed("restic -r /var/stale --password-command 'echo restic' snapshots --json")
                 m.succeed(f"export RESTIC_REPOSITORY={REPO} RESTIC_PASSWORD=restic; restic init; restic backup --host {HOST} {paths}")
                 files = m.succeed(f"cd /nix/persist; {LIST}")
                 if HOST == "bengalfox":
@@ -607,7 +620,17 @@ let
                 admin = "SOPS_AGE_KEY_FILE=/var/age.key"
                 assert "--restore brings" in untouched("--check", code=2)
                 assert "Can't read the backupmgr secret" in untouched("--restore", code=1)
-                assert "once they're back from the backup" in untouched("--restore", "--check", env=admin, code=2)
+                text = untouched("--restore", "--check", env=admin, code=2)
+                assert "once they're back from the backup" in text
+                assert chosen(text) == "main", text
+                assert "gone: /nowhere isn't here" in text, text
+                # restic retries for longer than anyone wants to wait
+                silent = {"silent": {"uri": "rest:http://127.0.0.1:1/", "password": "x"}}
+                config = json.dumps({**BACKUPS, "repos": {**silent, **REPOS}})
+                m.succeed(f"echo {shlex.quote(config)} > /tmp/backups.json")
+                text = untouched("--restore", "--check", "--backup-config", "/tmp/backups.json", env=admin, code=2)
+                assert "silent: no answer within" in text and chosen(text) == "main", text
+                assert chosen(untouched("--restore", "--repo", "stale", "--check", env=admin, code=2)) == "stale"
                 cut_there = False
                 for crash in [4] + [1] * 20:
                     got, text = m.execute(

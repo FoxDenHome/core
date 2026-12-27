@@ -43,7 +43,8 @@ Pools' keys are in sops, too, so `ztank` and `zhdd` are only made or imported on
 
 `--restore [SNAPSHOT]` restores `/nix/persist`, and other file systems from the backup that are
 empty (bengalfox's `/mnt/zssd`), with restic from the repositories in the host's `backupmgr` secret,
-the first that works or `--repo NAME`. As the host's key is in that very backup, it asks for your own
+the newest of all that can be read, or that of `--repo NAME`. The plan says which one it is, and which
+repositories couldn't be read. As the host's key is in that very backup, it asks for your own
 age key to read the secret, and only keeps it in memory. `--backup-config FILE` takes a
 `config.json` instead. A repository on a pool of the host itself (bengalfox) is read from there,
 with the pool imported read-only.

@@ -26,6 +26,7 @@ import tempfile
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
 from functools import partial
 from pathlib import Path
 from typing import Any, NoReturn, TypedDict, cast
@@ -113,6 +114,10 @@ class BlockDevice(TypedDict):
     children: list[BlockDevice]
 
 
+# Seconds that a repository gets to list its snapshots
+LIST_TIMEOUT = 180
+
+
 class Snapshot(TypedDict):
     id: str
     time: str
@@ -145,10 +150,11 @@ def run(
     check: bool = True,
     show: bool = False,
     env: Mapping[str, str | None] | None = None,
+    timeout: float | None = None,
 ) -> subprocess.CompletedProcess[bytes]:
     """
     Runs a command. Its output is captured, or goes to the terminal with show. env is on top of
-    ours, and None unsets.
+    ours, and None unsets. After timeout seconds it's killed, with subprocess.TimeoutExpired.
     """
     argv = [str(a) for a in args]
     if show:
@@ -163,6 +169,7 @@ def run(
         stderr=pipe,
         env=environment,
         check=False,
+        timeout=timeout,
     )
     if check and result.returncode != 0:
         output = b"" if show else (result.stderr or b"") + (result.stdout or b"")
@@ -1161,11 +1168,12 @@ class Installer:
         return cast("dict[str, Any]", json.loads(data))
 
     def find_backup(self) -> Backup:
-        """The snapshot to restore. Looks through the repositories in the config's order."""
+        """The snapshot to restore: the newest of all repositories, or of the one from --repo"""
         config = self.backup_config()
         repos: dict[str, dict[str, str]] = config["repos"]
         if self.opts.repo and self.opts.repo not in repos:
             raise Abort(f"--repo {self.opts.repo}: there are {', '.join(repos)}")
+        found: list[Backup] = []
         problems = []
         for name, repo in repos.items():
             if self.opts.repo not in (None, name):
@@ -1179,19 +1187,36 @@ class Installer:
             # Never writes to the repository, not even a lock
             args.append("--no-lock")
             backup = Backup(name, environment, args, repo["uri"], {"id": "", "time": "", "paths": []}, 0)
+            print(f"Looking for backups in {name}", flush=True)
             with self.repository(backup) as problem:
                 if problem is None:
                     problem = self.find_snapshot(backup)
-                if problem is None:
-                    return backup
+            if problem is None:
+                found.append(backup)
+            else:
                 problems.append(f"{name}: {problem}")
+        # Of equally new ones, the first in the config
+        for backup in sorted(found, key=lambda b: datetime.fromisoformat(b.snapshot["time"]), reverse=True):
+            with self.repository(backup) as problem:
+                if problem is None and not self.in_snapshot(backup, "/nix/persist"):
+                    problem = f"the snapshot {backup.snapshot['id'][:8]} doesn't have /nix/persist"
+            if problem is None:
+                for text in problems:
+                    self.note(f"There may be a newer backup in a repository that can't be used. {text}")
+                return backup
+            problems.append(f"{backup.repo}: {problem}")
         raise Abort("Found no backup to restore:\n  " + "\n  ".join(problems))
 
     def find_snapshot(self, backup: Backup) -> str | None:
-        """Fills in the snapshot, or returns what's wrong"""
+        """Fills in the repository's newest snapshot, or returns what's wrong"""
         flags = ["--no-cache", *backup.args]
         command = ["restic", "snapshots", "--json", "--host", self.opts.host, *flags]
-        result = run(*command, check=False, env=backup.environment)
+        # restic retries for a quarter of an hour if a server is gone, and there are others to look at
+        timeout = None if self.opts.repo else LIST_TIMEOUT
+        try:
+            result = run(*command, check=False, env=backup.environment, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            return f"no answer within {LIST_TIMEOUT} seconds (--repo {backup.repo} waits for longer)"
         if result.returncode != 0:
             error = result.stderr.decode(errors="replace").strip().splitlines()
             return error[-1] if error else "restic failed"
@@ -1204,11 +1229,9 @@ class Installer:
         ]
         if not found:
             return f"no snapshot of {self.opts.host}'s /nix/persist ({wanted})"
-        newest = max(found, key=lambda snapshot: str(snapshot["time"]))
+        newest = max(found, key=lambda snapshot: datetime.fromisoformat(str(snapshot["time"])))
         backup.snapshot = {"id": str(newest["id"]), "time": str(newest["time"]), "paths": newest["paths"]}
         backup.size = int((newest.get("summary") or {}).get("total_bytes_processed") or 0)
-        if not self.in_snapshot(backup, "/nix/persist"):
-            return f"the snapshot {backup.snapshot['id'][:8]} doesn't have /nix/persist"
         return None
 
     def in_snapshot(self, backup: Backup, path: str) -> bool:
@@ -1914,7 +1937,7 @@ def parse_args(argv: Sequence[str]) -> Options:
         metavar="SNAPSHOT",
         help="bring back /nix/persist (and what else was backed up) from the host's backupmgr backup, latest if not given",
     )
-    parser.add_argument("--repo", help="restore from this repository, instead of the first that works")
+    parser.add_argument("--repo", help="restore from this repository, instead of the one with the newest backup")
     parser.add_argument("--backup-config", type=Path, help="backupmgr's config.json, instead of the one in sops")
     parser.add_argument("--move-persist", action="store_true", help="with --restore: move an existing /nix/persist away")
     parser.add_argument("--flake", default=DEFAULT_FLAKE, help="default: %(default)s")
