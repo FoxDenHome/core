@@ -24,7 +24,7 @@ in
     # sysadminctl makes accounts with an empty password, which anything on the Mac could
     # log in with. Nobody needs to know the new one: they're only used with SSH keys or by launchd
     + lib.concatMapStrings (name: ''
-      if dscl . -authonly ${name} "" 2>/dev/null; then
+      if dscl . -authonly ${name} "" >/dev/null 2>&1; then
         echo "locking the password of ${name}..." >&2
         dscl . -passwd /Users/${name} "$(${lib.getExe pkgs.openssl} rand -hex 32)"
       fi
