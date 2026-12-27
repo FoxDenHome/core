@@ -567,7 +567,7 @@ def test_restore(vm: VM, flake: Flake, prepare: str, command: str, www: int) -> 
     vm.run("ip link set $nic up; ip addr replace 10.0.2.15/24 dev $nic; sleep 3")
     config = "BACKUPMGR_CONFIG=/etc/backupmgr/config.json"
     vm.run(f"{config} backupmgr --mode=exec init", timeout=300)
-    # Its exit code is 0 even if the backup failed
+    # Whether it worked is in the journal, which also says why not
     text = vm.run("systemctl start --wait backupmgr-backup; journalctl -u backupmgr-backup -n 30 --no-pager", timeout=3600)
     assert re.search(r"snapshot \w+ saved", text), f"The backup failed:\n{text}"
     print(vm.run(f"{config} backupmgr --mode=exec snapshots"))
