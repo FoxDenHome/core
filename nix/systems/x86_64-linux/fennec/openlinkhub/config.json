@@ -19,7 +19,7 @@
   "listenPort": 27003,
   "logFile": "",
   "logLevel": "info",
-  "manual": false,
+  "manual": true,
   "memory": false,
   "memoryRegisterOverride": "",
   "memorySku": "",

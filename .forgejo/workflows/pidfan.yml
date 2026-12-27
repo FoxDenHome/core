@@ -1,0 +1,26 @@
+# Builds and tests pidfan/. nix builds it as nix/packages/pidfan, for every host with foxDen.services.pidfan (the workstations).
+name: pidfan
+
+concurrency:
+  group: pidfan-${{ github.ref }}
+  cancel-in-progress: true
+
+on:
+  pull_request:
+    paths:
+      - '.forgejo/workflows/pidfan.yml'
+      - 'pidfan/**'
+      - '!pidfan/README.md'
+
+jobs:
+  pidfan:
+    runs-on: nix
+    steps:
+      - name: Check out the repo
+        uses: https://data.forgejo.org/actions/checkout@v7
+      - name: golangci-lint
+        working-directory: pidfan
+        run: golangci-lint run
+      - name: Test
+        working-directory: pidfan
+        run: make test

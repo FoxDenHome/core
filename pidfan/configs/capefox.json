@@ -1,0 +1,27 @@
+{
+  "interval": 1,
+  "zones": [
+    {
+      "name": "fans",
+      "crosEc": true,
+      "min": 20,
+      "max": 100,
+      "start": 25,
+      "stopAfter": 30,
+      "rise": 5,
+      "fall": 1.5,
+      "deadband": 2,
+      "failsafe": 60,
+      "loops": [
+        { "name": "cpu", "sensor": "hwmon:k10temp/Tctl", "target": 85, "kp": 1.5, "ki": 0.03, "filter": 12, "max": 70, "stopMargin": 12 },
+        { "name": "apu board", "sensor": "hwmon:cros_ec/apu_f75303@4d", "target": 62, "kp": 4, "ki": 0.04, "filter": 5, "critical": 82 },
+        { "name": "gpu", "sensor": "hwmon:amdgpu/junction", "target": 75, "kp": 1.5, "ki": 0.03, "filter": 8, "stopMargin": 8, "critical": 97 },
+        { "name": "gpu memory", "sensor": "hwmon:amdgpu/mem", "target": 82, "kp": 2, "ki": 0.03, "filter": 8, "critical": 101 },
+        { "name": "gpu vrm", "sensor": "hwmon:cros_ec/gpu_vr_f75303@4d", "target": 75, "kp": 3, "ki": 0.03, "filter": 5, "critical": 92 },
+        { "name": "ambient", "sensor": "hwmon:cros_ec/ambient_f75303@4d", "target": 57, "kp": 3, "ki": 0.02, "filter": 10, "critical": 80 },
+        { "name": "charger", "sensor": "hwmon:cros_ec/charger_f75303@4d", "target": 65, "kp": 3, "ki": 0.02, "filter": 10, "critical": 82 },
+        { "name": "ssd", "sensor": "hwmon:nvme/Composite", "target": 65, "kp": 2, "ki": 0.02, "filter": 10, "critical": 80 }
+      ]
+    }
+  ]
+}

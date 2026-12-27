@@ -57,6 +57,8 @@ in
   '';
 
   # Corsair iCUE LINK hub; the web UI is on 127.0.0.1:27003
+  # Its fans and pump belong to pidfan (pidfan.nix), so "manual" is on in its config: it runs no
+  # speed profiles (nor its own coolant protection) and takes duties over its API.
   services.udev.packages = [ openlinkhub ];
   users.users.openlinkhub = {
     isSystemUser = true;
@@ -74,8 +76,8 @@ in
       StateDirectory = "openlinkhub";
       WorkingDirectory = "/var/lib/openlinkhub";
       # Assets follow the package, and its database only fills in what's missing. Our
-      # settings (./openlinkhub: config, dashboard, device profiles, RGB, LED and fan
-      # curves) then go over it on every start, so web UI changes to them last only until
+      # settings (./openlinkhub: config, dashboard, device profiles, RGB, LED and
+      # unused fan curves) then go over it on every start, so web UI changes to them last only until
       # the next restart.
       ExecStartPre = pkgs.writeShellScript "openlinkhub-assets" ''
         src=${openlinkhub}/opt/OpenLinkHub
