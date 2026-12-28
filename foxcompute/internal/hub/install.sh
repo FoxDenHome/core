@@ -393,7 +393,8 @@ Each gets a user that isn't root, for as long as it needs it. For that, this
 - adds the users foxcompute-1 to foxcompute-$count, which the normal SSH server refuses,
 - runs a service as root that starts an SSH server for each on the ports $ports,
   and opens these ports in ufw or firewalld, if one is active,
-- keeps the machine from sleeping while they work here, unless it runs on battery.
+- keeps the machine from sleeping while they work here or could, unless it runs on battery,
+  is disabled on the admin page or in quiet hours.
 
 TEXT
 		confirm "Are you sure you want to bind $name to $hub?" || die "nothing was changed"

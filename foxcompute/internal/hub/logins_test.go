@@ -217,6 +217,57 @@ func TestUntrusted(t *testing.T) {
 	}
 }
 
+// A machine that could take claims stays awake, for a few minutes at a time.
+func TestAwakeWhileAvailable(t *testing.T) {
+	e := newEnv(t)
+	hash := ""
+	check := func(what string, want time.Time) {
+		t.Helper()
+		o, err := e.Orders(context.Background(), agentToken, "a", "")
+		if err != nil || !o.AwakeUntil.Equal(want) {
+			t.Errorf("%s: awake until %s, not %s: %v", what, o.AwakeUntil, want, err)
+		}
+		hash = o.Hash
+	}
+	power := func(battery bool, percent int) {
+		e.machine("a", 16, 20, func(r *report.Report) {
+			r.System.OnBattery, r.System.BatteryPercent = battery, &percent
+		})
+	}
+	noon := e.now
+	power(false, 100)
+	check("available", noon.Add(10*time.Minute))
+	before := hash
+	e.now = noon.Add(4 * time.Minute)
+	power(false, 100)
+	check("no new orders yet", noon.Add(10*time.Minute))
+	if hash != before {
+		t.Error("the orders changed")
+	}
+	e.now = noon.Add(5 * time.Minute)
+	power(false, 100)
+	check("extended", noon.Add(15*time.Minute))
+
+	power(true, 100)
+	check("on battery", time.Time{})
+	power(false, minBattery-1)
+	check("battery low", time.Time{})
+	power(false, minBattery)
+	check("charged", noon.Add(15*time.Minute))
+
+	e.set("a", false, Quiet{})
+	check("disabled", time.Time{})
+	e.set("a", true, Quiet{Zone: "UTC", Hours: []Hours{{From: "12:08", To: "13:00"}}})
+	check("quiet soon", noon.Add(8*time.Minute))
+	e.now = noon.Add(8 * time.Minute)
+	power(false, 100)
+	check("quiet", time.Time{})
+	e.set("a", true, Quiet{})
+	check("open again", noon.Add(15*time.Minute))
+	e.now = e.now.Add(offlineAfter)
+	check("offline", time.Time{})
+}
+
 // The machine stays awake for the longest of what is on it, with a login or without.
 func TestAwakeUntil(t *testing.T) {
 	e := newEnv(t)
@@ -227,8 +278,8 @@ func TestAwakeUntil(t *testing.T) {
 			t.Errorf("awake until %s, not %s: %v", o.AwakeUntil, want, err)
 		}
 	}
-	check(time.Time{})
 	c := e.claimOK(Want{Threads: 1, MemoryGB: 1}) // for an hour
+	e.set("a", false, Quiet{})                    // so that only claims count
 	check(c.Expires)
 	g, err := e.Announce("t", "agent", "test", Want{Node: "a", Threads: 1, MemoryGB: 1}, 90)
 	if err != nil {

@@ -196,7 +196,7 @@ and check the key under the claim's ID (`HostKeyAlias`) instead.
   with other claims that did. For the others their devices are hidden, and blocked for the
   whole unit (`DevicePolicy=closed`), except for a few like `/dev/kvm` and `/dev/fuse`. So is what makes
   programs load NVIDIA's EGL library, which crashes without them; they get Mesa's instead.
-- The machine [doesn't sleep](#sleep) while there are claims on it.
+- The machine [doesn't sleep](#sleep) while there are claims on it, or it could take some.
 - When the claim ends, by itself, or on the admin page, the unit is stopped,
   which kills everything in it, and the home, `/tmp` and `/dev/shm` are deleted. The host
   does that on time even if the hub can't be reached.
@@ -237,10 +237,16 @@ does here, so change both. A machine that makes no logins can't be claimed.
 
 ## Sleep
 
-While a machine has claims on it, also those only announced with `announce_local_work`,
-`foxcompute-logins` holds a `sleep` lock (`systemd-inhibit --list` shows it), so that it neither
-suspends nor hibernates. The screen still turns off. The lock goes when the last claim ends, on
-time even without the hub. `systemctl suspend -i` sleeps anyway.
+`foxcompute-logins` holds a `sleep` lock (`systemd-inhibit --list` shows it), so that the machine
+neither suspends nor hibernates, while
+
+- it has claims on it, also those only announced with `announce_local_work`, or
+- it is available for new ones: not [disabled, in quiet hours](#switching-machines-off-and-quiet-hours),
+  on battery or low on it. Being full doesn't matter.
+
+The screen still turns off. The lock goes when neither is the case any more. Without the hub, claims
+still end on time, and a machine that was only available may sleep after 5 to 10 minutes, such as
+a laptop away from home. `systemctl suspend -i` sleeps anyway.
 
 A laptop on battery may sleep despite claims, so that it does when it is unplugged and closed, and can
 hibernate before it is empty. Machines that are only listed, such as Macs, aren't kept awake.

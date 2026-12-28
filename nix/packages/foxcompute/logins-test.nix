@@ -161,12 +161,20 @@ pkgs.testers.runNixOSTest {
     def awake():
         return "sleep" in m.succeed("busctl get-property org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager BlockInhibited")
 
+    def enable(on):
+        m.succeed(f"{admin}/nodes/{machine_name}/settings -d '{{\"enabled\":{json.dumps(on)}}}'")
+
+    with subtest("a machine that is available stays awake"):
+        retry(lambda _: awake(), timeout_seconds=30)
+        enable(False)
+        retry(lambda _: not awake(), timeout_seconds=30)
+
     with subtest("work that is only announced keeps the machine awake"):
-        assert not awake()
         local = mcp("announce_local_work", agent="a", purpose="p", node=machine_name, threads=1, memory_gb=0.1, minutes=60)
         retry(lambda _: awake(), timeout_seconds=30)
         mcp("release_claim", claim_id=local["claim"]["id"])
         retry(lambda _: not awake(), timeout_seconds=30)
+    enable(True)
 
     one = claim(threads=2)
     retry(lambda _: awake(), timeout_seconds=30)
@@ -403,6 +411,8 @@ pkgs.testers.runNixOSTest {
 
     with subtest("a claim ends on time without the hub"):
         claim(minutes=1)
+        enable(False)  # or it would stay awake a few minutes longer
+        m.sleep(5)
         m.succeed("systemctl stop hub")
         assert awake()
         m.sleep(75)

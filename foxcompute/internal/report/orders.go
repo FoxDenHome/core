@@ -31,8 +31,9 @@ type Orders struct {
 	Hash string `json:"hash"`
 	// MemoryMB is what all claims together may use, whatever their limits are
 	MemoryMB int `json:"memory_mb,omitempty"`
-	// AwakeUntil is when the last claim ends, also of those that are only announced and so
-	// aren't in Claims. The machine must not sleep before.
+	// AwakeUntil is until when the machine must not sleep: until the last claim ends, also of
+	// those that are only announced and so aren't in Claims, and while it is available for new
+	// ones, a few minutes from now, which the hub keeps extending.
 	AwakeUntil time.Time `json:"awake_until,omitzero"`
 	Claims     []Order   `json:"claims"`
 }

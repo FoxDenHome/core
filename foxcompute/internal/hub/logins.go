@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/FoxDenHome/core/foxcompute/internal/report"
 )
@@ -140,6 +141,23 @@ func (h *Hub) login(c *Claim) report.Login {
 	return report.Login{}
 }
 
+// awakeStep is how often a machine that is available is told anew to stay awake, each time
+// for one to two of it. So it may sleep soon after the hub is gone, but not when it restarts.
+const awakeStep = 5 * time.Minute
+
+// openUntil is until when a machine must stay awake to take claims, zero if it is
+// unavailable. It only changes every awakeStep, as every change is a new order.
+func (h *Hub) openUntil(n *Node) time.Time {
+	if h.unavailable(n) != "" {
+		return time.Time{}
+	}
+	until := h.cfg.Now().UTC().Truncate(awakeStep).Add(2 * awakeStep)
+	if at := h.closesAt(n.Report.Hostname); !at.IsZero() && at.Before(until) {
+		return at
+	}
+	return until
+}
+
 // Orders are the logins a machine has to have. It returns once
 // they aren't those with the hash any more, or ctx is done.
 func (h *Hub) Orders(ctx context.Context, secret, node, hash string) (report.Orders, error) {
@@ -160,7 +178,7 @@ func (h *Hub) Orders(ctx context.Context, secret, node, hash string) (report.Ord
 			// Not an empty list, which would end what runs there
 			return report.Orders{}, true, errors.New("no such machine; it has to report first")
 		}
-		o := report.Orders{MemoryMB: h.offeredMB(n), Claims: []report.Order{}}
+		o := report.Orders{MemoryMB: h.offeredMB(n), AwakeUntil: h.openUntil(n), Claims: []report.Order{}}
 		for _, c := range h.claimsOn(node) {
 			if c.Expires.After(o.AwakeUntil) {
 				o.AwakeUntil = c.Expires

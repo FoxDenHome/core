@@ -15,7 +15,8 @@ type lock struct {
 	lost    <-chan error // gets one if it ends without release
 }
 
-// keepAwake holds a lock while there are claims, also those only announced. Not on battery:
+// keepAwake holds a lock while there are claims, also those only announced, or the machine is
+// available for new ones, which the hub decides (report.Orders.AwakeUntil). Not on battery:
 // a laptop that is unplugged and closed has to sleep, and to hibernate before it is empty.
 func (m *Manager) keepAwake() error {
 	want := m.now().Before(m.awakeUntil) && !m.sys.onBattery()
@@ -48,7 +49,7 @@ func (systemd) onBattery() bool { return collect.OnBattery() }
 // inhibit has systemd-inhibit hold the lock until cat's input ends, which it also does if we
 // are killed. Only "sleep", as desktops take "idle" for keeping the screen on.
 func (systemd) inhibit() (*lock, error) {
-	cmd := exec.Command("systemd-inhibit", "--what=sleep", "--mode=block", "--who=foxcompute", "--why=Agents have claims on this machine", "cat")
+	cmd := exec.Command("systemd-inhibit", "--what=sleep", "--mode=block", "--who=foxcompute", "--why=Agents work on this machine, or can claim it", "cat")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	in, err := cmd.StdinPipe()
