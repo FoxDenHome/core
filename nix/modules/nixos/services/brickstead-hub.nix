@@ -128,8 +128,8 @@ in
         name = "brickstead-hub";
       }).config
       {
-        # Making an account, and nothing else: games and servers ask for the
-        # rest, and couldn't solve a challenge
+        # Making an account and signing in, which browsers do: games and servers
+        # ask for the rest, and couldn't solve a challenge
         foxDen.services.brickstead-hub.anubis = {
           enable = true;
           # (The default policy lets anything through that isn't like a browser)
@@ -137,6 +137,8 @@ in
           routes = [
             "= /register"
             "= /api/register"
+            "= /account"
+            "/api/login/"
           ];
         };
 
