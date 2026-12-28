@@ -9,14 +9,14 @@
     "BrightnessSlider": 100,
     "OriginalBrightness": 100,
     "SpeedProfiles": {
-        "1": "Normal",
+        "1": "Radiator",
         "13": "Radiator",
         "14": "Radiator",
         "15": "CPU",
         "16": "Radiator",
         "2": "Back",
-        "3": "Normal",
-        "4": "Normal",
+        "3": "Radiator",
+        "4": "Radiator",
         "5": "Back",
         "6": "Back",
         "7": "Back"
