@@ -3,12 +3,13 @@ let
   mkV6Host = config.lib.foxDenSys.mkV6Host;
 in
 {
-  # Brickstead in the browser, and its accounts (/account). A closed alpha:
-  # an account takes an invite, which `brickstead-invite` prints (as root)
+  # Brickstead in the browser, and its accounts (/account). Anyone can make one;
+  # without `registration` it takes an invite, which `brickstead-invite` prints
+  # (as root)
   foxDen.services.brickstead-hub = {
     enable = true;
     host = "bricks";
-    registration = false;
+    registration = true;
     cdn = "https://cdn.foxden.network";
     email = "brickstead@foxden.network";
     issues = "https://git.foxden.network/FoxDen/Brickstead-reports";
