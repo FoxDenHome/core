@@ -597,13 +597,35 @@ four little-endian 32-bit words on the kbmouse channel, as `CmdFlag::RAW_DATA`:
 | Settings (258) | 258 | e.g. 773 = Ctrl+Alt+Del | param 1 | param 2 |
 
 Mouse moves — and only moves — also set the header command to `MOUSE_MOVE` (76).
-Coordinates are **absolute in remote screen pixels**; button events send (0, 0)
-and rely on the last move. Modifier bits are scroll lock 1, num lock 2, caps lock
+Coordinates are **absolute in remote screen pixels**; button events carry the
+pointer's position too (`KMServiceImpl.sendMouse`), which Apple mode uses. Modifier bits are scroll lock 1, num lock 2, caps lock
 4, shift 8, ctrl 16, alt 32. Scancodes are PC set 1; the vendor's table sends
 Pause as 0x45 unextended and Num Lock as 0x45 **extended**.
 
 Confirmed on hardware: typed characters echo on the target's console, and the
 session survives its 30-second heartbeat.
+
+**Mouse modes.** `<mouse_settings HID_mode='…'/>` in the pushed config, written
+back the same way as a stored video setting, and kept per port. Measured
+2026-12-27 with a RoC II USB (v4.0 C8 B225) on macOS 27.3:
+
+| `HID_mode` | Vendor's name | On macOS |
+|---|---|---|
+| 1 | absolute, Windows (default) | pointer exact, **clicks ignored** |
+| 2 (`oscode` 12) | relative, generic | pointer moves, **clicks ignored**; moves are deltas with y up, buttons (0, 0) |
+| 3 | Apple | **clicks work**; position = 7.5% + 85% of what is sent |
+| 4 | absolute, Linux | everything ignored |
+
+The adapter is one HID interface with a relative (report 1, 5 buttons) and an
+absolute mouse (report 2, 8 buttons), and macOS puts the buttons of both into
+one pointer. The likely reason for the ignored clicks is that they come in
+report 1, where report 2's released buttons override them. In Apple mode,
+positions beyond the right and bottom edge work, but negative ones end up at the
+right or bottom, so the first 7.5% at the top and left can't be reached.
+
+Mode 4 makes the adapter enumerate as an absolute mouse only, for which macOS
+makes no pointer events. Leaving mode 4 doesn't undo that: the adapter has to
+enumerate again (replug it, or `USBDeviceReEnumerate` on the target).
 
 **Video adjustment.** The device digitises analog VGA, so the captured image sits
 a few pixels off horizontally until adjusted. `CmdFlag::GENERAL` + `Cmd` 64

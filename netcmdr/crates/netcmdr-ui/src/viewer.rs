@@ -91,6 +91,8 @@ pub struct Viewer<S: SessionLink, M: MgmtLink> {
     remote: Option<(u16, u16)>,
     video_rect: egui::Rect,
     pointer_over_video: bool,
+    /// Where the last move put the remote pointer.
+    remote_pointer: (i32, i32),
 
     /// See [`netcmdr_session::align`].
     align: Option<Aligner>,
@@ -136,6 +138,7 @@ impl<S: SessionLink, M: MgmtLink> Viewer<S, M> {
             remote: None,
             video_rect: egui::Rect::NOTHING,
             pointer_over_video: false,
+            remote_pointer: (0, 0),
             switching: None,
             no_signal: false,
             modifiers: Modifiers::default(),
@@ -229,6 +232,10 @@ impl<S: SessionLink, M: MgmtLink> Viewer<S, M> {
             Action::AlignMouse => match self.session.align_mouse() {
                 Ok(()) => self.working("aligning the mouse…"),
                 Err(e) => self.failed("align", e),
+            },
+            Action::SetMouseMode(mode) => match self.session.set_mouse_mode(mode) {
+                Ok(()) => self.expect_own_config(),
+                Err(e) => self.failed("set the mouse mode", e),
             },
             Action::SetCursorMode(mode) => {
                 self.menu.cursor = mode;
@@ -599,6 +606,11 @@ impl<S: SessionLink, M: MgmtLink> Viewer<S, M> {
             self.dirty = true;
         }
 
+        if let Some(mode) = netcmdr_session::parse_mouse_mode(xml) {
+            self.menu.mouse_mode = mode;
+            self.dirty = true;
+        }
+
         let servers = netcmdr_session::parse_servers(xml);
         if let Some(active) = servers.iter().find(|s| s.active) {
             // Confirms a switch between targets with the same resolution.
@@ -731,10 +743,12 @@ impl<S: SessionLink, M: MgmtLink> Viewer<S, M> {
         }
         let x = (pos.x - rect.left()) / rect.width() * w as f32;
         let y = (pos.y - rect.top()) / rect.height() * h as f32;
-        Some((
-            (x as i32).clamp(0, w as i32 - 1),
-            (y as i32).clamp(0, h as i32 - 1),
-        ))
+        let (w, h) = (i32::from(w), i32::from(h));
+        let (x, y) = ((x as i32).clamp(0, w - 1), (y as i32).clamp(0, h - 1));
+        Some(match self.menu.mouse_mode {
+            Some(mode) => (mode.compensate(x, w), mode.compensate(y, h)),
+            None => (x, y),
+        })
     }
 
     pub fn keyboard_goes_to_target(&self) -> bool {
@@ -748,6 +762,7 @@ impl<S: SessionLink, M: MgmtLink> Viewer<S, M> {
     /// In egui points.
     pub fn on_pointer_moved(&mut self, point: egui::Pos2) {
         if let Some((x, y)) = self.to_remote(point) {
+            self.remote_pointer = (x, y);
             self.send(Input::MouseMove { x, y });
         }
     }
@@ -755,7 +770,8 @@ impl<S: SessionLink, M: MgmtLink> Viewer<S, M> {
     /// Forwarded only over the video.
     pub fn on_mouse_button(&mut self, button: MouseButton, down: bool) {
         if self.pointer_over_video {
-            self.send(Input::MouseButton { button, down });
+            let (x, y) = self.remote_pointer;
+            self.send(Input::MouseButton { button, down, x, y });
         }
     }
 
@@ -899,7 +915,7 @@ fn draw_screen(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use netcmdr_proto::command::{VideoFilter, VideoSetting};
+    use netcmdr_proto::command::{MouseMode, VideoFilter, VideoSetting};
     use netcmdr_session::video::Framebuffer;
     use netcmdr_session::{Error, SharedFrame};
     use std::sync::{Arc, Mutex};
@@ -911,6 +927,7 @@ mod tests {
         frame: SharedFrame,
         events: Vec<Event>,
         sets: Vec<(VideoSetting, i32)>,
+        inputs: Vec<Input>,
         auto_adjusts: u32,
         stores: Vec<Vec<(VideoSetting, i32)>>,
     }
@@ -946,7 +963,8 @@ mod tests {
         fn is_ended(&self) -> bool {
             false
         }
-        fn send_input(&mut self, _: Input) -> Result<(), Error> {
+        fn send_input(&mut self, input: Input) -> Result<(), Error> {
+            self.inputs.push(input);
             Ok(())
         }
         fn send_xml(&mut self, _: &str) -> Result<(), Error> {
@@ -981,6 +999,9 @@ mod tests {
             Ok(())
         }
         fn calibrate_mouse(&mut self) -> Result<(), Error> {
+            Ok(())
+        }
+        fn set_mouse_mode(&mut self, _: MouseMode) -> Result<(), Error> {
             Ok(())
         }
         fn align_mouse(&mut self) -> Result<(), Error> {
@@ -1028,6 +1049,38 @@ mod tests {
                 exclusive: true,
             },
         )
+    }
+
+    #[test]
+    fn a_click_carries_the_position_of_the_last_move() {
+        let click = |hid_mode: &str| {
+            let mut v = viewer(FakeSession::default());
+            v.on_config(
+                &format!("<client_config><mouse_settings HID_mode='{hid_mode}'/></client_config>"),
+                &FakeHost,
+            );
+            v.remote = Some((1000, 1000));
+            v.video_rect =
+                egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(500.0, 500.0));
+            v.pointer_over_video = true;
+            v.on_pointer_moved(egui::Pos2::new(400.0, 50.0));
+            v.on_mouse_button(MouseButton::Left, true);
+            v.session.inputs
+        };
+        let expected = |x, y| {
+            vec![
+                Input::MouseMove { x, y },
+                Input::MouseButton {
+                    button: MouseButton::Left,
+                    down: true,
+                    x,
+                    y,
+                },
+            ]
+        };
+        assert_eq!(click("1"), expected(800, 100));
+        // Apple mode: what the device squeezes back to the same place.
+        assert_eq!(click("3"), expected(853, 29));
     }
 
     #[test]

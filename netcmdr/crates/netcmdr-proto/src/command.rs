@@ -46,6 +46,62 @@ impl Exclusivity {
     }
 }
 
+/// What kind of mouse a target gets (`HID_mode`), stored per port. Relative
+/// mode takes deltas instead of positions, so it isn't offered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MouseMode {
+    /// "Windows": the default.
+    Windows,
+    /// "Linux": the target sees a different USB device, which macOS ignores.
+    Linux,
+    /// "Apple": the only one whose clicks macOS takes. The device squeezes
+    /// positions towards the middle: see [`MouseMode::compensate`].
+    Apple,
+}
+
+impl MouseMode {
+    pub const ALL: [MouseMode; 3] = [MouseMode::Windows, MouseMode::Linux, MouseMode::Apple];
+
+    /// `HID_mode`; `None` for those we don't handle.
+    pub fn parse(s: &str) -> Option<MouseMode> {
+        Self::ALL.into_iter().find(|m| m.as_str() == s)
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            MouseMode::Windows => "1",
+            MouseMode::Linux => "4",
+            MouseMode::Apple => "3",
+        }
+    }
+
+    /// The coordinate to send for the pointer to be at `at`, on an axis `size`
+    /// pixels long.
+    ///
+    /// Old versions of Mac OS X cut 7.5% off both ends of an absolute axis,
+    /// which the device makes up for in Apple mode. Today's don't, so it has to
+    /// be undone. The device takes positions beyond the right and bottom edge,
+    /// but nothing below 0, so the first 7.5% at the top and left can't be
+    /// reached.
+    pub fn compensate(self, at: i32, size: i32) -> i32 {
+        if self != MouseMode::Apple {
+            return at;
+        }
+        ((f64::from(at) - f64::from(size) * 0.075) / 0.85)
+            .round()
+            .max(0.0) as i32
+    }
+}
+
+/// Store the port's mouse mode. Acknowledged by a fresh `CONFIG_XML`.
+pub fn set_mouse_mode(mode: MouseMode) -> String {
+    config(&format!(
+        "<mouse_settings HID_mode='{}' oscode='5' tresholds='' usb='true' osname='' \
+         ROCCconnected='true' BootMode='false'/>",
+        mode.as_str()
+    ))
+}
+
 /// Mouse pointer rendering mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MousePointer {
@@ -336,6 +392,26 @@ pub fn set_exclusivity(e: Exclusivity) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn apple_mode_positions_are_unsqueezed() {
+        // Measured on hardware at 1024x768: x 200 landed at 246, 800 at 758.
+        assert!((MouseMode::Apple.compensate(246, 1024) - 200).abs() <= 2);
+        assert!((MouseMode::Apple.compensate(758, 1024) - 800).abs() <= 2);
+        assert_eq!(MouseMode::Apple.compensate(512, 1024), 512);
+        assert_eq!(MouseMode::Apple.compensate(10, 1024), 0);
+        assert!(MouseMode::Apple.compensate(1023, 1024) > 1023);
+        assert_eq!(MouseMode::Windows.compensate(10, 1024), 10);
+    }
+
+    #[test]
+    fn mouse_modes_round_trip() {
+        for mode in MouseMode::ALL {
+            assert_eq!(MouseMode::parse(mode.as_str()), Some(mode));
+        }
+        assert_eq!(MouseMode::parse("2"), None);
+        assert!(set_mouse_mode(MouseMode::Apple).contains("<mouse_settings HID_mode='3' "));
+    }
 
     #[test]
     fn disconnect_matches_client_literal() {

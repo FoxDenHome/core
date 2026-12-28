@@ -17,7 +17,7 @@
 //! for anything that needs confirming.
 
 use netcmdr_mgmt::{PowerCommand, Target};
-use netcmdr_proto::command::{VideoFilter, VideoSetting};
+use netcmdr_proto::command::{MouseMode, VideoFilter, VideoSetting};
 // Not `std::time`, which panics in the browser. See `netcmdr_session::time`.
 use netcmdr_session::time::{Duration, Instant};
 use netcmdr_session::{Knob, Noise, VideoSettings};
@@ -79,6 +79,7 @@ pub enum Action {
     SyncPointer,
     CalibrateMouse,
     AlignMouse,
+    SetMouseMode(MouseMode),
     SetCursorMode(CursorMode),
 
     // Video
@@ -155,6 +156,8 @@ pub struct Menu {
     pub scaling: Scaling,
     pub remote: Option<(u16, u16)>,
     pub noise: Option<Noise>,
+    /// The port's mouse mode; `None` until reported, or if we don't handle it.
+    pub mouse_mode: Option<MouseMode>,
     /// Capture settings. The adjustment window edits this copy, since session
     /// sets aren't reported back.
     pub video: Option<VideoSettings>,
@@ -188,6 +191,7 @@ impl Menu {
             scaling: Scaling::Fit,
             remote: None,
             noise: None,
+            mouse_mode: None,
             video: None,
             note: None,
             busy: false,
@@ -386,6 +390,29 @@ impl Menu {
             }
 
             ui.separator();
+            ui.menu_button("Target is", |ui| {
+                for mode in MouseMode::ALL {
+                    let (label, hover) = match mode {
+                        MouseMode::Windows => {
+                            ("Windows", "The default, which also suits most others.")
+                        }
+                        MouseMode::Linux => ("Linux", "Never for a Mac: it ignores this mouse."),
+                        MouseMode::Apple => (
+                            "Mac",
+                            "The only one where clicks work on a Mac. The strip along the \
+                             top and left edge can't be reached.",
+                        ),
+                    };
+                    if ui
+                        .selectable_label(self.mouse_mode == Some(mode), label)
+                        .on_hover_text(hover)
+                        .clicked()
+                    {
+                        out.push(Action::SetMouseMode(mode));
+                        ui.close();
+                    }
+                }
+            });
             ui.menu_button("Local pointer", |ui| {
                 for mode in CursorMode::ALL {
                     if ui

@@ -27,7 +27,7 @@
 
 use std::collections::VecDeque;
 
-use netcmdr_proto::command::{VideoFilter, VideoSetting};
+use netcmdr_proto::command::{MouseMode, VideoFilter, VideoSetting};
 use netcmdr_proto::kvmmsg::{Cmd, CmdFlag, Header, MagicNumber, Message};
 use netcmdr_proto::tls::TlsOptions;
 
@@ -284,6 +284,29 @@ pub fn parse_video_settings(xml: &str) -> Option<VideoSettings> {
     }
 }
 
+/// `HID_mode` of `<mouse_settings>`: outer `None` if absent, inner `None` for a
+/// mode we don't handle.
+pub fn parse_mouse_mode(xml: &str) -> Option<Option<MouseMode>> {
+    use quick_xml::events::Event as XmlEvent;
+    let mut reader = quick_xml::Reader::from_str(xml);
+    loop {
+        match reader.read_event() {
+            Ok(XmlEvent::Start(e)) | Ok(XmlEvent::Empty(e)) => {
+                if e.name().as_ref() != "mouse_settings" {
+                    continue;
+                }
+                for attr in e.attributes().flatten() {
+                    if attr.key.as_ref() == "HID_mode" {
+                        return Some(MouseMode::parse(attr.value.trim()));
+                    }
+                }
+            }
+            Ok(XmlEvent::Eof) | Err(_) => return None,
+            _ => {}
+        }
+    }
+}
+
 /// Pull `userlevel` out of the `connection` element of the client config.
 pub fn find_user_level(xml: &str) -> Option<i32> {
     use quick_xml::events::Event as XmlEvent;
@@ -385,6 +408,9 @@ pub mod outbound {
     }
     pub fn calibrate_mouse() -> Message {
         xml(&netcmdr_proto::command::calibrate_mouse())
+    }
+    pub fn set_mouse_mode(mode: MouseMode) -> Message {
+        config_xml(&netcmdr_proto::command::set_mouse_mode(mode))
     }
     pub fn align_mouse() -> Message {
         xml(&netcmdr_proto::command::align_mouse())
@@ -707,6 +733,9 @@ impl<T: Transport> SessionCore<T> {
     }
     pub fn calibrate_mouse(&mut self) -> Result<(), Error> {
         self.send(&outbound::calibrate_mouse())
+    }
+    pub fn set_mouse_mode(&mut self, mode: MouseMode) -> Result<(), Error> {
+        self.send(&outbound::set_mouse_mode(mode))
     }
     pub fn align_mouse(&mut self) -> Result<(), Error> {
         self.send(&outbound::align_mouse())

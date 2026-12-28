@@ -9,7 +9,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
-use netcmdr_proto::command::{VideoFilter, VideoSetting};
+use netcmdr_proto::command::{MouseMode, VideoFilter, VideoSetting};
 use netcmdr_proto::kvmmsg::{Message, SocketType};
 
 use crate::core::{
@@ -179,6 +179,12 @@ impl Session {
     /// name as well as its port.
     pub fn change_target(&self, name: &str, port: u32) -> Result<(), Error> {
         self.queue(Outgoing::Cmd(outbound::change_target(name, port)))
+    }
+
+    /// Which kind of mouse the current target gets. Stored by the device, per
+    /// port, and acknowledged by a fresh [`Event::ConfigXml`].
+    pub fn set_mouse_mode(&self, mode: MouseMode) -> Result<(), Error> {
+        self.queue(Outgoing::Cmd(outbound::set_mouse_mode(mode)))
     }
 
     /// Mouse calibration

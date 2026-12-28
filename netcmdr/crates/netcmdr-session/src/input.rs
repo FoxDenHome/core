@@ -8,8 +8,9 @@
 //! `CmdFlag::RawData`. Mouse moves also set the header command to
 //! `MOUSE_MOVE`.
 //!
-//! Mouse coordinates are **absolute remote pixels**. Button events send (0, 0)
-//! and rely on the last move.
+//! Mouse coordinates are **absolute remote pixels**. Button events carry the
+//! pointer's position too, as the vendor client's do: in the absolute mode for
+//! Macs, the device puts the pointer there.
 
 use netcmdr_proto::kvmmsg::{Cmd, CmdFlag, Message};
 
@@ -94,10 +95,12 @@ pub enum Input {
         x: i32,
         y: i32,
     },
-    /// Uses the last known position.
+    /// At the pointer's position, in remote pixels.
     MouseButton {
         button: MouseButton,
         down: bool,
+        x: i32,
+        y: i32,
     },
     /// Wheel notches; positive is up.
     MouseWheel(i32),
@@ -129,7 +132,7 @@ pub fn encode(input: Input) -> Message {
             Cmd::MouseMove,
             rat_packet(class::MOUSE, mouse_type::MOVE, x, y),
         ),
-        Input::MouseButton { button, down } => {
+        Input::MouseButton { button, down, x, y } => {
             let t = match (button, down) {
                 (MouseButton::Left, true) => mouse_type::LEFT_DOWN,
                 (MouseButton::Left, false) => mouse_type::LEFT_UP,
@@ -141,7 +144,7 @@ pub fn encode(input: Input) -> Message {
             Message::new(
                 CmdFlag::RawData,
                 Cmd::Undefined,
-                rat_packet(class::MOUSE, t, 0, 0),
+                rat_packet(class::MOUSE, t, x, y),
             )
         }
         Input::MouseWheel(notches) => Message::new(
@@ -208,12 +211,17 @@ mod tests {
     }
 
     #[test]
-    fn buttons_send_no_coordinates_and_no_command() {
+    fn buttons_carry_coordinates_and_no_command() {
         let m = encode(Input::MouseButton {
             button: MouseButton::Right,
             down: true,
+            x: 640,
+            y: 480,
         });
-        assert_eq!(words(&m), vec![class::MOUSE, mouse_type::RIGHT_DOWN, 0, 0]);
+        assert_eq!(
+            words(&m),
+            vec![class::MOUSE, mouse_type::RIGHT_DOWN, 640, 480]
+        );
         assert_eq!(m.header.command, Cmd::Undefined);
     }
 

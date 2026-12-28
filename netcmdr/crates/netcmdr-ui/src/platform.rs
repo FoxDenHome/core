@@ -4,7 +4,7 @@
 //! the window.
 
 use netcmdr_mgmt::{PowerCommand, Target};
-use netcmdr_proto::command::{VideoFilter, VideoSetting};
+use netcmdr_proto::command::{MouseMode, VideoFilter, VideoSetting};
 use netcmdr_session::{Error, Event, Input, SharedFrame, VideoSettings};
 
 /// The KVM session: `netcmdr_session::Session` natively, a pumped
@@ -29,6 +29,8 @@ pub trait SessionLink {
     fn set_video_filter(&mut self, filter: VideoFilter) -> Result<(), Error>;
     fn change_target(&mut self, name: &str, port: u32) -> Result<(), Error>;
     fn calibrate_mouse(&mut self) -> Result<(), Error>;
+    /// See `netcmdr_session::Session::set_mouse_mode`.
+    fn set_mouse_mode(&mut self, mode: MouseMode) -> Result<(), Error>;
     fn align_mouse(&mut self) -> Result<(), Error>;
     fn set_exclusive(&mut self, exclusive: bool) -> Result<(), Error>;
 }

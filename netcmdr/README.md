@@ -149,7 +149,7 @@ The menu bar mirrors the vendor toolbar, minus virtual media:
 | Menu | Offers |
 |---|---|
 | **Keyboard** | Ctrl+Alt+Delete and combinations your desktop intercepts (Alt+Tab, Alt+F4, Ctrl+Shift+Esc, Super+L, Print Screen, Ctrl+Alt+F1…), plus *release held keys* |
-| **Mouse** | sync pointer, calibrate, align, local pointer style |
+| **Mouse** | sync pointer, calibrate, align, what the target is (**Mac** for one: its clicks only work then), local pointer style |
 | **Video** | refresh, auto adjust, **re-align capture**, **manual adjustment**, fit or 1:1, resize window to target |
 | **Power** | cycle / on / off for the target's IP-PDU outlet, with confirmation |
 | **Session** | **switch target**, reload targets, exclusive access, disconnect |

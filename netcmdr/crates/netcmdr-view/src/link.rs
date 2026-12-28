@@ -6,7 +6,7 @@ use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::sync::Arc;
 
 use netcmdr_mgmt::{Client, PowerCommand};
-use netcmdr_proto::command::{VideoFilter, VideoSetting};
+use netcmdr_proto::command::{MouseMode, VideoFilter, VideoSetting};
 use netcmdr_session::{Error, Event, Input, Session, SharedFrame, VideoSettings};
 use netcmdr_ui::platform::{MgmtLink, MgmtReply, SessionLink};
 
@@ -83,6 +83,9 @@ impl SessionLink for NativeSession {
     }
     fn calibrate_mouse(&mut self) -> Result<(), Error> {
         self.session.calibrate_mouse()
+    }
+    fn set_mouse_mode(&mut self, mode: MouseMode) -> Result<(), Error> {
+        self.session.set_mouse_mode(mode)
     }
     fn align_mouse(&mut self) -> Result<(), Error> {
         self.session.align_mouse()

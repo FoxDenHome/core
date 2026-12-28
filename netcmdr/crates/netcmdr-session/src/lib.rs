@@ -47,8 +47,8 @@ pub mod ycbcr;
 pub use align::{Aligner, Axis, Report as AlignReport, Step as AlignStep};
 pub use channel::{Channel, Transport};
 pub use core::{
-    parse_servers, parse_video_settings, Event, Knob, Server, SessionConfig, SessionCore,
-    VideoSettings,
+    parse_mouse_mode, parse_servers, parse_video_settings, Event, Knob, Server, SessionConfig,
+    SessionCore, VideoSettings,
 };
 pub use input::{Input, Modifiers, MouseButton};
 #[cfg(not(target_arch = "wasm32"))]

@@ -16,6 +16,7 @@ in
     ./home.nix
     ./keepass.nix
     ./kernel.nix
+    ./kvm.nix
     ./panels.nix
     ./theme.nix
     ./udev.nix

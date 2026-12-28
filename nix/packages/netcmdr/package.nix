@@ -1,5 +1,6 @@
 # NetCmdr (netcmdr/): the management CLI and desktop viewer for Tripp Lite NetCommander /
-# Minicom Smart IP KVM switches, for devicecerts (modules/nixos/devicecerts.nix).
+# Minicom Smart IP KVM switches, for devicecerts (modules/nixos/devicecerts.nix) and the
+# workstations (profiles/workstation/kvm.nix).
 #   nix develop ./nix#netcmdr   Rust and Go toolchains (CI uses it)
 { lib, pkgs, ... }:
 let
