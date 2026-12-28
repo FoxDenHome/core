@@ -12,6 +12,43 @@ By default it looks for a file called `config.yml` in the working directory, but
 
 See [config.example.yml](config.example.yml) for an example config.
 
+## Restarts
+
+Under systemd, a restart doesn't close any connections. On `SIGTERM`, foxIngress
+puts its listeners and all open connections into systemd's [file descriptor
+store](https://systemd.io/FILE_DESCRIPTOR_STORE/) (queued in one Unix socket, as
+systemd gets slow with thousands of descriptors) and exits, and the next
+process takes them over. Meanwhile the sockets stay open: data waits in the
+kernel's buffers and new clients in the listener's backlog, so all anyone sees
+is a pause of as long as the restart takes. The old process doesn't live on.
+
+- Connections in any state are handed over. If the hostname isn't known yet, that
+  is the client's socket and what it sent so far; else both sockets and
+  whatever was read from one, but not written to the other.
+- QUIC flows keep their backend sockets, too.
+- Open connections stay with the backend they have, even if the new config sends
+  their hostname elsewhere, or nowhere. To close them, stop the service
+  and start it again.
+- If a listener's address changes, its TCP connections carry on, but its QUIC flows end.
+- If the unit got a new network namespace, everything is dropped: the old
+  sockets are of no use there.
+
+The unit needs this (without it, a restart closes everything):
+
+```ini
+[Service]
+Type=notify
+NotifyAccess=main
+FileDescriptorStoreMax=1
+# At least two for each connection, and as many again during a handoff
+LimitNOFILE=65536
+```
+
+It has to be a `systemctl restart`: `stop` followed by `start` empties the store.
+If the format of the state changes (`stateVersion` in
+[internal/handoff](internal/handoff)), the restart into that version closes
+connections once.
+
 ## Testing
 
 ```sh

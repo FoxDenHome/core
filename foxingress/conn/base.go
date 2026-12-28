@@ -2,7 +2,9 @@ package conn
 
 import (
 	"net"
+	"time"
 
+	"github.com/FoxDenHome/core/foxingress/internal/handoff"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
 )
@@ -12,7 +14,15 @@ type Listener interface {
 	IPProto() string
 	Addr() net.Addr
 	Close() error
+
+	// Handoff stops the listener and returns it, along with its open
+	// connections, for the next process. Start returns once it is called.
+	Handoff() (*handoff.Listener, error)
 }
+
+// Interrupted is the deadline that makes blocked reads and writes return for a
+// handoff. Any time in the past does.
+var Interrupted = time.Unix(1, 0)
 
 var RawConnectionsTotal = promauto.NewCounterVec(
 	prometheus.CounterOpts{

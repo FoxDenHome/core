@@ -12,7 +12,7 @@ import (
 func startListener(t *testing.T, proto config.BackendProtocol, headerTimeout time.Duration) *Listener {
 	t.Helper()
 
-	l, err := NewListener("127.0.0.1:0", proto)
+	l, err := NewListener("127.0.0.1:0", proto, nil)
 	if err != nil {
 		t.Fatalf("listen: %v", err)
 	}

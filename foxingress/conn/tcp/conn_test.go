@@ -4,6 +4,8 @@ import (
 	"io"
 	"testing"
 	"time"
+
+	"github.com/FoxDenHome/core/foxingress/internal/handoff"
 )
 
 // TestJoinConnectionsHalfClose has the client half-close after its request,
@@ -14,7 +16,7 @@ func TestJoinConnectionsHalfClose(t *testing.T) {
 
 	joined := make(chan struct{})
 	go func() {
-		joinConnections(proxyClient, proxyBackend)
+		joinConnections(proxyClient, proxyBackend, &handoff.Half{}, &handoff.Half{})
 		close(joined)
 	}()
 

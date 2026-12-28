@@ -50,9 +50,16 @@ in
       }).config
       {
         systemd.services.foxingress = {
+          # A restart keeps connections open through the file descriptor store
+          # (foxingress/README.md, "Restarts"), which a stop and start empties
+          stopIfChanged = false;
+
           serviceConfig = {
             DynamicUser = true;
-            Type = "simple";
+            Type = "notify";
+            NotifyAccess = "main";
+            FileDescriptorStoreMax = 1;
+            LimitNOFILE = 65536;
             BindReadOnlyPaths = [ configFile ];
             Environment = [
               "CONFIG_FILE=${configFile}"

@@ -335,7 +335,8 @@ trap 'rm -rf "$staging"' EXIT
 tar -x -C "$staging" --no-same-owner
 net_changed=0
 cmp -s "$staging/apps/$app/net.env" "$root/apps/$app/net.env" || net_changed=1
-systemctl stop "$unit" 2>/dev/null || true
+# The app runs on until the restart below. Stopping it here instead would make
+# foxIngress lose its connections, which only a restart keeps.
 if [ -f "$staging/secrets/$app.env" ]; then
     install -m 0600 "$staging/secrets/$app.env" "$root/secrets/$app.env"
 else
@@ -352,7 +353,7 @@ if [ "$net_changed" = 1 ] && systemctl -q is-active "foxden-netns@$app.service";
     systemctl restart "foxden-netns@$app.service"
 fi
 systemctl enable "$unit"
-systemctl start "$unit"
+systemctl restart "$unit"
 sleep 3
 systemctl -q is-active "$unit" || {{
     journalctl -u "$unit" -n 30 --no-pager

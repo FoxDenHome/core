@@ -11,9 +11,13 @@ import (
 
 	"github.com/FoxDenHome/core/foxingress/config"
 	"github.com/FoxDenHome/core/foxingress/conn"
+	"github.com/FoxDenHome/core/foxingress/internal/handoff"
 )
 
 type Listener struct {
+	// configAddr is the address as configured, addr the one it is bound to
+	configAddr string
+
 	addr    *net.UDPAddr
 	udpConn *net.UDPConn
 	proto   config.BackendProtocol
@@ -23,6 +27,13 @@ type Listener struct {
 	startOnce    sync.Once
 	running      atomic.Bool
 
+	// stopCtx is cancelled for a handoff
+	stopCtx context.Context
+	stop    context.CancelFunc
+
+	// readLock is held while reading packets
+	readLock sync.Mutex
+
 	connLock sync.Mutex
 	conns    map[connectionKey]*Conn
 }
@@ -31,6 +42,12 @@ var _ conn.Listener = &Listener{}
 
 func (l *Listener) Start() {
 	l.startOnce.Do(func() {
+		l.connLock.Lock()
+		for _, connObj := range l.conns {
+			connObj.start()
+		}
+		l.connLock.Unlock()
+
 		l.running.Store(true)
 		go l.reader()
 	})
@@ -38,19 +55,26 @@ func (l *Listener) Start() {
 	<-l.listenCtx.Done()
 }
 
-func NewListener(addr string, proto config.BackendProtocol) (*Listener, error) {
+func NewListener(addr string, proto config.BackendProtocol, inherited *handoff.Listener) (*Listener, error) {
 	if proto != config.PROTO_QUIC {
 		return nil, errors.New("UDP listener only supports QUIC")
 	}
 
-	udpAddr, err := net.ResolveUDPAddr("udp", addr)
-	if err != nil {
-		return nil, err
-	}
+	conn := inheritSocket(addr, inherited)
+	if conn == nil {
+		// Its flows answer from the old socket, so they end with it. It may
+		// also overlap with the new one.
+		inherited.Close()
+		inherited = nil
 
-	conn, err := net.ListenUDP("udp", udpAddr)
-	if err != nil {
-		return nil, err
+		udpAddr, err := net.ResolveUDPAddr("udp", addr)
+		if err != nil {
+			return nil, err
+		}
+		conn, err = net.ListenUDP("udp", udpAddr)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	// Use the bound address rather than the requested one, so that a
@@ -65,13 +89,70 @@ func NewListener(addr string, proto config.BackendProtocol) (*Listener, error) {
 	}
 
 	l := &Listener{
-		addr:    boundAddr,
-		proto:   proto,
-		udpConn: conn,
-		conns:   make(map[connectionKey]*Conn),
+		configAddr: addr,
+		addr:       boundAddr,
+		proto:      proto,
+		udpConn:    conn,
+		conns:      make(map[connectionKey]*Conn),
 	}
 	l.listenCtx, l.listenCancel = context.WithCancel(context.Background())
+	l.stopCtx, l.stop = context.WithCancel(context.Background())
+	if inherited != nil {
+		for _, flow := range inherited.Flows {
+			l.inheritFlow(flow)
+		}
+	}
 	return l, nil
+}
+
+// inheritSocket returns the previous process's socket, or nil if it can't be
+// used for addr.
+func inheritSocket(addr string, inherited *handoff.Listener) *net.UDPConn {
+	if inherited == nil || inherited.Addr != addr {
+		return nil
+	}
+	packetConn, err := inherited.Socket.PacketConn()
+	if err != nil {
+		log.Printf("Could not take over the listener on %s: %v", addr, err)
+		return nil
+	}
+	udpConn, ok := packetConn.(*net.UDPConn)
+	if !ok {
+		_ = packetConn.Close()
+		return nil
+	}
+	return udpConn
+}
+
+// inheritFlow adds a flow from the previous process, which Start continues.
+func (l *Listener) inheritFlow(flow *handoff.UDPFlow) {
+	connObj := &Conn{
+		remoteAddr: net.UDPAddrFromAddrPort(flow.Client),
+		listener:   l,
+	}
+	if flow.Backend != nil {
+		beConn, err := flow.Backend.Socket.Conn()
+		if err != nil {
+			log.Printf("Could not take over a connection to %s: %v", flow.Backend.Info.String(), err)
+			return
+		}
+		udpConn, ok := beConn.(*net.UDPConn)
+		if !ok {
+			_ = beConn.Close()
+			return
+		}
+		connObj.beConn = udpConn
+		connObj.backend = &flow.Backend.Info
+		connObj.beConnCounted.Store(flow.Answered)
+	}
+	connObj.init()
+	for _, pkt := range flow.Packets {
+		select {
+		case connObj.inPackets <- pkt:
+		default:
+		}
+	}
+	l.conns[makeConnKey(connObj.remoteAddr)] = connObj
 }
 
 func (l *Listener) removeConn(connObj *Conn) {
@@ -95,6 +176,7 @@ func (l *Listener) handlePacket(buf []byte, addr *net.UDPAddr) {
 			listener:   l,
 		}
 		connObj.init()
+		connObj.start()
 		l.conns[connKey] = connObj
 		conn.RawConnectionsTotal.WithLabelValues(l.proto.String(), l.IPProto(), l.addr.String()).Inc()
 	}
@@ -104,10 +186,16 @@ func (l *Listener) handlePacket(buf []byte, addr *net.UDPAddr) {
 }
 
 func (l *Listener) reader() {
+	l.readLock.Lock()
+	defer l.readLock.Unlock()
+
 	buf := make([]byte, 65535)
-	for l.running.Load() {
+	for l.running.Load() && l.stopCtx.Err() == nil {
 		n, addr, err := l.udpConn.ReadFromUDP(buf)
 		if err != nil {
+			if l.stopCtx.Err() != nil {
+				return
+			}
 			if !errors.Is(err, net.ErrClosed) {
 				log.Printf("Error reading from UDP: %v", err)
 			}
@@ -123,6 +211,38 @@ func (l *Listener) reader() {
 
 		l.handlePacket(pkt, addr)
 	}
+}
+
+func (l *Listener) Handoff() (*handoff.Listener, error) {
+	l.stop()
+	_ = l.udpConn.SetReadDeadline(conn.Interrupted)
+
+	// Once the reader has returned, there are no new flows
+	l.readLock.Lock()
+	defer l.readLock.Unlock()
+
+	l.connLock.Lock()
+	conns := make([]*Conn, 0, len(l.conns))
+	for _, connObj := range l.conns {
+		conns = append(conns, connObj)
+	}
+	clear(l.conns)
+	l.connLock.Unlock()
+
+	state := &handoff.Listener{Proto: l.proto, Addr: l.configAddr}
+	for _, connObj := range conns {
+		if flow := connObj.handOff(); flow != nil {
+			state.Flows = append(state.Flows, flow)
+		}
+	}
+
+	var err error
+	state.Socket, err = handoff.NewSocket(l.udpConn)
+	if err != nil {
+		state.Close()
+		return nil, err
+	}
+	return state, l.Close()
 }
 
 func (l *Listener) Addr() net.Addr {

@@ -58,8 +58,8 @@ func copyThrough(t *testing.T, payload []byte) []byte {
 
 	copyDone := make(chan error, 1)
 	go func() {
-		written, err := copyConn(dst, src)
-		if err == nil && written != int64(len(payload)) {
+		pending, err := copyConn(dst, src)
+		if err == nil && len(pending) != 0 {
 			err = io.ErrShortWrite
 		}
 		_ = dst.CloseWrite()

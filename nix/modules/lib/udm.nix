@@ -81,6 +81,9 @@ let
       bindLow ? false,
       # In a network namespace of its own (netns.sh), or the console's
       netns ? true,
+      # It leaves its sockets with systemd while it restarts. It has to support
+      # that, and tell systemd when it is ready.
+      fdStore ? false,
       memoryMax,
     }:
     let
@@ -114,7 +117,12 @@ let
           ''
       }
       [Service]
-      Type=simple
+      ${
+        if fdStore then
+          "Type=notify\nNotifyAccess=main\nFileDescriptorStoreMax=1\nLimitNOFILE=65536"
+        else
+          "Type=simple"
+      }
       ExecStart=${app}/bin/${exe}
       ${
         lib.concatStrings (lib.mapAttrsToList (k: v: "Environment=${k}=${v}\n") env)
@@ -300,6 +308,8 @@ let
           config = pkgs.writers.writeYAML "config.yml" foxIngressCfg;
           environment.CONFIG_FILE = "${root}/apps/foxingress/config.yml";
           bindLow = true;
+          # Restarts keep connections open (foxingress/README.md, "Restarts")
+          fdStore = true;
           memoryMax = "256M";
         };
         foxmail = {

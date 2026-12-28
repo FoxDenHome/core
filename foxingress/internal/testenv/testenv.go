@@ -129,7 +129,7 @@ func Start(t *testing.T, hosts ...Host) *Env {
 			continue
 		}
 
-		listener, err := reg.GetListenerForProto(addr, proto)
+		listener, err := reg.GetListenerForProto(addr, proto, nil)
 		if err != nil {
 			t.Fatalf("start %s listener: %v", proto.String(), err)
 		}
@@ -137,11 +137,33 @@ func Start(t *testing.T, hosts ...Host) *Env {
 
 		go listener.Start()
 		t.Cleanup(func() {
-			_ = listener.Close()
+			_ = e.listeners[proto].Close()
 		})
 	}
 
 	return e
+}
+
+// Restart hands every listener and its connections over to a new one, as a
+// restart of foxIngress does by way of systemd.
+func (e *Env) Restart() {
+	e.t.Helper()
+
+	for proto, old := range e.listeners {
+		state, err := old.Handoff()
+		if err != nil {
+			e.t.Fatalf("hand off %s listener: %v", proto.String(), err)
+		}
+		listener, err := reg.GetListenerForProto(state.Addr, proto, state)
+		if err != nil {
+			e.t.Fatalf("take over %s listener: %v", proto.String(), err)
+		}
+		if listener.Addr().String() != old.Addr().String() {
+			e.t.Fatalf("%s listener moved from %s to %s", proto.String(), old.Addr(), listener.Addr())
+		}
+		e.listeners[proto] = listener
+		go listener.Start()
+	}
 }
 
 // Addr returns the address the listener for proto is bound to.

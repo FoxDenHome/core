@@ -190,6 +190,9 @@ class TestApps(unittest.TestCase):
             apps.apply(sync.Change(apps.KIND, sync.CREATE, "dashboard"), self.context)
         script, payload = sent[0]
         self.assertIn("app=dashboard", script)
+        # foxIngress keeps its connections over a restart, but not a stop and start
+        self.assertNotIn('systemctl stop "$unit"', script)
+        self.assertIn('systemctl restart "$unit"', script)
         with tarfile.open(fileobj=io.BytesIO(payload)) as tar:
             modes = {m.name: m.mode for m in tar.getmembers()}
         self.assertEqual(modes["secrets/dashboard.env"], 0o600)

@@ -2,11 +2,8 @@
 
 package tcp
 
-import (
-	"io"
-	"net"
-)
+import "net"
 
-func copyConn(dst net.Conn, src net.Conn) (int64, error) {
-	return io.Copy(dst, src)
+func copyConn(dst net.Conn, src net.Conn) ([]byte, error) {
+	return copyBuffered(dst, src)
 }

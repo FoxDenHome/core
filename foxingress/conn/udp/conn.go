@@ -1,15 +1,19 @@
 package udp
 
 import (
-	"fmt"
+	"context"
+	"errors"
 	"log"
 	"net"
+	"net/netip"
+	"os"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/FoxDenHome/core/foxingress/config"
 	"github.com/FoxDenHome/core/foxingress/conn"
+	"github.com/FoxDenHome/core/foxingress/internal/handoff"
 	"github.com/FoxDenHome/core/foxingress/util/proxy"
 )
 
@@ -33,6 +37,11 @@ type Conn struct {
 	// packet channel itself is never closed, so that a concurrent
 	// handlePacket can never send on a closed channel.
 	done chan struct{}
+
+	// workers are chReader and beReader
+	workers sync.WaitGroup
+	// unsent is a packet a handoff kept chReader from sending
+	unsent []byte
 }
 
 var IdleTimeout = 60 * time.Second
@@ -61,8 +70,11 @@ func (c *Conn) initBackend(serverName string) bool {
 		useHost = serverName
 	}
 
-	udpAddr, err := net.ResolveUDPAddr("udp", fmt.Sprintf("[%s]:%d", useHost, c.backend.Port))
+	udpAddr, err := resolveBackend(c.listener.stopCtx, useHost, c.backend.Port)
 	if err != nil {
+		if c.listener.stopCtx.Err() != nil {
+			return false
+		}
 		log.Printf("Error resolving UDP address for %s: %v", serverName, err)
 		_ = c.Close()
 		return false
@@ -86,11 +98,43 @@ func (c *Conn) initBackend(serverName string) bool {
 	return true
 }
 
+// resolveBackend is net.ResolveUDPAddr for "[host]:port", but can be
+// interrupted. Like that, it prefers IPv6.
+func resolveBackend(ctx context.Context, host string, port int) (*net.UDPAddr, error) {
+	ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+	if err != nil {
+		return nil, err
+	}
+	ip := ips[0]
+	for _, candidate := range ips {
+		if !candidate.Unmap().Is4() {
+			ip = candidate
+			break
+		}
+	}
+	return net.UDPAddrFromAddrPort(netip.AddrPortFrom(ip.Unmap(), uint16(port))), nil
+}
+
 func (c *Conn) beReader() {
+	defer context.AfterFunc(c.listener.stopCtx, func() {
+		_ = c.beConn.SetReadDeadline(conn.Interrupted)
+	})()
+
+	openGauge := conn.OpenConnections.WithLabelValues(c.listener.proto.String(), c.listener.IPProto(), c.listener.addr.String(), c.backend.Match, c.backend.String())
+	if c.beConnCounted.Load() {
+		// Continued from the previous process
+		openGauge.Inc()
+		defer openGauge.Dec()
+	}
+
 	buf := make([]byte, 65536)
 	for c.open.Load() {
 		n, _, err := c.beConn.ReadFromUDP(buf)
 		if err != nil {
+			if errors.Is(err, os.ErrDeadlineExceeded) {
+				// Handoff takes it from here
+				return
+			}
 			if config.Verbose {
 				log.Printf("Error reading from backend: %v", err)
 			}
@@ -100,8 +144,8 @@ func (c *Conn) beReader() {
 
 		c.readerTimeout.Reset(IdleTimeout)
 		if c.beConnCounted.CompareAndSwap(false, true) {
-			conn.OpenConnections.WithLabelValues(c.listener.proto.String(), c.listener.IPProto(), c.listener.addr.String(), c.backend.Match, c.backend.String()).Inc()
-			defer conn.OpenConnections.WithLabelValues(c.listener.proto.String(), c.listener.IPProto(), c.listener.addr.String(), c.backend.Match, c.backend.String()).Dec()
+			openGauge.Inc()
+			defer openGauge.Dec()
 
 			conn.ConnectionsTotal.WithLabelValues(c.listener.proto.String(), c.listener.IPProto(), c.listener.addr.String(), c.backend.Match, c.backend.String()).Inc()
 		}
@@ -139,7 +183,7 @@ func (c *Conn) initHandler(pkt []byte) bool {
 		return false
 	}
 
-	go c.beReader()
+	c.workers.Go(c.beReader)
 	return true
 }
 
@@ -149,10 +193,16 @@ func (c *Conn) chReader() {
 		select {
 		case <-c.done:
 			return
+		case <-c.listener.stopCtx.Done():
+			return
 		case pkt = <-c.inPackets:
 		}
 
 		if c.beConn == nil && !c.initHandler(pkt) {
+			if c.listener.stopCtx.Err() != nil {
+				c.unsent = pkt
+				return
+			}
 			continue
 		}
 
@@ -161,6 +211,9 @@ func (c *Conn) chReader() {
 			if config.Verbose {
 				log.Printf("Error writing to backend: %v", err)
 			}
+			// Nothing empties the queue from here on, and the listener would
+			// block once it is full
+			_ = c.Close()
 			return
 		}
 	}
@@ -178,13 +231,62 @@ func (c *Conn) init() {
 	})
 
 	c.open.Store(true)
+}
 
-	go c.chReader()
+// start begins forwarding. For a flow from the previous process, the backend
+// connection is already set.
+func (c *Conn) start() {
+	if c.beConn != nil {
+		c.workers.Go(c.beReader)
+	}
+	c.workers.Go(c.chReader)
+}
+
+// handOff ends the connection in this process and returns its state for the
+// next one, or nil if it is closed already. The listener must have stopped.
+func (c *Conn) handOff() *handoff.UDPFlow {
+	c.workers.Wait()
+
+	c.openLock.Lock()
+	defer c.openLock.Unlock()
+	if !c.open.Swap(false) {
+		return nil
+	}
+	c.readerTimeout.Stop()
+	close(c.done)
+
+	flow := &handoff.UDPFlow{
+		Client:   c.remoteAddr.AddrPort(),
+		Answered: c.beConnCounted.Load(),
+	}
+	if c.unsent != nil {
+		flow.Packets = append(flow.Packets, c.unsent)
+	}
+	for len(c.inPackets) > 0 {
+		flow.Packets = append(flow.Packets, <-c.inPackets)
+	}
+
+	if c.beConn != nil {
+		socket, err := handoff.NewSocket(c.beConn)
+		_ = c.beConn.Close()
+		if err != nil {
+			log.Printf("Could not hand off a connection to %s: %v", c.backend.String(), err)
+			return nil
+		}
+		flow.Backend = &handoff.Backend{Socket: socket, Info: *c.backend}
+	}
+	return flow
 }
 
 func (c *Conn) handlePacket(buf []byte) {
 	select {
 	case <-c.done:
+	case <-c.listener.stopCtx.Done():
+		// Lost, unless there is room: QUIC sends it again
+		select {
+		case c.inPackets <- buf:
+		default:
+		}
 	case c.inPackets <- buf:
 	}
 }

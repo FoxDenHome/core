@@ -14,9 +14,9 @@ func TestSpliceConnHandlesTCP(t *testing.T) {
 	dst, _ := tcpPair(t)
 
 	_ = srcWriter.Close()
-	written, handled, err := spliceConn(dst, src)
-	if !handled || err != nil || written != 0 {
-		t.Errorf("spliceConn = (%d, %v, %v), want (0, true, nil)", written, handled, err)
+	pending, handled, err := spliceConn(dst, src)
+	if !handled || err != nil || len(pending) != 0 {
+		t.Errorf("spliceConn = (%d, %v, %v), want ([], true, nil)", pending, handled, err)
 	}
 }
 

@@ -3,7 +3,6 @@
 package tcp
 
 import (
-	"net"
 	"syscall"
 	"testing"
 
@@ -13,7 +12,7 @@ import (
 func TestListenerDefersAccept(t *testing.T) {
 	l := startListener(t, config.PROTO_HTTPS, clientHeaderTimeout)
 
-	raw, err := l.listener.(*net.TCPListener).SyscallConn()
+	raw, err := l.listener.SyscallConn()
 	if err != nil {
 		t.Fatalf("syscall conn: %v", err)
 	}
