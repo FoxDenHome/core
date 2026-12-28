@@ -51,6 +51,12 @@ let
       "--cdn"
       svcConfig.cdn
     ]
+    ++ lib.optionals (svcConfig.email != null) [
+      "--mail-server"
+      "${config.lib.foxDen.mailerHost}:2525"
+      "--mail-from"
+      "Brickstead <${svcConfig.email}>"
+    ]
     ++ lib.concatMap (server: [
       "--own-server"
       server
@@ -76,6 +82,15 @@ in
       description = ''
         Where browsers get the game's large files instead: it has to have
         /game/ and /sounds/ from here (cdn/foxden-cdn.vcl).
+      '';
+    };
+    email = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      description = ''
+        Where mail to activate accounts and sign in comes from, by way of
+        foxMail: the host's email.allowedFrom has to have it. Without one
+        nobody can make an account.
       '';
     };
     issues = lib.mkOption {
@@ -113,6 +128,18 @@ in
         name = "brickstead-hub";
       }).config
       {
+        # Making an account, and nothing else: games and servers ask for the
+        # rest, and couldn't solve a challenge
+        foxDen.services.brickstead-hub.anubis = {
+          enable = true;
+          # (The default policy lets anything through that isn't like a browser)
+          botPolicy = "CHALLENGE_EVERYONE";
+          routes = [
+            "= /register"
+            "= /api/register"
+          ];
+        };
+
         environment.systemPackages = [ inviteCli ];
 
         users.groups.${reportsGroup} = { };

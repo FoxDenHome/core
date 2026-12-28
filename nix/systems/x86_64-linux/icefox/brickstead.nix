@@ -10,6 +10,7 @@ in
     host = "bricks";
     registration = false;
     cdn = "https://cdn.foxden.network";
+    email = "brickstead@foxden.network";
     issues = "https://git.foxden.network/FoxDen/Brickstead-reports";
     # On bengalfox
     ownServers = [
@@ -29,6 +30,7 @@ in
           "bricks.doridian.net"
         ];
       };
+      email.allowedFrom = [ "brickstead@foxden.network" ];
       webservice.enable = true;
       addresses = [
         "2607:5300:60:7065::1:e/112"
