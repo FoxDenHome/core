@@ -123,7 +123,7 @@ func (s *Server) Serve(l net.Listener) error {
 		go func() {
 			err := s.handleConn(newConn(c, s))
 			if err != nil {
-				s.Logger.Error(err, "handler error: %s")
+				s.Logger.Error(err, "handler error")
 			}
 		}()
 	}
@@ -177,7 +177,8 @@ func (s *Server) handleConn(c *Conn) error {
 
 			c.handle(cmd, arg)
 		} else {
-			if err == io.EOF {
+			if err == io.EOF || errors.Is(err, net.ErrClosed) {
+				// net.ErrClosed: we closed it ourselves, like after QUIT
 				return nil
 			}
 			if err == ErrTooLongLine {

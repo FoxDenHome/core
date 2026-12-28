@@ -2,6 +2,7 @@ package mtasts
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net"
@@ -22,6 +23,8 @@ var (
 	policyCache    *lru.Cache[string, *Policy]
 	policyKeyDone  map[string]<-chan bool
 	policyMainLock sync.Mutex
+
+	lookupTXT = net.LookupTXT // replaced in tests
 )
 
 func initPolicyCache() error {
@@ -106,9 +109,14 @@ func GetPolicy(domain string) (*Policy, error) {
 }
 
 func getPolicy(domain string) (*Policy, error) {
-	policyTxt, err := net.LookupTXT(fmt.Sprintf("_mta-sts.%s", domain))
+	policyTxt, err := lookupTXT(fmt.Sprintf("_mta-sts.%s.", domain)) // absolute, or the resolver also tries its search domains
 	if err != nil {
-		return nil, err
+		// Most domains don't have MTA-STS, so a missing record is no error.
+		// Failed lookups (timeouts, SERVFAIL) still are.
+		var dnsErr *net.DNSError
+		if !errors.As(err, &dnsErr) || !dnsErr.IsNotFound {
+			return nil, err
+		}
 	}
 
 	validMtaSts := ""
@@ -123,7 +131,8 @@ func getPolicy(domain string) (*Policy, error) {
 		validMtaSts = txt
 	}
 	if validMtaSts == "" {
-		return nil, nil
+		// A cached policy stays valid until it expires, even without the record (RFC 8461, 3.1)
+		return getCacheSafe(domain)
 	}
 
 	policyId := ""
