@@ -354,3 +354,15 @@ func TestBadOrders(t *testing.T) {
 		t.Error("followed a symlink")
 	}
 }
+
+func TestNoSecrets(t *testing.T) {
+	dir := t.TempDir()
+	behind, link := filepath.Join(dir, "secrets.d"), filepath.Join(dir, "secrets")
+	if err := errors.Join(os.Mkdir(behind, 0o700), os.Symlink(behind, link)); err != nil {
+		t.Fatal(err)
+	}
+	got := noSecrets([]string{link, behind, filepath.Join(dir, "missing")})
+	if want := []string{"TemporaryFileSystem=" + behind + ":mode=0755,ro"}; !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}

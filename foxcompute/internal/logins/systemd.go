@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
 	"os/exec"
 	"os/user"
 	"path/filepath"
@@ -151,7 +152,7 @@ func (s systemd) start(slot int, o report.Order) error {
 		// Not ProtectKernelTunables and the like, which put mounts over parts of /proc: the
 		// kernel then refuses containers a /proc of their own. Nor NoNewPrivileges, which
 		// breaks newuidmap, and so rootless containers.
-	}, s.gpu(o), s.cfg.Properties, s.untrusted(slot, o)) {
+	}, noSecrets(secretDirs), s.gpu(o), s.cfg.Properties, s.untrusted(slot, o)) {
 		args = append(args, "--property="+p)
 	}
 	args = append(args, "--", s.cfg.SSHD, "-D", "-e", "-f", filepath.Join(s.cfg.RunDir, fmt.Sprint(slot), "sshd_config"))
@@ -180,7 +181,24 @@ const hostSockets = "-/run/dbus -/run/systemd/private -/run/systemd/machine" +
 	" -/run/systemd/io.systemd.Hostname -/run/systemd/io.systemd.Credentials -/run/systemd/io.systemd.AskPassword" +
 	" -/run/systemd/io.systemd.FactoryReset -/run/systemd/io.systemd.ManagedOOM" +
 	" -/run/docker.sock -/run/containerd -/run/podman -/run/libvirt -/run/cups -/run/avahi-daemon -/run/pcscd -/run/udisks2" +
-	" -/run/rpcbind.sock -/run/secrets -/run/secrets.d -/run/credentials"
+	" -/run/rpcbind.sock -/run/credentials"
+
+// secretDirs have the secrets of the host's services (sops-nix).
+var secretDirs = []string{"/run/secrets", "/run/secrets.d"}
+
+// noSecrets has the claim see empty directories there. InaccessiblePaths would do, but
+// our nix.conf ends in an !include of a secret. That may be missing, but if Nix isn't
+// allowed to look, it ignores all of nix.conf without a word: no flakes, and no caches.
+func noSecrets(dirs []string) []string {
+	var out []string
+	for _, dir := range dirs {
+		// Not links, which lead into the other one. systemd would make what doesn't exist.
+		if info, err := os.Lstat(dir); err == nil && info.IsDir() {
+			out = append(out, "TemporaryFileSystem="+dir+":mode=0755,ro")
+		}
+	}
+	return out
+}
 
 // greeted says whether an SSH server answers. A connection isn't enough, as the proxy of
 // untrusted claims takes any.

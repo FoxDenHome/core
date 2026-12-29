@@ -94,7 +94,7 @@ func (s systemd) network(slot int) error {
 		"--property=DynamicUser=yes", "--property=AmbientCapabilities=CAP_SYS_ADMIN CAP_NET_ADMIN",
 		"--property=CapabilityBoundingSet=CAP_SYS_ADMIN CAP_NET_ADMIN",
 		"--property=ProtectHome=yes", "--property=ProtectProc=invisible",
-		"--property=InaccessiblePaths="+hostSockets,
+		"--property=InaccessiblePaths="+hostSockets+" -"+strings.Join(secretDirs, " -"),
 		"--", s.cfg.Pasta, "--quiet", "--ipv4-only", "--config-net",
 		"--address", "10.0.2.15", "--netmask", "24", "--gateway", "10.0.2.2",
 		"--no-map-gw", "--tcp-ports", "none", "--udp-ports", "none", "--tcp-ns", "none", "--udp-ns", "none",

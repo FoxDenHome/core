@@ -76,6 +76,8 @@ pkgs.testers.runNixOSTest {
         ];
         virtualisation.podman.enable = true;
         nix.settings.experimental-features = [ "nix-command" ];
+        # As in modules/nixos/sops.nix
+        nix.extraOptions = "!include /run/secrets/nix-config";
         networking.interfaces.eth1.ipv4.addresses = [
           {
             address = "203.0.113.1";
@@ -95,6 +97,11 @@ pkgs.testers.runNixOSTest {
         systemd.tmpfiles.rules = [
           "d /nix/persist 0755 root root -"
           "d /mnt/data 0755 root root -"
+          "d /run/secrets.d 0751 root keys -"
+          "d /run/secrets.d/1 0751 root keys -"
+          "f /run/secrets.d/1/nix-config 0400 root root -"
+          "f /run/secrets.d/1/open 0444 root root - secret"
+          "L /run/secrets - - - - /run/secrets.d/1"
           "f /usr/share/glvnd/egl_vendor.d/10_nvidia.json 0644 root root - {}"
           "f /usr/share/glvnd/egl_vendor.d/50_mesa.json 0644 root root - {}"
         ];
@@ -216,6 +223,13 @@ pkgs.testers.runNixOSTest {
         m.fail(sh(two, "${pkgs.python3}/bin/python3 -c 'import socket; socket.socket(socket.AF_UNIX).connect(\"/run/systemd/io.systemd.Manager\")'"))
         # but what it needs works
         m.succeed(sh(two, "getent passwd foxcompute-2 && ps aux && unshare -Urmpf --mount-proc true && unshare -Urn ip link set lo up"))
+
+    with subtest("the host's secrets are gone, and its nix.conf works without them"):
+        assert "nix-command" in m.succeed(sh(two, "nix config show experimental-features"))
+        m.succeed("runuser -u nobody -- cat /run/secrets/open")
+        m.fail(sh(two, "cat /run/secrets/open"))
+        m.fail(sh(two, "touch /run/secrets.d/x"))
+        assert m.succeed(sh(two, "ls -A /run/secrets.d")).strip() == ""
 
     with subtest("GPUs only for claims that ask for them"):
         m.succeed("test -c /dev/dri/renderD128", "stat -c %a /dev/dri/renderD128 | grep 666")
