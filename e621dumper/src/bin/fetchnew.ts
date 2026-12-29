@@ -223,7 +223,7 @@ async function getPage(beforeId?: number): Promise<PostPage> {
 
   await loadTagTypes(posts.flatMap((post) => [...(post.tags ?? []), ...(post.locked_tags ?? [])]));
 
-  const items = posts.map((v: APIPost) => normalizer(v));
+  const items = posts.map((v) => normalizer(v));
   if (items.length < 1 || !items[0]) {
     throw new Error('No items in page');
   }

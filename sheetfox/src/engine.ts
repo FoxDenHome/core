@@ -16,7 +16,7 @@
  *   patternmax(id, series), patternavg(id, series)  peak / power-averaged gain of a cut
  *   dbm2w(dBm), w2dbm(W), db2lin(dB), lin2db(x), clamp(x, lo, hi), between(x, lo, hi)
  */
-import { all, create, type EvalFunction, type MathJsInstance, type MathNode } from 'mathjs';
+import { all, create, type EvalFunction, type MathJsInstance } from 'mathjs';
 import type { Cell, Curve, Pattern, SheetBody, Table } from './schema';
 
 export type Scope = Record<string, unknown>;
@@ -222,7 +222,7 @@ export class SheetEngine {
   }
 
   public symbolsOf(expr: string): string[] {
-    const node: MathNode = this.math.parse(expr);
+    const node = this.math.parse(expr);
     const out = new Set<string>();
     node.traverse((n, _path, parent) => {
       if (!this.math.isSymbolNode(n)) {
@@ -346,8 +346,8 @@ export class SheetEngine {
         Object.defineProperty(row, c.id, {
           enumerable: true,
           get: () => {
-            const v = c.kind === 'computed' ? this.rowCell(t, ri, i) : r[i];
-            const n = cellNum(v ?? null);
+            const v = c.kind === 'computed' ? this.rowCell(t, ri, i) : (r[i] ?? null);
+            const n = cellNum(v);
             return Number.isFinite(n) ? n : v;
           },
         });

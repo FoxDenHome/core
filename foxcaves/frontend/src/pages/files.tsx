@@ -134,7 +134,7 @@ export const FilesPage: React.FC = () => {
             void (async () => {
                 try {
                     await Promise.all(
-                        acceptedFiles.map(async (file: File) => {
+                        acceptedFiles.map(async (file) => {
                             const fileObject = await uploadFile(file, apiAccessor);
                             modelsCopy.set(fileObject.id, fileObject);
                         }),

@@ -275,6 +275,8 @@ export default defineConfig({
         ],
 
         '@typescript-eslint/use-unknown-in-catch-callback-variable': 'off',
+        // Contradicts import-x/no-unused-modules, which rejects exports nothing imports
+        '@typescript-eslint/require-types-exports': 'off',
         'unicorn/prevent-abbreviations': 'off',
         'unicorn/no-await-expression-member': 'off',
         'unicorn/filename-case': 'off',

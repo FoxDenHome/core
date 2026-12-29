@@ -165,7 +165,10 @@ http {{
             .expect("nginx starts");
         let deadline = Instant::now() + Duration::from_secs(20);
         loop {
-            if TcpStream::connect(("127.0.0.1", port)).is_ok() {
+            // nginx writes it once it listens. Connecting instead could reach free_port's socket,
+            // which a process another test is just starting holds until it execs.
+            let pid = fs::read_to_string(self.path().join("nginx.pid")).unwrap_or_default();
+            if pid.trim() == child.id().to_string() {
                 break;
             }
             if let Ok(Some(status)) = child.try_wait() {
