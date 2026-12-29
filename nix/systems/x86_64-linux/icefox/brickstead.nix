@@ -18,6 +18,12 @@ in
       "bricks1.doridian.net:4433"
       "redzone.doridian.net:4434"
     ];
+    officialServers = [
+      # bricks1
+      "948d9fb19dfa4584d4653583846424be99a3198661411db83b82e2507059ca75"
+      # redzone
+      "5391187a04c30742d0204689d5ed38ea24057e24e6c3564800164b21b7609232"
+    ];
     tls = {
       enable = true;
       hsts = "preload";

@@ -61,6 +61,10 @@ let
       "--own-server"
       server
     ]) svcConfig.ownServers
+    ++ lib.concatMap (key: [
+      "--official"
+      key
+    ]) svcConfig.officialServers
   );
 
   # (Not for `brickstead-invite`, which has no need of the token.) %d is where
@@ -109,6 +113,15 @@ in
       description = ''
         Game servers (host:port) to list even though their names lead to
         private addresses from here. Others with such are refused.
+      '';
+    };
+    officialServers = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      description = ''
+        Keys of the game servers that get a checkmark in the list. They print
+        theirs when they start ("server key"); it's public, and stays the same
+        for as long as the world folder has its server-key.
       '';
     };
   }
