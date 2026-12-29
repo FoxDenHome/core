@@ -36,15 +36,15 @@ let
     pythonImportsCheck = [ "libdyson_rest" ];
   };
 
-  # tesla_custom pins teslajsonpy==3.15.0, nixpkgs has 3.14.1. Not bumped by
+  # tesla_custom pins teslajsonpy==3.15.3, nixpkgs has 3.14.1. Not bumped by
   # Renovate: it has to be exactly what tesla_custom's manifest.json pins, so
   # it moves by hand when a tesla_custom bump fails to build.
   teslajsonpy = py.teslajsonpy.overridePythonAttrs (old: rec {
-    version = "3.15.0";
+    version = "3.15.3";
     src = py.fetchPypi {
       pname = "teslajsonpy";
       inherit version;
-      hash = "sha256-/p6J9Se2QjsG31TJHPy+XqsfYfaG+baU97BGcapBrtI=";
+      hash = "sha256-tijcQfJZ2zaJdq3tyaj75lH/rNMBhpT9qjMjjskjO+8=";
     };
     doCheck = false;
   });
@@ -52,13 +52,18 @@ let
   # localthings 0.41.0 (what the live entries were made with) wants >=0.1.25
   smartthings-local = py.smartthings-local.overridePythonAttrs (old: rec {
     # renovate: datasource=github-tags depName=QuiteYellow/SmartThings-Local versioning=pep440
-    version = "0.1.30";
+    version = "0.1.31";
     src = fetchFromGitHub {
       owner = "QuiteYellow";
       repo = "SmartThings-Local";
       tag = "v${version}";
       hash = hashOf "quiteyellow-smartthings-local";
     };
+    # The scripts its tests write and run start with it, and the sandbox has no /usr/bin/env
+    postPatch = (old.postPatch or "") + ''
+      substituteInPlace tests/test_push_env.py \
+        --replace-fail '/usr/bin/env bash' '${pkgs.runtimeShell}'
+    '';
     env = (old.env or { }) // {
       SETUPTOOLS_SCM_PRETEND_VERSION = version;
     };
@@ -103,7 +108,7 @@ let
       owner = "alandtse";
       domain = "tesla_custom";
       # renovate: datasource=github-tags depName=alandtse/tesla versioning=pep440
-      version = "3.30.0";
+      version = "3.31.0";
       src = fetchFromGitHub {
         inherit owner;
         repo = "tesla";
