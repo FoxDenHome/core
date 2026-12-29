@@ -62,9 +62,9 @@
           "10.2.10.7/16"
         ];
       });
-      wizzy-desktop = mkIntf {
+      wizzy-pc = mkIntf {
         dns = {
-          fqdns = [ "wizzy-desktop.foxden.network" ];
+          fqdns = [ "wizzy-pc.foxden.network" ];
         };
         mac = "08:C0:EB:BF:37:0E";
         addresses = [

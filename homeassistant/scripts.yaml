@@ -97,7 +97,7 @@ wizzy_pc_power_on:
   mode: single
   max_exceeded: silent
   variables: &wizzy_pc
-    host: wizzy-desktop.foxden.network
+    host: wizzy-pc.foxden.network
     outlet: switch.third_reality_inc_3rsp02028bz_switch_2
     power: sensor.third_reality_inc_3rsp02028bz_power_2
     ping: binary_sensor.wizzy_pc_ping

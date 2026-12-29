@@ -148,7 +148,7 @@ command_line:
       name: "Wizzy PC Ping"
       unique_id: wizzy_pc_ping
       device_class: connectivity
-      command: "ping -c 1 -W 1 wizzy-desktop.foxden.network >/dev/null 2>&1 && echo on || echo off"
+      command: "ping -c 1 -W 1 wizzy-pc.foxden.network >/dev/null 2>&1 && echo on || echo off"
       payload_on: "on"
       payload_off: "off"
       scan_interval: 10

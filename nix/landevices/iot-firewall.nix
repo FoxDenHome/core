@@ -58,7 +58,7 @@ in
     ++ (lib.flatten (
       map (pc: fromHomeAssistant { host = pc; } "tcp" 6666 "homeassistant-shutdownd-${pc}") [
         "fennec"
-        "wizzy-desktop"
+        "wizzy-pc"
       ]
     ))
     ++ [
