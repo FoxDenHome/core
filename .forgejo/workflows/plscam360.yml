@@ -110,9 +110,10 @@ jobs:
             /root/go/pkg/mod
           key: go-plscam360-v1-${{ steps.nixpkgs.outputs.rev }}-${{ hashFiles('plscam360/go.sum') }}
           restore-keys: go-plscam360-v1-${{ steps.nixpkgs.outputs.rev }}-
+      # Only compiles the tests: a failing one must not keep the cache from being saved
       - name: Build the dependencies
         if: steps.cache.outputs.cache-hit != 'true'
-        run: nix develop ../nix#plscam360 --command sh -c 'golangci-lint run ./... && go build ./... && go test ./...'
+        run: nix develop ../nix#plscam360 --command sh -c 'golangci-lint run ./... && go build ./... && go test -run "^$" ./...'
       - uses: https://data.forgejo.org/actions/cache/save@v6
         if: steps.cache.outputs.cache-hit != 'true'
         with:
