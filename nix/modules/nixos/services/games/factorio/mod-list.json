@@ -96,9 +96,9 @@
         {
             "name": "even-pickier-dollies",
             "enabled": true,
-            "sha1": "3fd27356736036d07710e0c1bc4d64cb0aadac28",
-            "url": "https://mods.factorio.com/download/even-pickier-dollies/6adbf54468c94a04fa6fbe77",
-            "version": "3.2.0"
+            "sha1": "98c7176cf62f62b89878b9b094e81860bf6f6366",
+            "url": "https://mods.factorio.com/download/even-pickier-dollies/6b3086afeab92feb151bea26",
+            "version": "3.2.1"
         },
         {
             "name": "flib",
