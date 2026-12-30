@@ -141,6 +141,7 @@ in
       enable = true;
       enable32Bit = true;
     };
+    logitech.wireless = true;
     sane.enable = true;
   };
 
@@ -208,8 +209,6 @@ in
       extraCompatPackages = [ pkgs.proton-ge-bin ];
     };
     gamescope.enable = true;
-    # Also enables hardware.logitech.wireless
-    solaar.enable = true;
     wireshark = {
       enable = true;
       package = pkgs.wireshark;
