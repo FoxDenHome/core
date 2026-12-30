@@ -100,10 +100,13 @@ console itself, as the routers did with containers. Nothing is installed on UniF
   `/data/foxden/restore.sh` (`nix/files/udm-restore.sh`) at every boot. It
   recreates the apps' users and root's SSH keys and reinstalls, enables and
   starts the units from `/data/foxden/units`, so the apps and SSH come back
-  without a run of `unifi.py`. On UniFi OS 6.0.19 an update only deletes a
+  without a run of `unifi.py`. The update to UniFi OS 6.1.13 (2026-12-30)
+  went that way: every app came back by itself, and `unifi.py plan` had
+  nothing to change afterwards. On 6.0.19 and 6.1.13 an update only deletes a
   fixed list of paths from the root overlay (`overlay_upgrade_cleanup` in
   `/usr/share/initramfs-tools/scripts/ubnt`: `/usr`, `/lib`, some of `/etc`
-  and most of `/var`), which leaves `/etc/systemd/system` and `/root` alone,
+  and most of `/var`), which leaves our units in
+  `/etc/systemd/system` and `/root` alone,
   so the restore unit is what survives. The unifios-utilities on-boot
   package doesn't: it lives in `/lib` and `/usr`, and `ubnt-dpkg-restore`
   only reinstalls Ubiquiti's own packages. If a later firmware wipes
