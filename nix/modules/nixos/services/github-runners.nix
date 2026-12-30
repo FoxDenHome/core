@@ -379,6 +379,27 @@ in
       };
     };
 
+    # Deploys don't stop running jobs. Ephemeral instances start with their new unit after every
+    # job by themselves, but podman has to be restarted for its own changes, with all of them.
+    foxDen.deferredRestarts = lib.mapAttrs' (
+      name: cfg:
+      lib.nameValuePair (userName name) {
+        units = [ "podman-${userName name}" ] ++ map (inst: inst.unit) (instances name cfg);
+        restart = "podman-${userName name}";
+        # The containers always run, waiting for a job. Each job has a Runner.Worker.
+        busy = ''
+          local pid
+          for pid in $(find /sys/fs/cgroup/system.slice/podman-${userName name}.service \
+            -name cgroup.procs -exec cat {} + 2>/dev/null); do
+            if [ "$(cat "/proc/$pid/comm" 2>/dev/null)" = Runner.Worker ]; then
+              return 0
+            fi
+          done
+          return 1
+        '';
+      }
+    ) enabledRunners;
+
     systemd.timers = lib.mapAttrs' (
       name: _:
       lib.nameValuePair "podman-${userName name}-prune" {

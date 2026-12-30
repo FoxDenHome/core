@@ -239,6 +239,21 @@ in
         # The image only links to these
         system.extraDependencies = nixImage.contents;
 
+        # Deploys don't stop running jobs
+        foxDen.deferredRestarts.forgejo-runner = {
+          units = [
+            "forgejo-runner-nix"
+            "podman-forgejo-runner"
+          ];
+          restart = "forgejo-runner-nix";
+          # Every job runs in a container
+          busy = ''
+            [ -n "$(${pkgs.podman}/bin/podman --url unix:///var/lib/forgejo-runner/podman.sock ps --quiet)" ]
+          '';
+          # It finishes jobs it just took, which have no container yet (shutdown_timeout)
+          drain = true;
+        };
+
         systemd.services.forgejo-runner-nix = {
           confinement.packages = packages;
           path = packages;
@@ -249,8 +264,9 @@ in
           ];
           requires = [
             "podman-forgejo-runner.service"
-            "forgejo-runner-nix-daemon.socket"
           ];
+          # Not required, so restarting the socket doesn't stop the runner
+          wants = [ "forgejo-runner-nix-daemon.socket" ];
 
           serviceConfig = {
             ExecStart = "${pkgs.forgejo-runner}/bin/forgejo-runner daemon --config /config.yml";
@@ -286,6 +302,8 @@ in
         systemd.services.podman-forgejo-runner-prune = lib.mkMerge [
           podmanServiceBase
           {
+            # Until its restart, the runner uses the old image, which this would delete
+            unitConfig.ConditionPathExists = "!${config.foxDen.deferredRestarts.forgejo-runner.pendingFile}";
             serviceConfig = {
               Type = "oneshot";
               ExecStart = "${pkgs.podman}/bin/podman system prune --all --force --volumes --filter until=${toString (7 * 24)}h";
@@ -363,6 +381,8 @@ in
         };
         systemd.services.forgejo-runner-nix-daemon = {
           description = "Nix daemon for Forgejo jobs";
+          # Otherwise a deploy stops its socket, too, instead of just restarting it
+          stopIfChanged = false;
           requires = [
             "forgejo-runner-nix-daemon.socket"
             containerHost.unit
