@@ -8,6 +8,7 @@ concurrency:
 on:
   pull_request:
     paths:
+      - '.forgejo/actions/go-cache/**'
       - '.forgejo/workflows/superfan.yml'
       - 'superfan/**'
       - '!superfan/README.md'
@@ -18,6 +19,9 @@ jobs:
     steps:
       - name: Check out the repo
         uses: https://data.forgejo.org/actions/checkout@v7
+      - uses: ./.forgejo/actions/go-cache
+        with:
+          project: superfan
       - name: golangci-lint
         working-directory: superfan
         run: golangci-lint run

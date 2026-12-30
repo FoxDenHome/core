@@ -1,0 +1,43 @@
+# Restores the Go build, module and golangci-lint caches of a Go project. PRs can't write
+# caches that others can read, so .forgejo/workflows/go-cache.yml fills them on main.
+name: Go cache
+description: Restores a Go project's caches
+inputs:
+  project:
+    description: The project's directory
+    required: true
+  lookup-only:
+    description: Only look whether there is a cache for exactly these dependencies and tools
+    default: "false"
+outputs:
+  key:
+    description: The key to save the cache with
+    value: ${{ steps.key.outputs.key }}
+  cache-hit:
+    description: Whether there is a cache for exactly these dependencies and tools
+    value: ${{ steps.restore.outputs.cache-hit }}
+runs:
+  using: composite
+  steps:
+    # Caches only work with the tools that wrote them. They come from the job image, so they
+    # change when a runner gets a new one, not with flake.lock
+    - id: key
+      shell: bash
+      env:
+        PROJECT: ${{ inputs.project }}
+      run: |
+        tools="$(readlink -f "$(command -v go)" "$(command -v golangci-lint)" | sha256sum | cut -c1-16)"
+        # Without dependencies there is no go.sum
+        deps="$(for f in "$PROJECT"/go.{mod,sum}; do if [ -f "$f" ]; then cat "$f"; fi; done | sha256sum | cut -c1-16)"
+        echo "prefix=go-$PROJECT-v1-$tools-" >> "$GITHUB_OUTPUT"
+        echo "key=go-$PROJECT-v1-$tools-$deps" >> "$GITHUB_OUTPUT"
+    - id: restore
+      uses: https://data.forgejo.org/actions/cache/restore@v6
+      with:
+        path: |
+          /root/.cache/go-build
+          /root/.cache/golangci-lint
+          /root/go/pkg/mod
+        key: ${{ steps.key.outputs.key }}
+        restore-keys: ${{ steps.key.outputs.prefix }}
+        lookup-only: ${{ inputs.lookup-only }}

@@ -8,6 +8,7 @@ concurrency:
 on:
   pull_request:
     paths:
+      - '.forgejo/actions/go-cache/**'
       - '.forgejo/workflows/oauth-jit-radius.yml'
       - 'oauth-jit-radius/**'
       - '!oauth-jit-radius/README.md'
@@ -20,6 +21,9 @@ jobs:
     steps:
       - name: Check out the repo
         uses: https://data.forgejo.org/actions/checkout@v7
+      - uses: ./.forgejo/actions/go-cache
+        with:
+          project: oauth-jit-radius
       - name: golangci-lint
         working-directory: oauth-jit-radius
         run: golangci-lint run

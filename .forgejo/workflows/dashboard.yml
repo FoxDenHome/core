@@ -10,6 +10,7 @@ concurrency:
 on:
   pull_request:
     paths:
+      - '.forgejo/actions/go-cache/**'
       - '.forgejo/workflows/dashboard.yml'
       - 'dashboard/**'
       - '!dashboard/README.md'
@@ -22,6 +23,9 @@ jobs:
     steps:
       - name: Check out the repo
         uses: https://data.forgejo.org/actions/checkout@v7
+      - uses: ./.forgejo/actions/go-cache
+        with:
+          project: dashboard
       - name: Test
         working-directory: dashboard
         # The UI (web/) is type-checked and bundled with the nix flake's tsc and esbuild, as the nix build does
