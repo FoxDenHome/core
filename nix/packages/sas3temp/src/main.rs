@@ -246,7 +246,11 @@ impl fmt::Display for Temperature {
 }
 
 fn pci_address(pci: &PciInfo) -> String {
-    let (device, function, bus) = (pci.word & 0x1f, (pci.word >> 5) & 0x7, (pci.word >> 8) & 0xff_ffff);
+    let (device, function, bus) = (
+        pci.word & 0x1f,
+        (pci.word >> 5) & 0x7,
+        (pci.word >> 8) & 0xff_ffff,
+    );
     format!("{:04x}:{bus:02x}:{device:02x}.{function}", pci.segment_id)
 }
 
@@ -293,15 +297,18 @@ fn samples_for(index: u32, info: &IocInfo, page: &[u8]) -> Vec<Sample> {
         ("adapter_type", adapter_type(info.adapter_type).to_owned()),
         ("firmware", firmware_version(info.firmware_version)),
     ];
-    [("ioc", OFF_IOC_TEMPERATURE), ("board", OFF_BOARD_TEMPERATURE)]
-        .into_iter()
-        .filter_map(|(sensor, offset)| {
-            let celsius = Temperature::from_page(page, offset).celsius()?;
-            let mut labels = identity.to_vec();
-            labels.push(("sensor", sensor.to_owned()));
-            Some(Sample { labels, celsius })
-        })
-        .collect()
+    [
+        ("ioc", OFF_IOC_TEMPERATURE),
+        ("board", OFF_BOARD_TEMPERATURE),
+    ]
+    .into_iter()
+    .filter_map(|(sensor, offset)| {
+        let celsius = Temperature::from_page(page, offset).celsius()?;
+        let mut labels = identity.to_vec();
+        labels.push(("sensor", sensor.to_owned()));
+        Some(Sample { labels, celsius })
+    })
+    .collect()
 }
 
 /// Label values only ever need `\`, `"` and newlines escaped.
@@ -349,7 +356,10 @@ fn adapter_type(kind: u32) -> &'static str {
 
 fn iocinfo(fd: RawFd, ioc_number: u32) -> io::Result<IocInfo> {
     let mut info = IocInfo {
-        hdr: IoctlHeader { ioc_number, ..IoctlHeader::default() },
+        hdr: IoctlHeader {
+            ioc_number,
+            ..IoctlHeader::default()
+        },
         ..IocInfo::default()
     };
     // SAFETY: `MPT_IOCINFO`'s encoded size matches `IocInfo`, which is a `repr(C)` mirror
@@ -370,10 +380,17 @@ fn config_request(
 ) -> io::Result<ConfigReply> {
     let mut reply = ConfigReply::default();
     let mut command = MptCommand {
-        hdr: IoctlHeader { ioc_number, ..IoctlHeader::default() },
+        hdr: IoctlHeader {
+            ioc_number,
+            ..IoctlHeader::default()
+        },
         timeout: 10,
         reply_frame_buf_ptr: std::ptr::addr_of_mut!(reply) as usize,
-        data_in_buf_ptr: if page.is_empty() { 0 } else { page.as_mut_ptr() as usize },
+        data_in_buf_ptr: if page.is_empty() {
+            0
+        } else {
+            page.as_mut_ptr() as usize
+        },
         data_out_buf_ptr: 0,
         sense_data_ptr: 0,
         max_reply_bytes: size_of::<ConfigReply>() as u32,
@@ -387,7 +404,13 @@ fn config_request(
     // SAFETY: `command` is at least `KARG_SIZE` bytes and its layout mirrors
     // `struct mpt3_ioctl_command`; the buffers we hand over stay alive for the call and
     // are exactly as large as the sizes we declare.
-    let rc = unsafe { ioctl(fd, c_ulong::from(MPT_COMMAND), &mut command as *mut MptCommand) };
+    let rc = unsafe {
+        ioctl(
+            fd,
+            c_ulong::from(MPT_COMMAND),
+            &mut command as *mut MptCommand,
+        )
+    };
     if rc < 0 {
         return Err(io::Error::last_os_error());
     }
@@ -430,11 +453,17 @@ fn read_io_unit_page7(fd: RawFd, ioc_number: u32) -> io::Result<Vec<u8>> {
         )));
     }
     if header.page_length == 0 {
-        return Err(io::Error::other("IO Unit Page 7 is not supported by this controller"));
+        return Err(io::Error::other(
+            "IO Unit Page 7 is not supported by this controller",
+        ));
     }
 
     let mut page = vec![0u8; usize::from(header.page_length) * 4];
-    let read = ConfigRequest { action: CONFIG_ACTION_READ_CURRENT, header, ..probe };
+    let read = ConfigRequest {
+        action: CONFIG_ACTION_READ_CURRENT,
+        header,
+        ..probe
+    };
     config_request(fd, ioc_number, read, &mut page)?;
     Ok(page)
 }
@@ -448,10 +477,16 @@ struct Args {
 
 impl Args {
     fn parse(args: impl Iterator<Item = String>) -> Result<Self, Box<dyn Error>> {
-        let mut parsed = Args { controller: None, device: None };
+        let mut parsed = Args {
+            controller: None,
+            device: None,
+        };
         let mut args = args;
         while let Some(arg) = args.next() {
-            let mut value = || args.next().ok_or_else(|| format!("{arg} needs an argument"));
+            let mut value = || {
+                args.next()
+                    .ok_or_else(|| format!("{arg} needs an argument"))
+            };
             match arg.as_str() {
                 "-c" | "--controller" => {
                     parsed.controller = Some(value()?.trim_start_matches("/c").parse()?);
@@ -494,7 +529,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     let (path, device) = open_control_device(args.device.as_deref())?;
     let fd = device.as_raw_fd();
 
-    let wanted: Vec<u32> = args.controller.map_or_else(|| (0..MAX_IOC_SCAN).collect(), |c| vec![c]);
+    let wanted: Vec<u32> = args
+        .controller
+        .map_or_else(|| (0..MAX_IOC_SCAN).collect(), |c| vec![c]);
     let controllers: Vec<(u32, IocInfo)> = wanted
         .into_iter()
         .filter_map(|n| iocinfo(fd, n).ok().map(|info| (n, info)))
@@ -534,8 +571,14 @@ mod tests {
     #[test]
     fn decodes_celsius_and_absent_board_sensor() {
         let page = page7((47, UNIT_CELSIUS), (0, 0));
-        assert_eq!(Temperature::from_page(&page, OFF_IOC_TEMPERATURE), Temperature::Celsius(47));
-        assert_eq!(Temperature::from_page(&page, OFF_BOARD_TEMPERATURE), Temperature::NotPresent);
+        assert_eq!(
+            Temperature::from_page(&page, OFF_IOC_TEMPERATURE),
+            Temperature::Celsius(47)
+        );
+        assert_eq!(
+            Temperature::from_page(&page, OFF_BOARD_TEMPERATURE),
+            Temperature::NotPresent
+        );
     }
 
     #[test]
@@ -581,7 +624,10 @@ mod tests {
         IocInfo {
             adapter_type: 0x06,
             firmware_version: 0x1000_0c00,
-            pci_information: PciInfo { word: 0x03 << 8, segment_id: 0 },
+            pci_information: PciInfo {
+                word: 0x03 << 8,
+                segment_id: 0,
+            },
             ..IocInfo::default()
         }
     }
@@ -626,7 +672,10 @@ mod tests {
 
     #[test]
     fn formats_identifiers_like_lspci_and_the_driver() {
-        let pci = PciInfo { word: (0x03 << 8) | (0 << 5) | 0x00, segment_id: 0 };
+        let pci = PciInfo {
+            word: 0x03 << 8,
+            segment_id: 0,
+        };
         assert_eq!(pci_address(&pci), "0000:03:00.0");
         assert_eq!(firmware_version(0x1000_0c00), "16.00.12.00");
     }

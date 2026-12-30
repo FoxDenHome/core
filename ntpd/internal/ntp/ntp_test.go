@@ -123,7 +123,7 @@ func TestServeAndQuery(t *testing.T) {
 	}
 	var st atomic.Pointer[Status]
 	st.Store(&Status{Synced: true, Stratum: 3, RefTime: time.Now(), RootDisp: time.Millisecond})
-	go Serve(ctx, conn, func(time.Time) Status { return *st.Load() })
+	go func() { _ = Serve(ctx, conn, func(time.Time) Status { return *st.Load() }) }()
 
 	s, err := Query(ctx, conn.LocalAddr().String(), time.Second)
 	if err != nil {

@@ -23,3 +23,6 @@ jobs:
         working-directory: ntpd
         run: |
           make test
+      - name: golangci-lint
+        working-directory: ntpd
+        run: golangci-lint run

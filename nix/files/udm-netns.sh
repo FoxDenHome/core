@@ -33,6 +33,7 @@ up() {
 	ip netns exec "${app}" sysctl -qw net.ipv6.conf.eth0.autoconf=0
 	ip -n "${app}" link set lo up
 	ip -n "${app}" link set eth0 up
+	# shellcheck disable=SC2153 # from net.env
 	ip -n "${app}" addr add "${IPV4}" dev eth0
 	ip -n "${app}" route add default via "${GATEWAY4}"
 	if [ -n "${IPV6:-}" ]; then

@@ -90,7 +90,7 @@ func (t *Tunnel) setAddresses(cfg Config) error {
 	for _, p := range cfg.Addresses {
 		want[p] = true
 		a := &netlink.Addr{IPNet: ptr(prefixToIPNet(p))}
-		a.IPNet.IP = p.Addr().AsSlice() // keep host bits
+		a.IP = p.Addr().AsSlice() // keep host bits
 		if p.Addr().Is6() {
 			a.Flags = unix.IFA_F_NODAD
 		}

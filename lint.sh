@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
-# Lints and type-checks all of our own Python and TypeScript, as CI does
+# Lints and type-checks all of our own Python, TypeScript and shell scripts, and the small
+# Go and Rust packages that have no workflow of their own, as CI does
 # (.forgejo/workflows/lint.yml). Needs uv and nix. Run it from anywhere.
 #
 #   ./lint.sh            everything
 #   ./lint.sh python     ruff + mypy --strict
 #   ./lint.sh typescript oxlint, the tsconfig flags, no committed JavaScript
+#   ./lint.sh shell      shellcheck
+#   ./lint.sh packages   gofmt on all Go; golangci-lint, rustfmt and clippy on nix/packages
 set -euo pipefail
 cd "$(dirname "$0")"
 root=$PWD
@@ -57,6 +60,7 @@ lint_python() {
 
 # Our own code is TypeScript; tsc and esbuild make the JavaScript at build time.
 # Vendored upstream code is exempt.
+# shellcheck disable=SC2329 # through run
 no_javascript() {
 	local js
 	js=$(git ls-files '*.js' '*.mjs' '*.cjs' '*.jsx' | grep -vE '^tinyden/\.deps/' || true)
@@ -73,15 +77,59 @@ lint_typescript() {
 	run "no JavaScript" no_javascript
 }
 
+# Every tracked shell script, by extension or shebang. foxindex/auto is ngx-rust's.
+lint_shell() {
+	local scripts
+	mapfile -t scripts < <(
+		{
+			git ls-files '*.sh'
+			git grep -lIE --max-count=1 '^#!.*[/ ](ba)?sh( |$)' -- ':!*.nix' ':!*.md' ':!*.yml' ':!*.py' |
+				while read -r f; do
+					if head -n1 "$f" | grep -qE '^#!.*[/ ](ba)?sh( |$)'; then echo "$f"; fi
+				done
+		} | grep -v '^foxindex/auto/' | sort -u
+	)
+	run "shellcheck (${#scripts[@]} scripts)" nix run --inputs-from ./nix 'nixpkgs#shellcheck' -- "${scripts[@]}"
+}
+
+# shellcheck disable=SC2329 # through run
+gofmt_all() {
+	local files
+	files=$(git ls-files '*.go' | xargs nix shell --inputs-from ./nix 'nixpkgs#go' -c gofmt -l) || return 1
+	if [ -n "$files" ]; then
+		echo "Not formatted with gofmt:"
+		echo "$files"
+		return 1
+	fi
+}
+
+# gofmt covers all Go: golangci-lint doesn't check it by default
+lint_packages() {
+	run "gofmt" gofmt_all
+	run "golangci-lint krb5-sync" nix shell --inputs-from ./nix 'nixpkgs#go' 'nixpkgs#golangci-lint' -c \
+		sh -c 'cd nix/packages/krb5-sync && golangci-lint run ./...'
+	local p
+	for p in nginx-acme-cache-key sas3temp; do
+		run "rustfmt and clippy $p" nix shell --inputs-from ./nix \
+			'nixpkgs#cargo' 'nixpkgs#rustc' 'nixpkgs#clippy' 'nixpkgs#rustfmt' 'nixpkgs#gcc' -c \
+			env CARGO_TARGET_DIR="${TMPDIR:-/tmp}/foxden-lint-$p" sh -c "cd nix/packages/$p &&
+				cargo fmt --all --check && cargo clippy --locked --all-targets -- -D warnings"
+	done
+}
+
 case "${1:-all}" in
 python) lint_python ;;
 typescript) lint_typescript ;;
+shell) lint_shell ;;
+packages) lint_packages ;;
 all)
 	lint_python
 	lint_typescript
+	lint_shell
+	lint_packages
 	;;
 *)
-	echo "usage: $0 [python|typescript|all]" >&2
+	echo "usage: $0 [python|typescript|shell|packages|all]" >&2
 	exit 2
 	;;
 esac

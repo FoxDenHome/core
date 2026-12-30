@@ -55,12 +55,17 @@ fn validate_dns_identifier(name: &str) -> Result<bool, String> {
 
     for (i, ch) in name.bytes().enumerate() {
         state = match ch {
-            0x00..=0x20 | 0x7f.. => return Err(format!("invalid character {ch:x} at position {i}")),
+            0x00..=0x20 | 0x7f.. => {
+                return Err(format!("invalid character {ch:x} at position {i}"))
+            }
 
             b'*' if state == State::Start => State::Wildcard,
             b'.' if state != State::Dot => State::Dot,
             _ if state == State::Wildcard => {
-                return Err(format!("unexpected character '{}' at position {i}", ch as char))
+                return Err(format!(
+                    "unexpected character '{}' at position {i}",
+                    ch as char
+                ))
             }
 
             b'A'..=b'Z' => {
@@ -71,7 +76,12 @@ fn validate_dns_identifier(name: &str) -> Result<bool, String> {
             b'%' => State::Label,
             b'!' | b'$' | b'&' | b'\'' | b'(' | b')' | b'+' | b',' | b';' | b'=' => State::Label,
 
-            _ => return Err(format!("unexpected character '{}' at position {i}", ch as char)),
+            _ => {
+                return Err(format!(
+                    "unexpected character '{}' at position {i}",
+                    ch as char
+                ))
+            }
         };
     }
 
@@ -139,7 +149,9 @@ fn parse_key(spec: &str) -> Result<PrivateKey, String> {
             );
             Ok(PrivateKey::File(path.as_bytes().to_vec()))
         }
-        _ => Err(format!("unknown key kind: {kind} (expected ecdsa[:bits], rsa[:bits] or file:path)")),
+        _ => Err(format!(
+            "unknown key kind: {kind} (expected ecdsa[:bits], rsa[:bits] or file:path)"
+        )),
     }
 }
 

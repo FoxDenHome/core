@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Runs foxCaves together with MariaDB and Redis, all as the current user.
 # FOXCAVES_BIN and FCV_DEFAULT_CONFIG_ROOT are set by the flake wrapper.
 

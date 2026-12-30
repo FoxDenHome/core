@@ -41,7 +41,7 @@ func (c *Client) client() *http.Client {
 func (c *Client) SSHKeys(ctx context.Context, user string) ([]SSHKey, error) {
 	token, err := c.anonymous(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("Kanidm login: %w", err)
+		return nil, fmt.Errorf("logging in to Kanidm: %w", err)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
 		c.endpoint("/v1/person/"+url.PathEscape(user)+"/_attr/ssh_publickey"), nil)
@@ -51,7 +51,7 @@ func (c *Client) SSHKeys(ctx context.Context, user string) ([]SSHKey, error) {
 	req.Header.Set("Authorization", "Bearer "+token)
 	var vals []string // null without keys
 	if err := c.do(req, &vals, nil); err != nil {
-		return nil, fmt.Errorf("Kanidm: %w", err)
+		return nil, fmt.Errorf("asking Kanidm: %w", err)
 	}
 	keys := make([]SSHKey, 0, len(vals))
 	for _, v := range vals {

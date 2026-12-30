@@ -1,0 +1,31 @@
+# Lints and tests vpn/ in PRs. nix builds it as nix/packages/foxden-vpn. The macOS parts need
+# a Mac and aren't checked.
+name: VPN
+
+concurrency:
+  group: vpn-${{ github.ref }}
+  cancel-in-progress: true
+
+on:
+  pull_request:
+    paths:
+      - '.forgejo/actions/go-cache/**'
+      - '.forgejo/workflows/vpn.yml'
+      - 'vpn/**'
+      - '!vpn/README.md'
+
+jobs:
+  vpn:
+    runs-on: nix
+    steps:
+      - name: Check out the repo
+        uses: https://data.forgejo.org/actions/checkout@v7
+      - uses: ./.forgejo/actions/go-cache
+        with:
+          project: vpn
+      - name: golangci-lint
+        working-directory: vpn
+        run: golangci-lint run
+      - name: Test
+        working-directory: vpn
+        run: make test

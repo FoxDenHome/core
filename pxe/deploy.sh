@@ -52,6 +52,7 @@ nix build "$attr" --out-link "$work/unsigned"
 mkdir "$work/signed"
 cp -L "$work/unsigned/boot.ipxe" "$work/signed/"
 for efi in ipxe.efi installer.efi; do
+	# shellcheck disable=SC2016 # expanded by the inner sh
 	nix shell --inputs-from ../nix 'nixpkgs#sbsigntool' -c sh -euc '
 		sbsign --key "$1" --cert "$2" --output "$4" "$3"
 		sbverify --cert "$2" "$4"

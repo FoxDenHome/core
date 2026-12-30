@@ -26,7 +26,7 @@ func main() {
 		}
 	}
 
-	var handler http.Handler = relay.New(cfg).Handler()
+	handler := relay.New(cfg).Handler()
 	if *static != "" {
 		mux := http.NewServeMux()
 		mux.Handle("/relay/", handler)

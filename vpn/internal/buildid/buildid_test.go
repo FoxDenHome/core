@@ -11,7 +11,8 @@ func TestFile(t *testing.T) {
 	a, b := filepath.Join(dir, "a"), filepath.Join(dir, "b")
 	_ = os.WriteFile(a, []byte("one"), 0o755)
 	_ = os.WriteFile(b, []byte("two"), 0o755)
-	if File(a) == "" || File(a) == File(b) || File(a) != File(a) {
+	first, second := File(a), File(a)
+	if first == "" || first == File(b) || first != second {
 		t.Fatal("build IDs must be stable and distinguish contents")
 	}
 	link := filepath.Join(dir, "link")

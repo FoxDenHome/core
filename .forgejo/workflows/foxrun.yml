@@ -25,3 +25,6 @@ jobs:
         working-directory: foxrun
         run: |
           nix shell --inputs-from ../nix 'nixpkgs#typescript' 'nixpkgs#esbuild' -c make test web
+      - name: golangci-lint
+        working-directory: foxrun
+        run: golangci-lint run

@@ -32,3 +32,6 @@ jobs:
         run: |
           nix shell --inputs-from ../nix 'nixpkgs#typescript' 'nixpkgs#esbuild' -c make test
           go run ./cmd/foxden-dashboard -config config.json -check
+      - name: golangci-lint
+        working-directory: dashboard
+        run: golangci-lint run

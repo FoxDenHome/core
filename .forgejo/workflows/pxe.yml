@@ -49,6 +49,9 @@ jobs:
       - name: Test the server
         working-directory: pxe
         run: make test
+      - name: Lint the server
+        working-directory: pxe
+        run: golangci-lint run
       # Unsigned: PRs don't need the key
       - name: Build the image
         run: nix build ./nix#installer.x86_64-linux.config.system.build.pxe --no-link

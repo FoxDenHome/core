@@ -26,11 +26,11 @@ func TestInDomains(t *testing.T) {
 	domains := []string{"foxden.network", "10.in-addr.arpa"}
 	for name, want := range map[string]bool{
 		"router.foxden.network.": true,
-		"foxden.network":        true,
-		"UNIFI.FoxDen.Network":  true,
-		"evilfoxden.network":    false,
-		"1.0.2.10.in-addr.arpa": false, // reverse zones prove nothing
-		"router.hotel.lan":      false,
+		"foxden.network":         true,
+		"UNIFI.FoxDen.Network":   true,
+		"evilfoxden.network":     false,
+		"1.0.2.10.in-addr.arpa":  false, // reverse zones prove nothing
+		"router.hotel.lan":       false,
 	} {
 		if got := inDomains(name, domains); got != want {
 			t.Errorf("inDomains(%q) = %v", name, got)

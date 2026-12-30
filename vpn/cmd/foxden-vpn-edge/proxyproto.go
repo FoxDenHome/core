@@ -25,7 +25,7 @@ func (c *proxiedConn) CloseWrite() error {
 	if cw, ok := c.Conn.(interface{ CloseWrite() error }); ok {
 		return cw.CloseWrite()
 	}
-	return c.Conn.Close()
+	return c.Close()
 }
 
 // readProxyHeader consumes a PROXY v2 header from c. A LOCAL command (health

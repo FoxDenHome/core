@@ -9,11 +9,11 @@ import (
 	"net"
 	"strings"
 
+	smtp "github.com/FoxDenHome/core/foxmail/internal/gosmtp"
 	"github.com/FoxDenHome/core/foxmail/pkg/mail"
 	"github.com/FoxDenHome/core/foxmail/pkg/metrics"
 	"github.com/FoxDenHome/core/foxmail/pkg/receiver/auth"
 	"github.com/FoxDenHome/core/foxmail/pkg/sender"
-	smtp "github.com/FoxDenHome/core/foxmail/internal/gosmtp"
 )
 
 // A Session is returned after EHLO.

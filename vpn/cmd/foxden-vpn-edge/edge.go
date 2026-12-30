@@ -263,7 +263,7 @@ func (e *edge) serveQUIC(ctx context.Context, l *quic.Listener) {
 // serveControl runs one CLI session: the handshake on its control stream,
 // then the tunnel until the connection ends.
 func (e *edge) serveControl(ctx context.Context, conn *quic.Conn) {
-	defer conn.CloseWithError(0, "")
+	defer func() { _ = conn.CloseWithError(0, "") }()
 	actx, cancel := context.WithTimeout(ctx, expose.HandshakeTimeout)
 	st, err := conn.AcceptStream(actx)
 	cancel()
@@ -432,8 +432,8 @@ func (e *edge) serveTLS(raw net.Conn, proxied bool) {
 	}
 	_ = tc.SetDeadline(time.Time{})
 	sni := strings.ToLower(tc.ConnectionState().ServerName)
-	switch {
-	case sni == e.cfg.Domain:
+	switch sni {
+	case e.cfg.Domain:
 		serveHTTP(tc, e.apex)
 	default:
 		var t *tunnel

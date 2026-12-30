@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# shellcheck source=/dev/null
 source "${0%/*}/../share/foxcaves/env"
 
 export AWS_EC2_METADATA_DISABLED=true
@@ -43,7 +44,8 @@ if [ "$(id -u)" -eq '0' ]; then
     extra_nginx_args+=('-g' 'user foxcaves;')
 fi
 
-export FCV_NGINX_ROOT="$(mktemp -d)"
+FCV_NGINX_ROOT="$(mktemp -d)"
+export FCV_NGINX_ROOT
 cp -r "${FCV_NGINX_TEMPLATE_ROOT}"/* "${FCV_NGINX_ROOT}"
 chmod -R 755 "${FCV_NGINX_ROOT}"
 "${FCV_LUAJIT}/bin/luajit" "${FCV_LUA_ROOT}/nginx_configure.lua"

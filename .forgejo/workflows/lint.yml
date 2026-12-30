@@ -22,6 +22,9 @@ on:
       - '**.mjs'
       - '**.cjs'
       - '**/tsconfig*.json'
+      - '**.sh'
+      - '**.go'
+      - 'nix/packages/**.rs'
     branches:
       - main
 
@@ -53,3 +56,8 @@ jobs:
       # oxlint, every tsconfig's strictness flags, and no committed JavaScript
       - name: Lint typescript
         run: ./lint.sh typescript
+      - name: Lint shell scripts
+        run: ./lint.sh shell
+      # gofmt everywhere, and Go and Rust in nix/packages; the projects lint theirs in their own workflows
+      - name: Lint small packages
+        run: ./lint.sh packages

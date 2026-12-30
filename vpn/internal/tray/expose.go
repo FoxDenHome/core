@@ -162,7 +162,6 @@ type exposer struct {
 	scan      func() ([]listenSocket, error)
 	show      func(exposeForm) (exposeForm, bool, error)
 	ephemeral int
-	kick      chan struct{}
 	dialog    sync.Mutex // held while the form is up
 
 	mParent, mHeader, mNone, mMore, mOther *systray.MenuItem
@@ -175,14 +174,7 @@ type exposer struct {
 }
 
 func newExposer(t *tray) *exposer {
-	return &exposer{t: t, scan: listenSockets, show: showExposeForm, ephemeral: ephemeralPorts(), kick: make(chan struct{}, 1)}
-}
-
-func (e *exposer) poke() {
-	select {
-	case e.kick <- struct{}{}:
-	default:
-	}
+	return &exposer{t: t, scan: listenSockets, show: showExposeForm, ephemeral: ephemeralPorts()}
 }
 
 // menu adds the submenu and, at the top level right below it, a hidden
@@ -272,10 +264,7 @@ func (e *exposer) run() {
 			log.Printf("listing listening ports: %v", err)
 		}
 		e.render()
-		select {
-		case <-tk.C:
-		case <-e.kick:
-		}
+		<-tk.C
 	}
 }
 
@@ -366,9 +355,9 @@ func (e *exposer) start(s savedTunnel, restored bool) {
 				tun.URL, tun.Name, tun.Port = w.URL, w.Name, w.Port
 				tun.up, tun.err, tun.since = true, "", time.Now()
 			})
-			switch {
-			case prev == w.URL:
-			case prev == "":
+			switch prev {
+			case w.URL:
+			case "":
 				msg := s.Target + " is published at " + w.URL
 				if copyToClipboard(w.URL) == nil {
 					msg += " (address copied)"

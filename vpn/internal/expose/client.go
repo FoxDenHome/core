@@ -140,7 +140,7 @@ func (c *Client) session(ctx context.Context) (up bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	defer conn.CloseWithError(0, "")
+	defer func() { _ = conn.CloseWithError(0, "") }()
 
 	_ = ctl.SetDeadline(time.Now().Add(HandshakeTimeout))
 	hello := c.Hello
