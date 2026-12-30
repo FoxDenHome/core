@@ -158,12 +158,6 @@ let
     import processedFlake pkgsConfig;
 
   pkgs = mkPkgs nixpkgs [
-    # opencv: fix cuda build (merged, not in nixos-unstable yet)
-    # https://github.com/NixOS/nixpkgs/pull/607053
-    {
-      url = "https://github.com/NixOS/nixpkgs/commit/0e302ec8f3f57a2fe0aeaebab0293650490f1c69.patch?full_index=1";
-      hash = "sha256-iaSy56L3O7U0L6vnT5sZGJCY6657WiD1p3iCbPPhGAo=";
-    }
     # llama-cpp: fix vulkan build with prefetch shaderc deps
     # https://github.com/NixOS/nixpkgs/pull/605331
     {
