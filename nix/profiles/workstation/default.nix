@@ -141,7 +141,7 @@ in
       enable = true;
       enable32Bit = true;
     };
-    logitech.wireless = true;
+    logitech.wireless.enable = true;
     sane.enable = true;
   };
 
