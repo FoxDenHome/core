@@ -119,9 +119,10 @@ jobs:
             /root/.cargo/registry/cache
           key: cargo-netcmdr-v1-${{ steps.nixpkgs.outputs.rev }}-${{ hashFiles('netcmdr/Cargo.lock') }}
           restore-keys: cargo-netcmdr-v1-${{ steps.nixpkgs.outputs.rev }}-
+      # Only what the tests compile to is cached, so there is no need to run them
       - name: Build the dependencies
         if: steps.cache.outputs.cache-hit != 'true'
-        run: nix develop ../nix#netcmdr --command sh -c 'cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace'
+        run: nix develop ../nix#netcmdr --command sh -c 'cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace --no-run'
       - uses: https://data.forgejo.org/actions/cache/save@v6
         if: steps.cache.outputs.cache-hit != 'true'
         with:

@@ -119,9 +119,10 @@ jobs:
             /root/.cargo/registry/cache
           key: cargo-plsrdp-v1-${{ steps.nixpkgs.outputs.rev }}-${{ hashFiles('plsrdp/Cargo.lock') }}
           restore-keys: cargo-plsrdp-v1-${{ steps.nixpkgs.outputs.rev }}-
+      # Only what the tests compile to is cached, so there is no need to run them
       - name: Build the dependencies
         if: steps.cache.outputs.cache-hit != 'true'
-        run: nix develop ../nix#plsrdp --command sh -c 'cargo clippy --workspace --all-targets -- -D warnings && cargo nextest run --workspace'
+        run: nix develop ../nix#plsrdp --command sh -c 'cargo clippy --workspace --all-targets -- -D warnings && cargo nextest run --workspace --no-run'
       - uses: https://data.forgejo.org/actions/cache/save@v6
         if: steps.cache.outputs.cache-hit != 'true'
         with:
