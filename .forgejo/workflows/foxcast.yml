@@ -110,10 +110,9 @@ jobs:
             /root/go/pkg/mod
           key: go-foxcast-v1-${{ steps.nixpkgs.outputs.rev }}-${{ hashFiles('foxcast/go.sum') }}
           restore-keys: go-foxcast-v1-${{ steps.nixpkgs.outputs.rev }}-
-      # Only compiles the tests: a failing one must not keep the cache from being saved
       - name: Build the dependencies
         if: steps.cache.outputs.cache-hit != 'true'
-        run: nix develop ../nix#foxcast --command sh -c 'golangci-lint run ./... && go build ./... && go test -run "^$" ./...'
+        run: nix develop ../nix#foxcast --command sh -c 'golangci-lint run ./... && go build ./... && go test ./...'
       - uses: https://data.forgejo.org/actions/cache/save@v6
         if: steps.cache.outputs.cache-hit != 'true'
         with:
