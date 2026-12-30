@@ -8,8 +8,14 @@
 #   pkgs.foxindex.nginxConf    the locations that serve them
 #   nix develop ./nix#foxindex cargo, with a configured nginx tree for ngx's bindings (CI uses it)
 #   nix build ./nix#foxindex.tests.nginx   the unit tests, and nginx with the module under test
-{ pkgs, lib, ... }:
+{
+  pkgs,
+  lib,
+  crane,
+  ...
+}:
 let
+  craneLib = crane.mkLib pkgs;
   root = ../../../foxindex;
   version = (lib.importTOML (root + "/Cargo.toml")).workspace.package.version;
 
@@ -97,24 +103,32 @@ let
     disallowedReferences = [ ];
   };
 
-  tests = pkgs.rustPlatform.buildRustPackage {
+  testArgs = {
     pname = "foxindex-tests";
-    inherit version src cargoLock;
+    inherit version src;
+    strictDeps = true;
     # Not the module itself: nginx builds that
-    cargoBuildFlags = testFlags;
-    cargoTestFlags = testFlags;
-    # The tests start nginx on a loopback port
-    __darwinAllowLocalNetworking = true;
-    FOXINDEX_TEST_NGINX = "${nginx}/bin/nginx";
-    installPhase = "touch $out";
-    foxdenKeepTests = true; # Hosts skip tests otherwise (modules/nixos/skip-tests.nix)
+    cargoExtraArgs = "--locked -p foxindex-core -p foxindex-nginx-tests";
+    # Only the tests are of interest
+    cargoBuildCommand = "true";
   };
-  testFlags = [
-    "-p"
-    "foxindex-core"
-    "-p"
-    "foxindex-nginx-tests"
-  ];
+  tests = craneLib.mkCargoDerivation (
+    testArgs
+    // {
+      # Only depends on Cargo.lock and the manifests, so changes to our code don't compile
+      # the dependencies again
+      cargoArtifacts = craneLib.buildDepsOnly (testArgs // { cargoCheckCommand = "true"; });
+      buildPhaseCargoCommand = "true";
+      checkPhaseCargoCommand = "cargoWithProfile test ${testArgs.cargoExtraArgs}";
+      doCheck = true;
+      doInstallCargoArtifacts = false;
+      # The tests start nginx on a loopback port
+      __darwinAllowLocalNetworking = true;
+      FOXINDEX_TEST_NGINX = "${nginx}/bin/nginx";
+      installPhase = "touch $out";
+      foxdenKeepTests = true; # Hosts skip tests otherwise (modules/nixos/skip-tests.nix)
+    }
+  );
 
   devShell = pkgs.mkShell {
     nativeBuildInputs = with pkgs; [

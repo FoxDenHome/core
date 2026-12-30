@@ -2,6 +2,7 @@ inputs@{
   nixpkgs,
   home-manager,
   nix-darwin,
+  crane,
   self,
   ...
 }:
@@ -204,7 +205,7 @@ let
       (
         name:
         import ./packages/${name}/package.nix {
-          inherit pkgs;
+          inherit pkgs crane;
           inherit (pkgs) lib;
         }
       );

@@ -64,6 +64,8 @@
         nixpkgs.follows = "nixpkgs";
       };
     };
+    # Rust packages with their dependencies in a derivation of their own
+    crane.url = "github:ipetkov/crane";
     build-gradle-application = {
       url = "github:raphiz/buildGradleApplication";
       inputs = {

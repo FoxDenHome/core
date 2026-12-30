@@ -2,8 +2,14 @@
 # module is plsrdp/nix/module.nix (modules/nixos/plsrdp.nix sets these packages in it).
 #   nix build ./nix#plsrdp.tests.vm-browser -L   one VM test (needs KVM)
 #   nix develop ./nix#plsrdp                     Rust toolchain and tools (CI uses it)
-{ lib, pkgs, ... }:
+{
+  lib,
+  pkgs,
+  crane,
+  ...
+}:
 let
+  craneLib = crane.mkLib pkgs;
   root = ../../../plsrdp;
   version = "0.1.0";
 
@@ -116,7 +122,7 @@ let
       name: _: lib.nameValuePair (lib.removeSuffix ".nix" name) (vmTest (dir + "/${name}"))
     ) (lib.filterAttrs (n: _: filter n && lib.hasSuffix ".nix" n) (builtins.readDir dir));
 
-  plsrdp = pkgs.rustPlatform.buildRustPackage {
+  commonArgs = {
     pname = "plsrdp";
     inherit
       version
@@ -124,41 +130,54 @@ let
       nativeBuildInputs
       buildInputs
       ;
-    cargoLock.lockFile = root + "/Cargo.lock";
-    # cargo-setup-hook forces system libs (AWS_LC_SYS_USE_SYSTEM, ...); rustls' aws-lc
-    # builds vendored, as it did under crane.
-    dontCargoUseSystemLibs = true;
-
+    strictDeps = true;
     doCheck = false; # CI runs the unit tests (cargo nextest, in the dev shell)
-
-    passthru = {
-      inherit web;
-      # The NixOS VM tests (tests/vm-*.nix), and the exploratory runs backing docs/spikes
-      tests = vmTests (root + "/tests") (lib.hasPrefix "vm-");
-      spikes = vmTests (root + "/tests/spikes") (_: true);
-
-      devShell = pkgs.mkShell {
-        inherit nativeBuildInputs buildInputs;
-        packages = with pkgs; [
-          cargo
-          rustc
-          clippy
-          rustfmt
-          cargo-nextest
-          cargo-audit
-          rust-analyzer
-          wasm-pack
-          cargo-fuzz # see fuzz/README.md
-        ];
-      };
-    };
-
-    meta = {
-      description = "Pre-login remote Plasma Wayland sessions over HTTPS";
-      license = lib.licenses.agpl3Plus;
-      platforms = lib.platforms.linux;
-      mainProgram = "plsrdpd";
-    };
   };
+
+  # Only depends on Cargo.lock and the manifests, so changes to our code don't compile
+  # the dependencies again
+  cargoArtifacts = craneLib.buildDepsOnly (
+    commonArgs
+    // {
+      # `cargo check` leaves nothing that build could use
+      cargoCheckCommand = "true";
+    }
+  );
+
+  plsrdp = craneLib.buildPackage (
+    commonArgs
+    // {
+      inherit cargoArtifacts;
+
+      passthru = {
+        inherit web;
+        # The NixOS VM tests (tests/vm-*.nix), and the exploratory runs backing docs/spikes
+        tests = vmTests (root + "/tests") (lib.hasPrefix "vm-");
+        spikes = vmTests (root + "/tests/spikes") (_: true);
+
+        devShell = pkgs.mkShell {
+          inherit nativeBuildInputs buildInputs;
+          packages = with pkgs; [
+            cargo
+            rustc
+            clippy
+            rustfmt
+            cargo-nextest
+            cargo-audit
+            rust-analyzer
+            wasm-pack
+            cargo-fuzz # see fuzz/README.md
+          ];
+        };
+      };
+
+      meta = {
+        description = "Pre-login remote Plasma Wayland sessions over HTTPS";
+        license = lib.licenses.agpl3Plus;
+        platforms = lib.platforms.linux;
+        mainProgram = "plsrdpd";
+      };
+    }
+  );
 in
 plsrdp
