@@ -17,11 +17,12 @@ approval step for renting more.
 The admin page and the rest are two listeners, so a token can never reach the API that
 approves things.
 
-## Connecting Claude
+## Connecting Claude or Codex
 
-Make a token on the admin page (one per computer is enough), and run the `claude mcp add`
-command it shows. The server's instructions tell Claude how to use it; there's nothing to
-add to a `CLAUDE.md`, unless you want it used without being asked.
+Make a token on the admin page (one per computer is enough), and run the command
+it shows for Claude Code or for Codex (which writes to `~/.codex/config.toml`). The server's
+instructions tell the agent how to use it; there's nothing to add to a `CLAUDE.md` or
+`AGENTS.md`, unless you want it used without being asked.
 
 ## Claiming a machine by hand
 

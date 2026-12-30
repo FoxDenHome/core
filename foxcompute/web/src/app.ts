@@ -178,6 +178,15 @@ const agentTokens: TokenList = {
 	usage: (s, name, token) => [
 		el("p", "", `Run this where ${name} is for. The token isn't shown again.`),
 		el("pre", "", `claude mcp add --scope user --transport http foxcompute ${s.url}/mcp --header "Authorization: Bearer ${token}"`),
+		el("p", "", "Or for Codex, whose own command for this can't take a token:"),
+		// `codex mcp add` only takes the name of an environment variable for the token, so this writes
+		// the config itself. An old entry has to be removed first (codex mcp remove foxcompute): if there
+		// is one, the command only says so, as Codex doesn't start with a duplicate.
+		el("pre", "", [
+			"grep -qsF '[mcp_servers.foxcompute]' ~/.codex/config.toml &&",
+			"  echo 'Nothing changed: Codex already has foxcompute. Run this first: codex mcp remove foxcompute' ||",
+			`  printf '%s\\n' '' '[mcp_servers.foxcompute]' 'url = "${s.url}/mcp"' 'http_headers = { Authorization = "Bearer ${token}" }' >> ~/.codex/config.toml`,
+		].join("\n")),
 		el("p", "", "Or put the token itself into ~/.config/foxcompute/token there, for claim.py."),
 	],
 	fresh: null,
