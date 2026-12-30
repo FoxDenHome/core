@@ -24,6 +24,8 @@ let
   hostName = services.getFirstFQDN config svcConfig;
   proto = if svcConfig.tls.enable then "https" else "http";
 
+  dumpDir = "${config.services.forgejo.stateDir}/dump";
+
   baseServiceConfig = {
     BindPaths = [ config.services.forgejo.stateDir ];
     BindReadOnlyPaths = [
@@ -234,11 +236,6 @@ in
             type = "mysql";
             user = "forgejo";
           };
-          dump = {
-            enable = true;
-            age = "1d";
-            type = "tar.zst";
-          };
           enable = true;
           lfs = {
             enable = true;
@@ -294,7 +291,7 @@ in
         systemd.services.forgejo-pre = {
           serviceConfig = baseServiceConfig // {
             ExecStart = [
-              "${pkgs.coreutils}/bin/mkdir -p ${config.services.forgejo.stateDir}/data ${config.services.forgejo.stateDir}/conf ${config.services.forgejo.stateDir}/log ${config.services.forgejo.stateDir}/.ssh  ${config.services.forgejo.customDir}/conf ${config.services.forgejo.dump.backupDir} ${config.services.forgejo.lfs.contentDir} ${config.services.forgejo.repositoryRoot}"
+              "${pkgs.coreutils}/bin/mkdir -p ${config.services.forgejo.stateDir}/data ${config.services.forgejo.stateDir}/conf ${config.services.forgejo.stateDir}/log ${config.services.forgejo.stateDir}/.ssh  ${config.services.forgejo.customDir}/conf ${dumpDir} ${config.services.forgejo.lfs.contentDir} ${config.services.forgejo.repositoryRoot}"
             ];
 
             User = config.services.forgejo.user;
@@ -317,13 +314,40 @@ in
             };
           }
         ];
+        # Was services.forgejo.dump, which nixpkgs removed
         systemd.services.forgejo-dump = lib.mkMerge [
           baseSystemdConfig
           {
+            description = "forgejo dump";
+            after = [ "forgejo.service" ];
+            path = [ config.services.forgejo.package ];
+
+            environment = {
+              USER = config.services.forgejo.user;
+              HOME = config.services.forgejo.stateDir;
+              FORGEJO_WORK_DIR = config.services.forgejo.stateDir;
+              FORGEJO_CUSTOM = config.services.forgejo.customDir;
+            };
+
             serviceConfig = {
+              Type = "oneshot";
               Restart = "no";
+              User = config.services.forgejo.user;
+              ExecStart = "${lib.getExe config.services.forgejo.package} dump --type tar.zst";
+              WorkingDirectory = dumpDir;
             };
           }
+        ];
+        systemd.timers.forgejo-dump = {
+          description = "Forgejo dump timer";
+          partOf = [ "forgejo-dump.service" ];
+          wantedBy = [ "timers.target" ];
+          timerConfig.OnCalendar = "04:31";
+        };
+        # Deletes dumps older than a day
+        systemd.tmpfiles.rules = [
+          "d '${dumpDir}' 0750 ${config.services.forgejo.user} ${config.services.forgejo.group} 1d -"
+          "z '${dumpDir}' 0750 ${config.services.forgejo.user} ${config.services.forgejo.group} - -"
         ];
 
         foxDen.services.mysql = {

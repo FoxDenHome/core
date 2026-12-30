@@ -157,20 +157,7 @@ let
     in
     import processedFlake pkgsConfig;
 
-  pkgs = mkPkgs nixpkgs [
-    # llama-cpp: fix vulkan build with prefetch shaderc deps
-    # https://github.com/NixOS/nixpkgs/pull/605331
-    {
-      url = "https://github.com/NixOS/nixpkgs/commit/8ca15565be41860d17b9ff78c23c6c5a569f14fb.patch?full_index=1";
-      hash = "sha256-Em/i3Ng6EkymUCy+X+jq4EgAB4qq9bRaOjsEPJjJ3wA=";
-    }
-    # platformio: its marshmallow 3 doesn't build with flit-core 4, and it works with 4
-    # https://github.com/NixOS/nixpkgs/pull/607168
-    {
-      url = "https://github.com/NixOS/nixpkgs/commit/085a0d222003cf0adb420f7db7cdb42c356f5910.patch?full_index=1";
-      hash = "sha256-AwjZiEqO5gooMAzGCL/tVRQQbrH9f58PUKntG4i9bc8=";
-    }
-  ];
+  pkgs = mkPkgs nixpkgs [ ];
 
   localPackages = lib.attrsets.genAttrs (lib.attrNames (builtins.readDir ../../packages)) (
     name: import ../../packages/${name}/package.nix (inputs // { inherit pkgs; })
