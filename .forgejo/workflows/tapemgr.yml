@@ -1,17 +1,9 @@
 # Builds and tests tapemgr/. nix builds it as nix/packages/tapemgr, for bengalfox, with tapemgr-ltfs.
 name: tapemgr
 
-concurrency:
-  group: tapemgr-${{ github.ref }}
-  cancel-in-progress: true
-
+# Called by pr-checks.yml, which has the paths it runs for
 on:
-  pull_request:
-    paths:
-      - '.forgejo/actions/go-cache/**'
-      - '.forgejo/workflows/tapemgr.yml'
-      - 'tapemgr/**'
-      - '!tapemgr/README.md'
+  workflow_call:
 
 jobs:
   tapemgr:

@@ -1,0 +1,57 @@
+# Runs the projects' checks in PRs, as one workflow that can be required: a workflow that
+# its paths filter leaves out reports nothing, which blocks a required check forever, but
+# a skipped job doesn't. So this always runs, and skips the projects the PR doesn't touch.
+#
+# To add a project: its paths in the changes job, and a job that calls its workflow. That one has:
+#   - on: workflow_call, and no pull_request
+#   - job names with the project in them, as they all show up in one list
+#   - no github.event_name == 'pull_request': it is workflow_call there. Use
+#     startsWith(github.ref, 'refs/pull/')
+# No runs-on in the calling job: with it, Forgejo runs the whole workflow as a single step.
+name: PR checks
+
+concurrency:
+  group: pr-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+on:
+  pull_request:
+
+jobs:
+  changes:
+    runs-on: nix
+    outputs:
+      projects: ${{ steps.changes.outputs.projects }}
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@v7
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - id: changes
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          projects=()
+          # project NAME PATHSPEC...: runs its checks if the PR changes any of these paths
+          project() {
+            local name="$1" matched
+            shift
+            matched="$(git diff --no-renames --name-only "$BASE...$HEAD" -- "$@")"
+            if [ -n "$matched" ]; then projects+=("$name"); fi
+          }
+          project foxcaves .forgejo/workflows/foxcaves.yml nix/packages/foxcaves foxcaves ':!foxcaves/**.md'
+          project tapemgr .forgejo/actions/go-cache .forgejo/workflows/tapemgr.yml tapemgr ':!tapemgr/README.md'
+          echo "projects=$(jq -cn '$ARGS.positional' --args "${projects[@]}")" | tee -a "$GITHUB_OUTPUT"
+
+  call-foxcaves:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.projects), 'foxcaves')
+    uses: ./.forgejo/workflows/foxcaves.yml
+    secrets: inherit
+
+  call-tapemgr:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.projects), 'tapemgr')
+    uses: ./.forgejo/workflows/tapemgr.yml

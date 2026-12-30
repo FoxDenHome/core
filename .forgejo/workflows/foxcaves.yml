@@ -3,20 +3,13 @@
 # MariaDB and Redis from foxcaves-stack). nix builds the production package, for islandfox.
 name: foxcaves
 
-concurrency:
-  group: foxcaves-${{ github.ref }}
-  cancel-in-progress: true
-
+# Called by pr-checks.yml, which has the paths it runs for
 on:
-  pull_request:
-    paths:
-      - '.forgejo/workflows/foxcaves.yml'
-      - 'nix/packages/foxcaves/**'
-      - 'foxcaves/**'
-      - '!foxcaves/**.md'
+  workflow_call:
 
 jobs:
   frontend:
+    name: foxcaves-frontend
     runs-on: nix
     defaults:
       run:
@@ -27,6 +20,7 @@ jobs:
       - run: npm run lint
 
   backend:
+    name: foxcaves-backend
     runs-on: nix
     env:
       NIX_CONFIG: access-tokens = github.com=${{ secrets.EXT_GITHUB_TOKEN }}
@@ -41,6 +35,7 @@ jobs:
       - run: npm run lint:prettier
 
   test:
+    name: foxcaves-test
     runs-on: nix
     env:
       NIX_CONFIG: access-tokens = github.com=${{ secrets.EXT_GITHUB_TOKEN }}
