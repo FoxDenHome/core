@@ -14,8 +14,7 @@ use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 
 use aes_gcm::AesGcm;
-use aes_gcm::aead::generic_array::GenericArray;
-use aes_gcm::aead::generic_array::typenum::U16;
+use aes_gcm::aead::consts::U16;
 use aes_gcm::aead::{Aead, KeyInit};
 use aes_gcm::aes::Aes128;
 use base64::Engine;
@@ -51,7 +50,7 @@ impl std::fmt::Debug for Key {
 impl Key {
     #[must_use]
     pub fn new(raw: &[u8; 16]) -> Self {
-        Self(Cipher::new(GenericArray::from_slice(raw)))
+        Self(Cipher::new(raw.into()))
     }
 
     /// Reads a key file: 16 raw bytes, or their base64 (a line of text).
@@ -77,7 +76,7 @@ impl Key {
         plain.extend_from_slice(path_prefix);
         let sealed = self
             .0
-            .encrypt(GenericArray::from_slice(iv), plain.as_slice())
+            .encrypt(iv.into(), plain.as_slice())
             .expect("AES-GCM encrypts");
         let mut token = iv.to_vec();
         token.extend_from_slice(&sealed);
@@ -97,14 +96,14 @@ impl Key {
         if token.len() <= IV_LEN {
             return Err(ShareError::Malformed);
         }
-        let (iv, sealed) = token.split_at(IV_LEN);
+        let (iv, sealed) = token.split_first_chunk::<IV_LEN>().ok_or(ShareError::Malformed)?;
         let id = URL_SAFE_NO_PAD.encode(iv);
         if revocations.is_some_and(|r| r.contains(&id, now)) {
             return Err(ShareError::Revoked);
         }
         let plain = self
             .0
-            .decrypt(GenericArray::from_slice(iv), sealed)
+            .decrypt(iv.into(), sealed)
             .map_err(|_| ShareError::Invalid)?;
         if plain.len() <= EXPIRY_LEN {
             return Err(ShareError::Invalid);
