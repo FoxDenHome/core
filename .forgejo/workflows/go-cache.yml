@@ -58,7 +58,8 @@ jobs:
         # make test bundles the web UIs, which the Go code embeds
         run: |
           nix shell --inputs-from ../nix 'nixpkgs#typescript' 'nixpkgs#esbuild' -c make test
-          golangci-lint run
+          # Findings are for the PRs' checks, not a reason to have no cache (dashboard's CI doesn't lint)
+          golangci-lint run --issues-exit-code 0
       - uses: https://data.forgejo.org/actions/cache/save@v6
         if: steps.cache.outputs.cache-hit != 'true'
         with:
