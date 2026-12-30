@@ -77,7 +77,7 @@ let
       }).overrideAttrs
         (old: rec {
           # renovate: datasource=github-tags depName=mbillow/localthings versioning=pep440
-          version = "0.44.0";
+          version = "0.45.0";
           src = fetchFromGitHub {
             owner = "mbillow";
             repo = "localthings";
