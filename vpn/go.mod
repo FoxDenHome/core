@@ -3,7 +3,7 @@ module github.com/FoxDenHome/core/vpn
 go 1.26.0
 
 require (
-	fyne.io/systray v1.12.2
+	fyne.io/systray v1.12.3
 	github.com/coreos/go-oidc/v3 v3.22.0
 	github.com/godbus/dbus/v5 v5.2.4
 	github.com/quic-go/quic-go v0.67.0
