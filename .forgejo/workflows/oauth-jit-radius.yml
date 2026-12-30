@@ -1,17 +1,9 @@
 # Builds and tests oauth-jit-radius/ and type-checks its autofill extension (radius-autofill.yml publishes it). nix builds it as nix/packages/oauth-jit-radius, for islandfox (islandfox/auth.nix).
 name: oauth-jit-radius
 
-concurrency:
-  group: oauth-jit-radius-${{ github.ref }}
-  cancel-in-progress: true
-
+# Called by pr-checks.yml in PRs, which has the paths it runs for
 on:
-  pull_request:
-    paths:
-      - '.forgejo/actions/go-cache/**'
-      - '.forgejo/workflows/oauth-jit-radius.yml'
-      - 'oauth-jit-radius/**'
-      - '!oauth-jit-radius/README.md'
+  workflow_call:
 
 jobs:
   oauth-jit-radius:

@@ -9,17 +9,10 @@
 # Setup (secrets): README.md, "Continuous deployment".
 name: Network boot
 
+# Called by pr-checks.yml in PRs, which has the paths it runs for
 on:
+  workflow_call:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - '.forgejo/workflows/pxe.yml'
-      - 'nix/flake.lock'
-      - 'nix/flake.nix'
-      - 'nix/installer/**'
-      - 'nix/outputs.nix'
-      - 'pxe/**'
-      - '!pxe/README.md'
   push:
     branches:
       - main
@@ -35,14 +28,15 @@ on:
 # Never cancel a deploy halfway through
 concurrency:
   group: pxe-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: false
 
 env:
   NIX_CONFIG: access-tokens = github.com=${{ secrets.EXT_GITHUB_TOKEN }}
 
 jobs:
   test:
-    if: ${{ github.event_name == 'pull_request' }}
+    name: pxe-test
+    if: startsWith(github.ref, 'refs/pull/')
     runs-on: nix
     steps:
       - uses: https://data.forgejo.org/actions/checkout@v7
@@ -57,7 +51,8 @@ jobs:
         run: nix build ./nix#installer.x86_64-linux.config.system.build.pxe --no-link
 
   deploy:
-    if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    name: pxe-deploy
+    if: github.ref == 'refs/heads/main'
     runs-on: nix
     steps:
       - uses: https://data.forgejo.org/actions/checkout@v7

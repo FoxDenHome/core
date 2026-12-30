@@ -3,17 +3,9 @@
 # --only apps, and as a service on icefox (nix/packages/foxmail).
 name: foxMail
 
-concurrency:
-  group: foxmail-${{ github.ref }}
-  cancel-in-progress: true
-
+# Called by pr-checks.yml in PRs, which has the paths it runs for
 on:
-  pull_request:
-    paths:
-      - '.forgejo/actions/go-cache/**'
-      - '.forgejo/workflows/foxmail.yml'
-      - 'foxmail/**'
-      - '!foxmail/README.md'
+  workflow_call:
 
 jobs:
   foxmail:

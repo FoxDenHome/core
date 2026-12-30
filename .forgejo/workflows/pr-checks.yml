@@ -41,9 +41,62 @@ jobs:
             matched="$(git diff --no-renames --name-only "$BASE...$HEAD" -- "$@")"
             if [ -n "$matched" ]; then projects+=("$name"); fi
           }
+          project backupmgr .forgejo/actions/go-cache .forgejo/workflows/backupmgr.yml backupmgr ':!backupmgr/README.md'
+          project dashboard .forgejo/actions/go-cache .forgejo/workflows/dashboard.yml dashboard ':!dashboard/README.md'
+          project e621dumper .forgejo/workflows/e621dumper.yml e621dumper ':!e621dumper/README.md'
+          project fadumper .forgejo/workflows/fadumper.yml fadumper ':!fadumper/README.md'
+          project foxcast .forgejo/workflows/foxcast.yml nix/packages/foxcast foxcast ':!foxcast/**.md'
           project foxcaves .forgejo/workflows/foxcaves.yml nix/packages/foxcaves foxcaves ':!foxcaves/**.md'
+          project foxcompute .forgejo/actions/go-cache .forgejo/workflows/foxcompute.yml foxcompute ':!foxcompute/README.md'
+          project foxindex .forgejo/workflows/foxindex.yml nix/packages/foxindex foxindex ':!foxindex/**.md'
+          project foxingress .forgejo/actions/go-cache .forgejo/workflows/foxingress.yml foxingress ':!foxingress/README.md'
+          project foxmail .forgejo/actions/go-cache .forgejo/workflows/foxmail.yml foxmail ':!foxmail/README.md'
+          project foxrun .forgejo/workflows/foxrun.yml foxrun ':!foxrun/README.md'
+          project hass-components .forgejo/workflows/hass-components.yml nix/packages/foxden-hass-components nix/flake.lock
+          project netcmdr .forgejo/workflows/netcmdr.yml nix/packages/netcmdr netcmdr ':!netcmdr/**.md'
+          project netplay .forgejo/workflows/netplay.yml netplay ':!netplay/README.md'
+          project nixieclock .forgejo/workflows/nixieclock.yml nix/packages/nixieclock nixieclock ':!nixieclock/**.md' homeassistant/esphome/custom-clock-nixie-dori.yaml homeassistant/esphome/base homeassistant/esphome/components/stk500v2
+          project ntpd .forgejo/workflows/ntpd.yml ntpd ':!ntpd/README.md'
+          project nvfw-mirror .forgejo/workflows/nvfw-mirror.yml nvfw-mirror ':!nvfw-mirror/README.md'
+          project oauth-jit-radius .forgejo/actions/go-cache .forgejo/workflows/oauth-jit-radius.yml oauth-jit-radius ':!oauth-jit-radius/README.md'
+          project plscam360 .forgejo/workflows/plscam360.yml nix/packages/plscam360 plscam360 ':!plscam360/**.md'
+          project plsrdp .forgejo/workflows/plsrdp.yml nix/packages/plsrdp plsrdp ':!plsrdp/**.md'
+          project pxe .forgejo/workflows/pxe.yml nix/flake.lock nix/flake.nix nix/installer nix/outputs.nix pxe ':!pxe/README.md'
+          project sheetfox .forgejo/workflows/sheetfox.yml sheetfox ':!sheetfox/README.md'
+          project superfan .forgejo/actions/go-cache .forgejo/workflows/superfan.yml superfan ':!superfan/README.md'
           project tapemgr .forgejo/actions/go-cache .forgejo/workflows/tapemgr.yml tapemgr ':!tapemgr/README.md'
+          project tinyden .forgejo/workflows/tinyden.yml tinyden ':!tinyden/README.md'
+          project tinytime .forgejo/workflows/tinytime.yml tinytime ':!tinytime/README.md'
+          project uds-proxy .forgejo/actions/go-cache .forgejo/workflows/uds-proxy.yml uds-proxy ':!uds-proxy/README.md'
+          project vpn .forgejo/actions/go-cache .forgejo/workflows/vpn.yml vpn ':!vpn/README.md'
           echo "projects=$(jq -cn '$ARGS.positional' --args "${projects[@]}")" | tee -a "$GITHUB_OUTPUT"
+
+  call-backupmgr:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.projects), 'backupmgr')
+    uses: ./.forgejo/workflows/backupmgr.yml
+
+  call-dashboard:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.projects), 'dashboard')
+    uses: ./.forgejo/workflows/dashboard.yml
+    secrets: inherit
+
+  call-e621dumper:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.projects), 'e621dumper')
+    uses: ./.forgejo/workflows/e621dumper.yml
+
+  call-fadumper:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.projects), 'fadumper')
+    uses: ./.forgejo/workflows/fadumper.yml
+
+  call-foxcast:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.projects), 'foxcast')
+    uses: ./.forgejo/workflows/foxcast.yml
+    secrets: inherit
 
   call-foxcaves:
     needs: changes
@@ -51,7 +104,124 @@ jobs:
     uses: ./.forgejo/workflows/foxcaves.yml
     secrets: inherit
 
+  call-foxcompute:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.projects), 'foxcompute')
+    uses: ./.forgejo/workflows/foxcompute.yml
+    secrets: inherit
+
+  call-foxindex:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.projects), 'foxindex')
+    uses: ./.forgejo/workflows/foxindex.yml
+    secrets: inherit
+
+  call-foxingress:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.projects), 'foxingress')
+    uses: ./.forgejo/workflows/foxingress.yml
+
+  call-foxmail:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.projects), 'foxmail')
+    uses: ./.forgejo/workflows/foxmail.yml
+
+  call-foxrun:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.projects), 'foxrun')
+    uses: ./.forgejo/workflows/foxrun.yml
+    secrets: inherit
+
+  call-hass-components:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.projects), 'hass-components')
+    uses: ./.forgejo/workflows/hass-components.yml
+    secrets: inherit
+
+  call-netcmdr:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.projects), 'netcmdr')
+    uses: ./.forgejo/workflows/netcmdr.yml
+    secrets: inherit
+
+  call-netplay:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.projects), 'netplay')
+    uses: ./.forgejo/workflows/netplay.yml
+
+  call-nixieclock:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.projects), 'nixieclock')
+    uses: ./.forgejo/workflows/nixieclock.yml
+    secrets: inherit
+
+  call-ntpd:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.projects), 'ntpd')
+    uses: ./.forgejo/workflows/ntpd.yml
+
+  call-nvfw-mirror:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.projects), 'nvfw-mirror')
+    uses: ./.forgejo/workflows/nvfw-mirror.yml
+
+  call-oauth-jit-radius:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.projects), 'oauth-jit-radius')
+    uses: ./.forgejo/workflows/oauth-jit-radius.yml
+    secrets: inherit
+
+  call-plscam360:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.projects), 'plscam360')
+    uses: ./.forgejo/workflows/plscam360.yml
+    secrets: inherit
+
+  call-plsrdp:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.projects), 'plsrdp')
+    uses: ./.forgejo/workflows/plsrdp.yml
+    secrets: inherit
+
+  call-pxe:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.projects), 'pxe')
+    uses: ./.forgejo/workflows/pxe.yml
+    secrets: inherit
+
+  call-sheetfox:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.projects), 'sheetfox')
+    uses: ./.forgejo/workflows/sheetfox.yml
+
+  call-superfan:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.projects), 'superfan')
+    uses: ./.forgejo/workflows/superfan.yml
+
   call-tapemgr:
     needs: changes
     if: contains(fromJSON(needs.changes.outputs.projects), 'tapemgr')
     uses: ./.forgejo/workflows/tapemgr.yml
+
+  call-tinyden:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.projects), 'tinyden')
+    uses: ./.forgejo/workflows/tinyden.yml
+    secrets: inherit
+
+  call-tinytime:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.projects), 'tinytime')
+    uses: ./.forgejo/workflows/tinytime.yml
+    secrets: inherit
+
+  call-uds-proxy:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.projects), 'uds-proxy')
+    uses: ./.forgejo/workflows/uds-proxy.yml
+
+  call-vpn:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.projects), 'vpn')
+    uses: ./.forgejo/workflows/vpn.yml

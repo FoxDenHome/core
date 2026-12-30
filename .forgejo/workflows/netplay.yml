@@ -2,16 +2,9 @@
 # runs on icefox as nix/packages/foxden-netplay.
 name: Netplay
 
-concurrency:
-  group: netplay-${{ github.ref }}
-  cancel-in-progress: true
-
+# Called by pr-checks.yml in PRs, which has the paths it runs for
 on:
-  pull_request:
-    paths:
-      - '.forgejo/workflows/netplay.yml'
-      - 'netplay/**'
-      - '!netplay/README.md'
+  workflow_call:
 
 jobs:
   netplay:

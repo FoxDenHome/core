@@ -2,16 +2,9 @@
 # (buildNpmPackage, deps straight from its package-lock.json).
 name: sheetfox
 
-concurrency:
-  group: sheetfox-${{ github.ref }}
-  cancel-in-progress: true
-
+# Called by pr-checks.yml in PRs, which has the paths it runs for
 on:
-  pull_request:
-    paths:
-      - '.forgejo/workflows/sheetfox.yml'
-      - 'sheetfox/**'
-      - '!sheetfox/README.md'
+  workflow_call:
 
 jobs:
   sheetfox:

@@ -2,16 +2,9 @@
 # builds (nix/modules/lib/udm.nix), deployed by unifi/unifi.py apply --only apps.
 name: NTP server
 
-concurrency:
-  group: ntpd-${{ github.ref }}
-  cancel-in-progress: true
-
+# Called by pr-checks.yml in PRs, which has the paths it runs for
 on:
-  pull_request:
-    paths:
-      - '.forgejo/workflows/ntpd.yml'
-      - 'ntpd/**'
-      - '!ntpd/README.md'
+  workflow_call:
 
 jobs:
   ntpd:

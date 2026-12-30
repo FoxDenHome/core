@@ -1,17 +1,9 @@
 # Builds and tests backupmgr/. nix builds it as nix/packages/backupmgr, for every host with foxDen.services.backupmgr.
 name: backupmgr
 
-concurrency:
-  group: backupmgr-${{ github.ref }}
-  cancel-in-progress: true
-
+# Called by pr-checks.yml in PRs, which has the paths it runs for
 on:
-  pull_request:
-    paths:
-      - '.forgejo/actions/go-cache/**'
-      - '.forgejo/workflows/backupmgr.yml'
-      - 'backupmgr/**'
-      - '!backupmgr/README.md'
+  workflow_call:
 
 jobs:
   backupmgr:

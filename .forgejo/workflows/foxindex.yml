@@ -2,17 +2,9 @@
 # builds nginx with it and runs the tests against that nginx. The mirror and nasweb run it.
 name: foxindex
 
-concurrency:
-  group: foxindex-${{ github.ref }}
-  cancel-in-progress: true
-
+# Called by pr-checks.yml in PRs, which has the paths it runs for
 on:
-  pull_request:
-    paths:
-      - '.forgejo/workflows/foxindex.yml'
-      - 'nix/packages/foxindex/**'
-      - 'foxindex/**'
-      - '!foxindex/**.md'
+  workflow_call:
 
 jobs:
   foxindex:

@@ -3,16 +3,9 @@
 # nvfw-mirror/pyproject.toml.
 name: nvfw-mirror
 
-concurrency:
-  group: nvfw-mirror-${{ github.ref }}
-  cancel-in-progress: true
-
+# Called by pr-checks.yml in PRs, which has the paths it runs for
 on:
-  pull_request:
-    paths:
-      - '.forgejo/workflows/nvfw-mirror.yml'
-      - 'nvfw-mirror/**'
-      - '!nvfw-mirror/README.md'
+  workflow_call:
 
 jobs:
   nvfw-mirror:

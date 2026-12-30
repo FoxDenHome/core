@@ -2,17 +2,9 @@
 # a Mac and aren't checked.
 name: VPN
 
-concurrency:
-  group: vpn-${{ github.ref }}
-  cancel-in-progress: true
-
+# Called by pr-checks.yml in PRs, which has the paths it runs for
 on:
-  pull_request:
-    paths:
-      - '.forgejo/actions/go-cache/**'
-      - '.forgejo/workflows/vpn.yml'
-      - 'vpn/**'
-      - '!vpn/README.md'
+  workflow_call:
 
 jobs:
   vpn:

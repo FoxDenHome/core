@@ -3,17 +3,9 @@
 # bumps the components, but some of those (libdyson-rest, teslajsonpy) only move by hand.
 name: hass-components
 
-concurrency:
-  group: hass-components-${{ github.ref }}
-  cancel-in-progress: true
-
+# Called by pr-checks.yml in PRs, which has the paths it runs for
 on:
-  pull_request:
-    paths:
-      - '.forgejo/workflows/hass-components.yml'
-      - 'nix/packages/foxden-hass-components/**'
-      # Home Assistant and most of the requirements come from nixpkgs
-      - 'nix/flake.lock'
+  workflow_call:
 
 jobs:
   hass-components:

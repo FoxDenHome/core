@@ -6,13 +6,9 @@ concurrency:
   group: netcmdr-${{ github.ref }}
   cancel-in-progress: true
 
+# Called by pr-checks.yml in PRs, which has the paths it runs for
 on:
-  pull_request:
-    paths:
-      - '.forgejo/workflows/netcmdr.yml'
-      - 'nix/packages/netcmdr/**'
-      - 'netcmdr/**'
-      - '!netcmdr/**.md'
+  workflow_call:
   push:
     branches:
       - main
@@ -24,7 +20,7 @@ on:
 
 jobs:
   netcmdr:
-    if: github.event_name == 'pull_request'
+    if: startsWith(github.ref, 'refs/pull/')
     runs-on: nix
     env:
       NIX_CONFIG: access-tokens = github.com=${{ secrets.EXT_GITHUB_TOKEN }}
@@ -63,7 +59,8 @@ jobs:
         run: nix develop ../nix#netcmdr --command cargo test --workspace
 
   package:
-    if: github.event_name == 'pull_request'
+    name: netcmdr-package
+    if: startsWith(github.ref, 'refs/pull/')
     runs-on: nix
     env:
       NIX_CONFIG: access-tokens = github.com=${{ secrets.EXT_GITHUB_TOKEN }}
@@ -78,7 +75,8 @@ jobs:
   # PRs can only read caches written on main, and each runner keeps its own, so this
   # fills both runners' whenever the dependencies change
   cache:
-    if: github.event_name != 'pull_request' && github.event_name != 'schedule'
+    name: netcmdr-cache
+    if: ${{ !startsWith(github.ref, 'refs/pull/') && github.event_name != 'schedule' }}
     strategy:
       fail-fast: false
       matrix:

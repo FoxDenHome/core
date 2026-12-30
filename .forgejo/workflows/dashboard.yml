@@ -3,17 +3,9 @@
 # unifi/unifi.py apply --only apps.
 name: Dashboard
 
-concurrency:
-  group: dashboard-${{ github.ref }}
-  cancel-in-progress: true
-
+# Called by pr-checks.yml in PRs, which has the paths it runs for
 on:
-  pull_request:
-    paths:
-      - '.forgejo/actions/go-cache/**'
-      - '.forgejo/workflows/dashboard.yml'
-      - 'dashboard/**'
-      - '!dashboard/README.md'
+  workflow_call:
 
 jobs:
   dashboard:

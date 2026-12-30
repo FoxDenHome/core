@@ -1,17 +1,9 @@
 # Builds and tests uds-proxy/. nix builds it as nix/packages/uds-proxy, for the hosts running OpenSearch (modules/nixos/services/databases/opensearch.nix).
 name: uds-proxy
 
-concurrency:
-  group: uds-proxy-${{ github.ref }}
-  cancel-in-progress: true
-
+# Called by pr-checks.yml in PRs, which has the paths it runs for
 on:
-  pull_request:
-    paths:
-      - '.forgejo/actions/go-cache/**'
-      - '.forgejo/workflows/uds-proxy.yml'
-      - 'uds-proxy/**'
-      - '!uds-proxy/README.md'
+  workflow_call:
 
 jobs:
   uds-proxy:

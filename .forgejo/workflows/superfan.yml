@@ -1,17 +1,9 @@
 # Builds and tests superfan/. nix builds it as nix/packages/superfan, for bengalfox (fan control) and the IPMI setup (modules/nixos/ipmiconfig.nix).
 name: superfan
 
-concurrency:
-  group: superfan-${{ github.ref }}
-  cancel-in-progress: true
-
+# Called by pr-checks.yml in PRs, which has the paths it runs for
 on:
-  pull_request:
-    paths:
-      - '.forgejo/actions/go-cache/**'
-      - '.forgejo/workflows/superfan.yml'
-      - 'superfan/**'
-      - '!superfan/README.md'
+  workflow_call:
 
 jobs:
   superfan:

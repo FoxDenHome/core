@@ -1,12 +1,9 @@
 # Builds tinytime/ (ESP32-P4 firmware) and, on main, flashes it over OTA.
 name: tinytime
 
+# Called by pr-checks.yml in PRs, which has the paths it runs for
 on:
-  pull_request:
-    paths:
-      - '.forgejo/workflows/tinytime.yml'
-      - 'tinytime/**'
-      - '!tinytime/README.md'
+  workflow_call:
   push:
     branches:
       - main
@@ -36,6 +33,7 @@ env:
 
 jobs:
   build:
+    name: tinytime-build
     runs-on: nix
     strategy:
       fail-fast: false
@@ -68,8 +66,9 @@ jobs:
           key: platformio-v2-${{ matrix.env }}-${{ hashFiles('tinytime/platformio.ini') }}
 
   deploy:
+    name: tinytime-deploy
     # Not build: this job type-checks and builds everything again itself
-    if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    if: github.ref == 'refs/heads/main'
     runs-on: nix
     defaults:
       run:

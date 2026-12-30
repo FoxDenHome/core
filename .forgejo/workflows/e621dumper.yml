@@ -2,16 +2,9 @@
 # (buildNpmPackage, deps straight from its package-lock.json).
 name: e621dumper
 
-concurrency:
-  group: e621dumper-${{ github.ref }}
-  cancel-in-progress: true
-
+# Called by pr-checks.yml in PRs, which has the paths it runs for
 on:
-  pull_request:
-    paths:
-      - '.forgejo/workflows/e621dumper.yml'
-      - 'e621dumper/**'
-      - '!e621dumper/README.md'
+  workflow_call:
 
 jobs:
   e621dumper:

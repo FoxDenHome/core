@@ -2,17 +2,9 @@
 # the agent on every host (modules/nixos/services/foxcompute.nix).
 name: foxcompute
 
-concurrency:
-  group: foxcompute-${{ github.ref }}
-  cancel-in-progress: true
-
+# Called by pr-checks.yml in PRs, which has the paths it runs for
 on:
-  pull_request:
-    paths:
-      - '.forgejo/actions/go-cache/**'
-      - '.forgejo/workflows/foxcompute.yml'
-      - 'foxcompute/**'
-      - '!foxcompute/README.md'
+  workflow_call:
 
 jobs:
   foxcompute:

@@ -4,20 +4,9 @@
 # islandfox runs. Neither is flashed from here: the ESPHome dashboard does that.
 name: nixieclock
 
-concurrency:
-  group: nixieclock-${{ github.ref }}
-  cancel-in-progress: true
-
+# Called by pr-checks.yml in PRs, which has the paths it runs for
 on:
-  pull_request:
-    paths:
-      - '.forgejo/workflows/nixieclock.yml'
-      - 'nix/packages/nixieclock/**'
-      - 'nixieclock/**'
-      - '!nixieclock/**.md'
-      - 'homeassistant/esphome/custom-clock-nixie-dori.yaml'
-      - 'homeassistant/esphome/base/**'
-      - 'homeassistant/esphome/components/stk500v2/**'
+  workflow_call:
 
 jobs:
   nixieclock:
