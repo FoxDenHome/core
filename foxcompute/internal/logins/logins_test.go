@@ -1,11 +1,13 @@
 package logins
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -14,9 +16,11 @@ import (
 )
 
 type fake struct {
+	homes   string
 	up      map[int]string
 	starts  int
 	failing bool
+	blocked error
 	silent  bool  // systemd doesn't answer
 	limits  []int // MemoryLimitMB of each change
 	all     []int // limits of all claims together
@@ -44,7 +48,14 @@ func (f *fake) limitAll(memoryMB int) error {
 	f.all = append(f.all, memoryMB)
 	return nil
 }
-func (f *fake) onBattery() bool { return f.battery }
+func (f *fake) allowed() error                    { return f.blocked }
+func (f *fake) enforce(map[int]report.Order, int) {}
+func (f *fake) environment(int) string            { return "A=b" }
+func (f *fake) dir(slot int) string               { return filepath.Join(f.homes, strconv.Itoa(slot)) }
+func (f *fake) home(slot int) string              { return filepath.Join(f.dir(slot), "home") }
+func (f *fake) makeHome(slot, uid, gid int) error { return makeDirs(f.dir(slot), uid, gid) }
+func (f *fake) deleteHome(slot int) error         { return removeDirs(f.dir(slot)) }
+func (f *fake) onBattery() bool                   { return f.battery }
 func (f *fake) inhibit() (*lock, error) {
 	if f.failing {
 		return nil, errors.New("no")
@@ -74,7 +85,7 @@ type env struct {
 
 func newEnv(t *testing.T) *env {
 	dir := t.TempDir()
-	e := &env{t: t, sys: &fake{up: map[int]string{}}, at: time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)}
+	e := &env{t: t, sys: &fake{homes: dir + "/homes", up: map[int]string{}}, at: time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)}
 	e.restart(Config{Slots: 2, Port: 2300, User: "u", Dir: dir + "/homes", RunDir: dir + "/run", Orders: dir + "/orders"})
 	if err := errors.Join(os.Mkdir(e.cfg.Dir, 0o755), os.Mkdir(e.cfg.RunDir, 0o755)); err != nil {
 		t.Fatal(err)
@@ -174,6 +185,26 @@ func TestRestartKeepsLogins(t *testing.T) {
 	e.step()
 	if len(e.sys.up) != 0 || exists(e.file("1")) {
 		t.Error("a claim goes on after its end")
+	}
+}
+
+func TestExpiredIsNotEnforced(t *testing.T) {
+	e := newEnv(t)
+	o := e.claim("c-b", 2)
+	o.Expires = e.at.Add(2 * time.Hour)
+	e.order(e.claim("c-a", 1), o)
+	e.at = e.at.Add(time.Hour)
+	if got := e.currentOrders(); len(got) != 1 || got[2].Claim != "c-b" {
+		t.Errorf("%+v", got)
+	}
+}
+
+func TestEndAll(t *testing.T) {
+	e := newEnv(t)
+	e.order(e.claim("c-a", 1), e.claim("c-b", 2))
+	e.step()
+	if err := e.EndAll(); err != nil || len(e.sys.up) != 0 || exists(filepath.Join(e.cfg.Dir, "1")) || exists(filepath.Join(e.cfg.Dir, "2")) {
+		t.Errorf("%v, up %v", err, e.sys.up)
 	}
 }
 
@@ -352,6 +383,28 @@ func TestBadOrders(t *testing.T) {
 	e.readOrders()
 	if len(e.orders) != 1 {
 		t.Error("followed a symlink")
+	}
+}
+
+func TestBlocked(t *testing.T) {
+	dir := t.TempDir()
+	sys := &fake{homes: dir, up: map[int]string{}, blocked: errors.New("ask a person")}
+	m := &Manager{cfg: Config{Dir: dir, Status: filepath.Join(dir, "status.json")}, sys: sys, now: time.Now}
+	file := filepath.Join(dir, report.Blocked)
+	done, stop := context.WithCancel(t.Context())
+	stop() // it would start the program again
+	if err := m.waitAllowed(done); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(file); err != nil || string(b) != "ask a person\n" {
+		t.Errorf("%q %v", b, err)
+	}
+	sys.blocked = nil
+	if err := m.waitAllowed(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(file); !errors.Is(err, os.ErrNotExist) {
+		t.Error("still blocked", err)
 	}
 }
 

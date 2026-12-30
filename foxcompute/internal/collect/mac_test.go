@@ -43,6 +43,12 @@ CPU usage: 50.0% user, 40.0% sys, 10.0% idle
 
 Processes: 400 total, 3 running, 397 sleeping, 2001 threads
 CPU usage: 20.5% user, 5.25% sys, 74.25% idle
+
+PID    UID   %CPU  MEM
+900    60802 150.0 1536M+
+901    60802 50.0  512M
+902    60800 90.0  1G
+903    501   90.0  1G
 `,
 	"ps": ` 150.0 1048576 clang
   50.0 1048576 clang
@@ -56,7 +62,7 @@ CPU usage: 20.5% user, 5.25% sys, 74.25% idle
 }
 
 func TestCollectMac(t *testing.T) {
-	c := New(Options{Disks: []string{"/"}})
+	c := New(Options{Disks: []string{"/"}, ClaimUIDs: 60800})
 	c.run = func(_ context.Context, name string, _ ...string) string { return macOutput[filepath.Base(name)] }
 	r := c.collectMac(context.Background(), time.Unix(1798003600, 0))
 	if r.CPU.Model != "Apple M1" || r.CPU.Year != 2020 || r.CPU.Threads != 8 || r.CPU.Cores != 8 || r.CPU.Sockets != 1 {
@@ -74,6 +80,9 @@ func TestCollectMac(t *testing.T) {
 	}
 	if len(r.Top) != 2 || r.Top[0] != (report.Unit{Name: "clang", Cores: 2, MemoryGB: 2}) || r.Top[1].Name != "Google Chrome Helper" {
 		t.Errorf("top: %+v", r.Top)
+	}
+	if len(r.ClaimCores) != 1 || r.ClaimCores[2] != 2 || r.ClaimMemoryGB[2] != 2 {
+		t.Errorf("claims: %v cores, %v GB", r.ClaimCores, r.ClaimMemoryGB)
 	}
 	if len(r.GPUs) != 1 || r.GPUs[0].Name != "Apple M1 GPU" || *r.GPUs[0].BusyPercent != 42 {
 		t.Errorf("GPUs: %+v", r.GPUs)

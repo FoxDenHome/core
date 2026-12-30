@@ -30,6 +30,7 @@ func main() {
 	flag.StringVar(&cfg.Pasta, "pasta", "", "path of pasta, for untrusted claims")
 	flag.StringVar(&cfg.SocketProxy, "socket-proxy", "", "path of systemd-socket-proxyd, for untrusted claims")
 	checkBlocked := flag.Bool("check-blocked", false, "only check that this process can't reach the host's localhost")
+	endAll := flag.Bool("end-all", false, "end all claims, delete what they have, and exit; for uninstalling")
 	groups := flag.String("gpu-groups", "", "comma-separated groups for claims of a GPU")
 	flag.Parse()
 	if *checkBlocked {
@@ -42,6 +43,13 @@ func main() {
 	cfg.Status = cfg.RunDir + "/status.json"
 	if *groups != "" {
 		cfg.GPUGroups = strings.Split(*groups, ",")
+	}
+	if *endAll {
+		if err := logins.New(cfg).EndAll(); err != nil {
+			slog.Error("ending the claims", "err", err)
+			os.Exit(1)
+		}
+		return
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()

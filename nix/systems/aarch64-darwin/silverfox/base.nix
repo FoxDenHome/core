@@ -5,6 +5,7 @@
   foxDen.server.enable = true;
   foxDen.autoLogin.enable = true;
   foxDen.deploy.push.enable = true;
+  foxDen.services.foxcompute-agent.logins.enable = true;
   # Needs its registration in secrets/silverfox.yaml first (README.md, Macs)
   foxDen.services.forgejo-runner.enable = false;
 

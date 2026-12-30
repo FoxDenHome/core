@@ -4,7 +4,8 @@
 //
 // A login is one of a fixed number of users (slots) with their own UID and
 // subordinate UIDs, and an SSH server that runs as that user in a systemd unit.
-// All that is started over it stays in that unit, which has the claim's limits.
+// All that is started over it stays in that unit, which has the claim's limits. On macOS
+// it is a job of launchd's instead, and all that the user runs.
 package logins
 
 import (
@@ -17,9 +18,12 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -32,6 +36,7 @@ const (
 	// The hub's claims are at most a day long
 	longest    = 25 * time.Hour
 	retryAfter = 30 * time.Second
+	askAgain   = 5 * time.Second // whether we are allowed now
 
 	maxThreads  = 1 << 16
 	maxMemoryMB = 1 << 30
@@ -56,15 +61,24 @@ type Config struct {
 	Pasta, SocketProxy string
 }
 
-// system is what tests replace.
+// system is what differs between Linux (systemd) and macOS (launchd), and what tests replace.
 type system interface {
 	start(slot int, o report.Order) error
 	limit(slot int, o report.Order) error // changes the limits of what runs
 	limitAll(memoryMB int) error          // of all claims together
+	// enforce is called every second, for limits that nothing else keeps claims to
+	enforce(orders map[int]report.Order, memoryMB int)
 	stop(slot int) error
 	running(slot int) (bool, error)
 	ids(slot int) (uid, gid int, err error)
-	hostKey(file string) error // with the public one in file.pub
+	hostKey(file string) error   // with the public one in file.pub
+	environment(slot int) string // more variables, as in sshd's SetEnv
+	home(slot int) string
+	// makeHome is also for one that is there already, but maybe not mounted since a reboot
+	makeHome(slot, uid, gid int) error
+	deleteHome(slot int) error // once the login is stopped
+	// allowed fails if a person has to allow this program something first
+	allowed() error
 	onBattery() bool
 	inhibit() (*lock, error) // keeps the machine awake
 }
@@ -88,7 +102,11 @@ type Manager struct {
 
 func New(cfg Config) *Manager {
 	m := &Manager{cfg: cfg, now: time.Now, orders: map[int]report.Order{}, status: map[int]report.Login{}}
-	m.sys = systemd{cfg}
+	if runtime.GOOS == "darwin" {
+		m.sys = &launchd{cfg: cfg}
+	} else {
+		m.sys = systemd{cfg}
+	}
 	return m
 }
 
@@ -98,6 +116,9 @@ func (m *Manager) Run(ctx context.Context) error {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return err
 		}
+	}
+	if err := m.waitAllowed(ctx); err != nil || ctx.Err() != nil {
+		return err
 	}
 	var wg sync.WaitGroup
 	for slot := 1; slot <= m.cfg.Slots; slot++ {
@@ -131,6 +152,7 @@ func (m *Manager) Run(ctx context.Context) error {
 				failed = m.now()
 			}
 		}
+		m.sys.enforce(m.currentOrders(), m.memoryMB)
 		if now := m.statusJSON(); !slices.Equal(now, last) {
 			if err := writeFile(m.cfg.Status, now, 0o644, 0); err != nil {
 				slog.Error("writing the status", "err", err)
@@ -145,6 +167,37 @@ func (m *Manager) Run(ctx context.Context) error {
 	}
 	wg.Wait()
 	return nil
+}
+
+// waitAllowed returns once logins can be made. Until then the agent reports that there are none here.
+func (m *Manager) waitAllowed(ctx context.Context) error {
+	blocked := filepath.Join(filepath.Dir(m.cfg.Status), report.Blocked)
+	reason := m.sys.allowed()
+	if reason == nil {
+		if err := os.Remove(blocked); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
+	if _, err := os.Lstat(blocked); errors.Is(err, fs.ErrNotExist) { // the first time
+		slog.Error("logins can't be made here", "err", reason)
+		if err := writeFile(blocked, []byte(reason.Error()+"\n"), 0o644, 0); err != nil {
+			return err
+		}
+		if err := m.EndAll(); err != nil { // the hub ends the claims, too
+			slog.Error("ending the claims", "err", err)
+		}
+	}
+	sleep(ctx, askAgain)
+	if ctx.Err() != nil {
+		return nil
+	}
+	// What a program is allowed may only count from its next start
+	program, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	return syscall.Exec(program, os.Args, os.Environ())
 }
 
 func sleep(ctx context.Context, d time.Duration) {
@@ -188,6 +241,32 @@ func (m *Manager) readOrders() {
 	if o.MemoryMB > 0 && o.MemoryMB <= maxMemoryMB {
 		m.memoryMB = o.MemoryMB
 	}
+}
+
+// currentOrders are those that aren't over, which they also are if the hub can't say so.
+func (m *Manager) currentOrders() map[int]report.Order {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := map[int]report.Order{}
+	for slot, o := range m.orders {
+		if m.now().Before(o.Expires) {
+			out[slot] = o
+		}
+	}
+	return out
+}
+
+// EndAll ends all claims and deletes what they have, for when this is uninstalled. It must not run already.
+func (m *Manager) EndAll() error {
+	var errs []error
+	for slot := 1; slot <= m.cfg.Slots; slot++ {
+		_, _, err := m.sys.ids(slot)
+		if _, unknown := errors.AsType[user.UnknownUserError](err); unknown {
+			continue // half installed
+		}
+		errs = append(errs, m.clean(slot))
+	}
+	return errors.Join(errs...)
 }
 
 func (m *Manager) limitAll() error {
@@ -359,7 +438,7 @@ func (m *Manager) mark(slot int, o report.Order) error {
 }
 
 func (m *Manager) clean(slot int) error {
-	// Everything the user runs is in the unit, so nobody is left who could
+	// Everything the user runs is stopped, so nobody is left who could
 	// write to the home while it is deleted
 	if err := m.sys.stop(slot); err != nil {
 		return err
@@ -367,15 +446,37 @@ func (m *Manager) clean(slot int) error {
 	if err := os.RemoveAll(filepath.Join(m.cfg.RunDir, fmt.Sprint(slot))); err != nil {
 		return err
 	}
-	// RemoveAll doesn't follow symlinks. The marker goes last.
-	if err := os.RemoveAll(filepath.Join(m.slotDir(slot), "home")); err != nil {
-		return err
-	}
-	if err := os.RemoveAll(filepath.Join(m.slotDir(slot), "tmp")); err != nil {
+	if err := m.sys.deleteHome(slot); err != nil {
 		return err
 	}
 	slog.Info("cleaned up", "slot", slot)
-	return os.RemoveAll(m.slotDir(slot))
+	return os.RemoveAll(m.slotDir(slot)) // the marker goes last
+}
+
+// makeDirs makes a home and a /tmp in a slot's directory.
+func makeDirs(slotDir string, uid, gid int) error {
+	for name, mode := range map[string]os.FileMode{"home": 0o700, "tmp": 0o700 | os.ModeSticky} {
+		dir := filepath.Join(slotDir, name)
+		err := os.Mkdir(dir, 0o700)
+		if errors.Is(err, fs.ErrExist) {
+			continue // after a reboot
+		}
+		if err == nil {
+			err = errors.Join(os.Chmod(dir, mode), os.Lchown(dir, uid, gid))
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// removeDirs doesn't follow symlinks.
+func removeDirs(slotDir string) error {
+	if err := os.RemoveAll(filepath.Join(slotDir, "home")); err != nil {
+		return err
+	}
+	return os.RemoveAll(filepath.Join(slotDir, "tmp"))
 }
 
 func (m *Manager) writeKeys(slot, gid int, keys []string) error {
@@ -390,7 +491,6 @@ func (m *Manager) setUp(slot int, o report.Order, fresh bool) (hostKey string, e
 	if err := m.sys.stop(slot); err != nil {
 		return "", err
 	}
-	home, tmp := filepath.Join(m.slotDir(slot), "home"), filepath.Join(m.slotDir(slot), "tmp")
 	if fresh {
 		if err := os.MkdirAll(m.slotDir(slot), 0o755); err != nil {
 			return "", err
@@ -399,17 +499,8 @@ func (m *Manager) setUp(slot int, o report.Order, fresh bool) (hostKey string, e
 			return "", err
 		}
 	}
-	for dir, mode := range map[string]os.FileMode{home: 0o700, tmp: 0o700 | os.ModeSticky} {
-		err := os.Mkdir(dir, 0o700)
-		if errors.Is(err, fs.ErrExist) {
-			continue // after a reboot
-		}
-		if err == nil {
-			err = errors.Join(os.Chmod(dir, mode), os.Lchown(dir, uid, gid))
-		}
-		if err != nil {
-			return "", err
-		}
+	if err := m.sys.makeHome(slot, uid, gid); err != nil {
+		return "", err
 	}
 
 	run := filepath.Join(m.cfg.RunDir, fmt.Sprint(slot))
@@ -439,7 +530,7 @@ func (m *Manager) setUp(slot int, o report.Order, fresh bool) (hostKey string, e
 	// The builds run in the Nix daemon, outside of the claim's limits
 	nix := fmt.Sprintf("cores = %d\nmax-jobs = 1\n", o.Threads)
 	if o.Untrusted {
-		nix += untrustedNix(home)
+		nix += untrustedNix(m.sys.home(slot))
 		if err := writeFile(filepath.Join(run, "resolv.conf"), []byte(untrustedResolvers), 0o644, 0); err != nil {
 			return "", err
 		}
@@ -486,8 +577,8 @@ ClientAliveInterval 60
 ClientAliveCountMax 10
 MaxSessions 100
 Subsystem sftp internal-sftp
-SetEnv FOXCOMPUTE_CLAIM=%s OMP_NUM_THREADS=%d NIX_USER_CONF_FILES=%s/nix.conf XDG_RUNTIME_DIR=/run/%s%s
-`, listen, m.cfg.Port+slot, run, run, m.cfg.User, slot, o.Claim, o.Threads, run, unit(slot), path)
+SetEnv FOXCOMPUTE_CLAIM=%s OMP_NUM_THREADS=%d NIX_USER_CONF_FILES=%s/nix.conf %s%s
+`, listen, m.cfg.Port+slot, run, run, m.cfg.User, slot, o.Claim, o.Threads, run, m.sys.environment(slot), path)
 }
 
 func writeFile(path string, b []byte, mode os.FileMode, gid int) error {
@@ -504,6 +595,35 @@ func writeFile(path string, b []byte, mode os.FileMode, gid int) error {
 		return err
 	}
 	return os.Rename(tmp, path)
+}
+
+// lookup is the UID and GID of a user.
+func lookup(name string) (uid, gid int, err error) {
+	u, err := user.Lookup(name)
+	if err != nil {
+		return 0, 0, err
+	}
+	if uid, err = strconv.Atoi(u.Uid); err != nil {
+		return 0, 0, err
+	}
+	gid, err = strconv.Atoi(u.Gid)
+	return uid, gid, err
+}
+
+func generateKey(file string) error {
+	return command("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "", "-f", file)
+}
+
+// answers waits for the SSH server of a login that was just started.
+func answers(port int) error {
+	var err error
+	for range 50 {
+		if err = greeted(fmt.Sprintf("127.0.0.1:%d", port)); err == nil {
+			return nil
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	return fmt.Errorf("the SSH server doesn't answer: %w", err)
 }
 
 func command(name string, args ...string) error {

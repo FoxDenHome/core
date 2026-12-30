@@ -105,6 +105,7 @@ Setting one up, over SSH as its admin (Remote Login with "Allow full disk access
 3. `sudo nix --extra-experimental-features 'nix-command flakes' run 'git+https://git.foxden.network/FoxDen/core?dir=nix#darwinConfigurations.<host>.config.system.build.darwin-rebuild' -- switch --flake 'git+https://git.foxden.network/FoxDen/core?dir=nix#<host>'`
 4. Secrets: add the host key (`ssh-to-age < /etc/ssh/ssh_host_ed25519_key.pub`) to `nix/.sops.yaml`, run `sops updatekeys` on `secrets/shared.yaml` and `secrets/foxcompute-agent.yaml`, then set `foxDen.sops.available = true`.
 5. For a Forgejo runner, make `secrets/<host>.yaml` with `forgejo-runner-registration` (the runner's `.runner` file), then set `foxDen.services.forgejo-runner.enable = true`.
+6. For agents to work there (foxcompute claims), set `foxDen.services.foxcompute-agent.logins.enable = true`. After the deploy, a person has to allow it once at the Mac's screen (Screen Sharing works): System Settings, Privacy & Security, Full Disk Access, +, Cmd-Shift-G, `/usr/local/bin/foxcompute-logins`. Until then it is only listed, and `/opt/foxcompute/run/blocked` says why. Updates keep it.
 
 With a runner, workflows get a Mac with `runs-on: macos`. Jobs run on the machine itself, as the user `forgejo-runner`, two at a time, and what they leave outside of their work directory stays. The Mac's firewall keeps them off the LAN, except for git and DNS.
 
