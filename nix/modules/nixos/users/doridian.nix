@@ -46,10 +46,19 @@ in
       group = "users";
     };
 
-    # Its User= only resolves through kanidm-unixd
+    # Its User= only resolves through nscd and kanidm-unixd. A switch stops both and
+    # restarts this before it starts them again, so it has to pull them in itself.
+    # After nix-daemon, so it doesn't talk to one that is about to be restarted.
     systemd.services.home-manager-doridian = lib.mkIf fromKanidm {
-      wants = [ "kanidm-unixd.service" ];
-      after = [ "kanidm-unixd.service" ];
+      wants = [
+        "nscd.service"
+        "kanidm-unixd.service"
+      ];
+      after = [
+        "nscd.service"
+        "kanidm-unixd.service"
+        "nix-daemon.service"
+      ];
     };
 
     # A restored home already has files here; move them aside instead of failing activation

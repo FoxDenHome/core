@@ -49,6 +49,16 @@
       };
     };
 
+    # nix.settings.allowed-users has groups from Kanidm, which are only reachable
+    # through nscd. A nix-daemon that looks up a user while nscd is down stops asking
+    # nscd, and then refuses everyone from Kanidm long after it is back. So never start
+    # it before nscd (a switch would), and restart it whenever nscd changes.
+    systemd.services.nix-daemon = {
+      wants = [ "nscd.service" ];
+      after = [ "nscd.service" ];
+      restartTriggers = [ config.systemd.units."nscd.service".unit ];
+    };
+
     services.openssh = {
       authorizedKeysCommand = "/run/wrappers/bin/kanidm_ssh_authorizedkeys %u";
       authorizedKeysCommandUser = "nobody";
