@@ -94,14 +94,27 @@ in
       # Always the hardware MAC on wifi (scans still randomize)
       wifi.macAddress = "permanent";
     };
-    firewall = {
-      # Syncthing
-      allowedTCPPorts = [ 22000 ];
-      allowedUDPPorts = [
-        21027
-        22000
-      ];
-    };
+    # Desktop software (Syncthing, casting, games, UPnP, dev servers) listens on all
+    # kinds of high ports, so only the low ones, where the system services are, are closed
+    firewall =
+      let
+        highPorts = [
+          {
+            from = 4096;
+            to = 65535;
+          }
+        ];
+      in
+      {
+        allowedTCPPortRanges = highPorts;
+        allowedUDPPortRanges = highPorts;
+        # Discovery (SSDP, mDNS, WS-Discovery, ...) on any port, as conntrack doesn't match
+        # it to anything we sent. Without the IGMP queries, switches that snoop IGMP stop
+        # sending us our groups after a few minutes (IPv6's MLD is let in with ICMPv6).
+        extraInputRules = ''
+          fib daddr type { broadcast, multicast } meta l4proto { udp, igmp } accept
+        '';
+      };
   };
 
   services = {
