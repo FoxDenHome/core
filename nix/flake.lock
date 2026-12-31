@@ -70,11 +70,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798581313,
-        "narHash": "sha256-WkQ6x69JPN9XVZz0FYyAuS0HGkdaMUCeQ7ZgbL7Pbcw=",
+        "lastModified": 1798688569,
+        "narHash": "sha256-r58JGzs0th8yoK+lUQ7KKtpg4cZnC7tP8B9LNg5B5FI=",
         "owner": "Doridian",
         "repo": "DarkSignsOnline",
-        "rev": "f6daa334e1c6cde11069ccffac23f82de3cbd9b4",
+        "rev": "d73860d02c1ea62a4ac48ddcae1825ee96d9443c",
         "type": "github"
       },
       "original": {
@@ -168,11 +168,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798625128,
-        "narHash": "sha256-UJsOFe6Ii5MK8bjpIAvvWugGlc5MQIulBgBoJhVvVmI=",
+        "lastModified": 1798734104,
+        "narHash": "sha256-EBfOTNraBMMW7TN1BMB571D4r5aC3E7eRLOfl+CaSck=",
         "owner": "nix-community",
         "repo": "home-manager",
-        "rev": "92be9b8251824b857fdc27ace1b413b00a3a53d3",
+        "rev": "74d075d0d6b249101f52b7c9c2ad9f3967442931",
         "type": "github"
       },
       "original": {
@@ -217,11 +217,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798585263,
-        "narHash": "sha256-IaguZMRPHfIkNPBiPjqYcJExHly2I5rM6LPM+hXiFew=",
+        "lastModified": 1798672928,
+        "narHash": "sha256-PZmF6FQkEyTeTAyeYvwscWH1UxgyTZv39wgP8ZgiYMg=",
         "owner": "xddxdd",
         "repo": "nix-cachyos-kernel",
-        "rev": "e3bfbe50d716a7ed658d08225506be32df01a9d9",
+        "rev": "46a3c95a99f9133876b98b265bfe65a63afdbf4d",
         "type": "github"
       },
       "original": {
