@@ -26,6 +26,9 @@ let
       public = true;
       lan = false;
       accounts = true;
+      # For Prometheus, which is on the same network. They name no players, and
+      # only the game's port is forwarded from the internet
+      metrics = "[::]:${toString cfg.metricsPort}";
     };
 
   consoleCli = pkgs.writeShellScriptBin "brickstead-console" ''
@@ -78,6 +81,11 @@ in
               type = lib.types.port;
               default = 4433;
               description = "UDP port";
+            };
+            metricsPort = lib.mkOption {
+              type = lib.types.port;
+              default = 9433;
+              description = "TCP port of /metrics (monitoring/prometheus/prometheus-scrape.yml has it, too)";
             };
             seed = lib.mkOption {
               type = lib.types.nullOr lib.types.ints.unsigned;
