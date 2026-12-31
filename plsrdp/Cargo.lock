@@ -410,7 +410,7 @@ dependencies = [
  "regex",
  "rustc-hash",
  "shlex 2.0.1",
- "syn 3.0.15",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -4012,18 +4012,18 @@ checksum = "adb6935a6f5c20170eeceb1a3835a49e12e19d792f6dd344ccc76a985ca5a6ca"
 
 [[package]]
 name = "thiserror"
-version = "2.0.28"
+version = "2.0.29"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4dc5c747d4823c24c0773989248e657999da4f3e6eba09d54d797c5f3f74dced"
+checksum = "c1dfcc3ba68cfafb6c61ba4d65260ba1bc77fc3491e9f6f29de85a9f48131259"
 dependencies = [
  "thiserror-impl",
 ]
 
 [[package]]
 name = "thiserror-impl"
-version = "2.0.28"
+version = "2.0.29"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "285a655135c72c8fd80c76908cedb9aeff76faef0b3dc113efee16578a50aa0d"
+checksum = "eadf10195abdb4749cc4199321ffc9da4ec62c481aa6d067817aa9ae5b730a15"
 dependencies = [
  "proc-macro2",
  "quote",
