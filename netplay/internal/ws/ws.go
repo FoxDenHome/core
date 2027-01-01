@@ -1,5 +1,5 @@
-// Package ws is the little of WebSocket (RFC 6455) the signaling server
-// needs: text messages up to a size limit, pings, and closing. Both ends are
+// Package ws is the little of WebSocket (RFC 6455) a netplay server
+// needs: messages up to a size limit, pings, and closing. Both ends are
 // here: the server's Upgrade, and Dial for tests. (foxrun/internal/ws's twin.)
 package ws
 
@@ -297,6 +297,11 @@ func (c *Conn) writeLocked(op byte, payload []byte) error {
 // WriteText sends one text message.
 func (c *Conn) WriteText(msg []byte) error {
 	return c.write(OpText, msg)
+}
+
+// WriteBinary sends one binary message.
+func (c *Conn) WriteBinary(msg []byte) error {
+	return c.write(OpBinary, msg)
 }
 
 // Ping sends a ping; the peer's pong is swallowed by Read.

@@ -22,7 +22,7 @@ pkgs.buildGoModule {
   ];
 
   meta = {
-    description = "Signaling and STUN server for the decomps' online play";
+    description = "Signaling, STUN and meeting server for the decomps' online play";
     mainProgram = "foxden-netplay";
   };
 }

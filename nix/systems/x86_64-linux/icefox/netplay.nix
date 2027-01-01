@@ -4,7 +4,8 @@ let
 in
 {
   # Online play for the decomps' ports (netplay/): matchbox signaling at
-  # wss://netplay.doridian.net/<game>, STUN at stun:netplay.doridian.net:3478
+  # wss://netplay.doridian.net/<game>, STUN at stun:netplay.doridian.net:3478,
+  # and TerranDomain's own server at UDP 33335 and wss://netplay.doridian.net/terrandomain
   foxDen.services.netplay = {
     enable = true;
     host = "netplay";
@@ -22,11 +23,15 @@ in
         ];
       };
       webservice.enable = true;
-      # STUN, on icefox's own IPv4 (IPv6 reaches the host directly)
+      # STUN and TerranDomain, on icefox's own IPv4 (IPv6 reaches the host directly)
       firewall.portForwards = [
         {
           protocol = "udp";
           port = 3478;
+        }
+        {
+          protocol = "udp";
+          port = 33335;
         }
       ];
       addresses = [

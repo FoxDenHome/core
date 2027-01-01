@@ -13,6 +13,16 @@ binary, `foxden-netplay`, built from the standard library alone:
   learn their public addresses. It does no TURN: players behind a strict NAT
   (symmetric NAT, a firewall that lets no direct connection through) still
   can't connect.
+- **TerranDomain's meeting server** (`internal/meet`): the port of Empire
+  Earth has a protocol of its own (its `docs/NETWORK.md`, "Over the
+  internet"). The server has the list of open games and tells a guest and a
+  host each other's address. Where those two can't reach each other, and
+  for browsers, their game traffic goes **through this server**: at most
+  128 KB a second for each guest each way, and under 1 KB in a quiet game of
+  two. The game's programs use UDP 33335, its page `wss://netplay.doridian.net/terrandomain`
+  with one datagram in each message. `internal/meet` is a copy of
+  TerranDomain's `server/internal/meet`: change it there, where it's tested
+  with the game, and copy it here.
 
 ## The games
 
@@ -63,7 +73,7 @@ every 10 s).
 ```sh
 make          # bin/foxden-netplay
 make test     # go vet + go test
-make run      # ws://127.0.0.1:3536/GAME/ROOM, STUN on 127.0.0.1:3478
+make run      # ws://127.0.0.1:3536/GAME/ROOM, STUN on 127.0.0.1:3478, TerranDomain's games on :33335
 ```
 
 The ports' own clients were checked against this server as well: two native
