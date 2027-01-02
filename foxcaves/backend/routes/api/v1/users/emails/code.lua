@@ -24,22 +24,27 @@ R.register_route(
         end
 
         local redis_inst = redis.get_shared()
-        local codekey = 'emailkeys:' .. ngx.unescape_uri(args.code)
-        local res = redis_inst:hmget(codekey, 'user', 'action')
-        redis_inst:del(codekey)
+        local redis_hkey = 'emailkeys:' .. ngx.unescape_uri(args.code)
+        local res = redis_inst:hmget(redis_hkey, 'user', 'action', 'ehash')
+        redis_inst:del(redis_hkey)
         if utils.is_falsy_or_null(res) then
             return invalid_code()
         end
 
         local userid = res[1]
         local action = res[2]
-        if utils.is_falsy_or_null(userid) or utils.is_falsy_or_null(action) then
+        local emailhash = res[3]
+        if utils.is_falsy_or_null(userid) or utils.is_falsy_or_null(action) or utils.is_falsy_or_null(emailhash) then
             return invalid_code()
         end
 
         local user = user_model.get_by_id(userid)
         if not user then
             return utils.api_error('Bad user')
+        end
+
+        if emailhash ~= ngx.sha1_bin(user.email:lower()) then
+            return utils.api_error('Code invalidated by E-Mail change')
         end
 
         if action == 'activation' and not user.email_valid then

@@ -34,18 +34,18 @@ R.register_route(
             return utils.api_error('User not found', 404)
         end
 
-        local emailid = random.string(32)
+        local email_code = random.string(32)
 
-        local emailstr = 'You have recently requested to '
+        local email_body = 'You have recently requested to '
         local subject
         if action == 'activation' then
-            emailstr = emailstr .. 'have your activation E-Mail resent. To activate your user account'
+            email_body = email_body .. 'have your activation E-Mail resent. To activate your user account'
             subject = 'Activate your account'
             if not captcha.check('resend_activation', args) then
                 return captcha.error()
             end
         elseif action == 'forgot_password' then
-            emailstr = emailstr .. 'reset your password. To have a random password sent to you E-Mail'
+            email_body = email_body .. 'reset your password. To have a random password sent to you E-Mail'
             subject = 'Reset your password'
             if not captcha.check('forgot_password', args) then
                 return captcha.error()
@@ -53,13 +53,13 @@ R.register_route(
         else
             return utils.api_error('action invalid')
         end
-        emailstr = emailstr .. ' just click on the following link:\n' .. app_url .. '/email/code/' .. emailid
+        email_body = email_body .. ' just click on the following link:\n' .. app_url .. '/email/code/' .. email_code
 
         local redis_inst = redis.get_shared()
-        local emailkey = 'emailkeys:' .. emailid
-        redis_inst:hmset(emailkey, 'user', user.id, 'action', action)
-        redis_inst:expire(emailkey, 172800)
-        mail.send(user, subject, emailstr)
+        local redis_hkey = 'emailkeys:' .. email_code
+        redis_inst:hmset(redis_hkey, 'user', user.id, 'action', action, 'ehash', ngx.sha1_bin(user.email:lower()))
+        redis_inst:expire(redis_hkey, 172800)
+        mail.send(user, subject, email_body)
 
         return { ok = true }
     end,
