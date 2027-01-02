@@ -274,15 +274,15 @@ function user_mt:save()
     database.transfer_time_columns(self, res)
 
     if self.require_email_confirmation then
-        local emailid = random.string(32)
+        local email_code = random.string(32)
 
         local email_text =
-            'You have recently registered or changed your E-Mail on foxCaves.' .. '\nPlease click the following link to activate your E-Mail:\n' .. config.http.app_url .. '/email/code/' .. emailid
+            'You have recently registered or changed your E-Mail on foxCaves.' .. '\nPlease click the following link to activate your E-Mail:\n' .. config.http.app_url .. '/email/code/' .. email_code
 
         local redis_inst = redis.get_shared()
-        local emailkey = 'emailkeys:' .. emailid
-        redis_inst:hmset(emailkey, 'user', self.id, 'action', 'activation')
-        redis_inst:expire(emailkey, 172800) -- 48 hours
+        local redis_hkey = 'emailkeys:' .. email_code
+        redis_inst:hmset(redis_hkey, 'user', self.id, 'action', 'activation', 'ehash', ngx.sha1_bin(self.email:lower()))
+        redis_inst:expire(redis_hkey, 172800) -- 48 hours
         mail.send(self, 'Activation E-Mail', email_text)
 
         self.require_email_confirmation = nil
