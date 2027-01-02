@@ -5,6 +5,7 @@ local random = require('foxcaves.random')
 local user_model = require('foxcaves.models.user')
 local captcha = require('foxcaves.captcha')
 local app_url = require('foxcaves.config').http.app_url
+local ngx = ngx
 
 R.register_route(
     '/api/v1/users/emails/request',
