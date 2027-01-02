@@ -19,8 +19,10 @@ const (
 	krbKlist = "/usr/bin/klist"
 )
 
+// kinitArgs asks for a day, the most the KDC gives: Apple's kinit defaults to
+// 10 hours, which would run out before krbRenewAfter.
 func kinitArgs(cert, key, ca, principal string) []string {
-	return []string{"-C", "FILE:" + cert + "," + key, "-D", "FILE:" + ca, principal}
+	return []string{"-l", "1d", "-C", "FILE:" + cert + "," + key, "-D", "FILE:" + ca, principal}
 }
 
 // prepareKinit lets Heimdal check the KDC's certificate itself, against the

@@ -27,6 +27,9 @@ install-linux: all
 # macOS: build on a Mac (the tray needs cgo against AppKit). One universal
 # binary, inside the app bundle: the tray must run from there to stay out of
 # the Dock, and daemon and tray are the same binary.
+# Signing the bundle (ad hoc) replaces the linker's signature, which calls the
+# app a.out: macOS then blocks the tray's kinit from the LAN, even with Local
+# Network access allowed in the settings.
 macos:
 	rm -rf "$(APP)"
 	mkdir -p "$(APP)/Contents/MacOS"
@@ -35,6 +38,7 @@ macos:
 	done
 	lipo -create -output "$(APP)/Contents/MacOS/foxden-vpnd" $(BIN)/foxden-vpnd-arm64 $(BIN)/foxden-vpnd-amd64
 	cp packaging/macos/Info.plist "$(APP)/Contents/Info.plist"
+	codesign --force --sign - --identifier network.foxden.vpn-tray "$(APP)"
 
 install-macos: macos
 	install -d $(PREFIX)/bin
